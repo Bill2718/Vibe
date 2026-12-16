@@ -598,6 +598,16 @@ try {
   await w.locator('#account summary').click()
   await nav('代码开发')
   assert.equal(await btn('登记开发').count(), 0)
+  await click('开发设计', w.locator('#adminTools'))
+  await w.locator('.board.devDesign').waitFor()
+  assert.equal(await btn('创建开发设计').count(), 0)
+  await staff(post, { kind: 'devDesign', num: 1, parent: s2.id, base: 0, content: s2.content }, 403)
+  const unauthorized = await p.request.post(origin + '/vibe/api/systems/1/uploads/devDesign?name=design.csv', {
+    data: csv,
+    headers: { origin, 'x-vibe': '1', 'content-type': 'application/octet-stream' },
+  })
+  assert.equal(unauthorized.status(), 403)
+  await click('开发记录', w.locator('#adminTools'))
   await click('2 次', w.locator('.board'))
   await reader.locator('.paper').waitFor()
   assert.ok((await reader.innerText()).includes(sha2))

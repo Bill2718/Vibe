@@ -18,6 +18,7 @@ trap cleanup EXIT
 bash scripts/start.sh
 node tests/flow.mjs
 node tests/upload-limit.mjs
+node tests/upload-limit.mjs devDesign
 bash scripts/stop.sh
 bash scripts/start.sh
 node tests/check.mjs

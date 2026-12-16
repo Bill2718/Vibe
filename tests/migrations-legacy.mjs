@@ -48,6 +48,12 @@ try {
   ])
   await c.query(await sql('003-git.sql'))
   await c.query(await sql('006-client-git.sql'))
+  await c.query("INSERT INTO records(id,sid,num,kind,version,parent,uid,content) VALUES(5,1,1,'dev',1,3,1,'{}')")
+  await c.query(await sql('007-development-design.sql'))
+  await c.query(`INSERT INTO records(id,sid,num,kind,version,parent,uid,content) VALUES
+    (6,1,1,'devDesign',1,3,1,'{}'), (7,1,1,'dev',2,6,1,'{}')`)
+  assert.deepEqual((await c.query("SELECT parent FROM records WHERE kind='dev' ORDER BY version")).rows,
+    [{ parent: 3 }, { parent: 6 }])
   const {
     rows: [https, local],
   } = await c.query('SELECT repo FROM systems ORDER BY id')

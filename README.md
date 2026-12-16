@@ -63,7 +63,7 @@ npm run demo
 | 系统初始化 | 建立系统，分配多角色并配置仓库与分支。成员在 DSH 下载个人副本 | [成员与角色](docs/acceptance/screens/roles.png) |
 | 需求分析 | 用 BlockNote 编写需求，粘贴截图，按章节对比版本 | [需求对比](docs/acceptance/screens/compare.png) |
 | 方案设计 | 对照选定需求版本维护同号方案，保留每次修订 | [双栏编辑](docs/acceptance/screens/design.png) |
-| 代码开发 | 关联方案版本、Git 提交和自测说明 | [登记开发](docs/acceptance/screens/dev-form.png) |
+| 代码开发 | [编写或上传开发设计](docs/guide/workflow.md#开发设计与开发记录)，关联设计版本、Git 提交和自测说明 | [登记开发](docs/acceptance/screens/dev-form.png) |
 | 系统测试 | 编辑测试项表格，保存每轮报告和结论 | [测试报告](docs/acceptance/screens/report.png) |
 
 **需求变化时**，当前维护人可以直接提交新版本。看板提示哪些下游成果仍基于旧版，已有方案、提交和测试报告保持原样。各阶段人员自行决定何时更新。

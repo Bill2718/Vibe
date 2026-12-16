@@ -15,6 +15,14 @@ export const forms = {
     submit: '提交方案',
     parent: 'req',
   },
+  devDesign: {
+    name: '开发设计文档',
+    short: '开发设计',
+    action: '创建开发设计',
+    edit: '编辑开发设计',
+    submit: '提交开发设计',
+    parent: 'design',
+  },
   dev: {
     name: '开发记录',
     short: '开发',

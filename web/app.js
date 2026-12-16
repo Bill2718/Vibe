@@ -172,7 +172,7 @@ s.refresh = async (saved = '') => {
     if (s.system) localStorage.setItem(activeKey(), s.system.id)
     if (!s.system?.enabled && s.page !== 'users') s.page = 'admin'
     const page = s.page
-    const results = page !== 'admin' && page !== 'users' && s.view === 'results'
+    const results = page !== 'admin' && page !== 'users' && ['results', 'devDesign'].includes(s.view)
     const [calendar, content] = await Promise.all([
       !results && page !== 'users' && s.system?.enabled ? api(route('schedule')) : null,
       page === 'users'
@@ -181,7 +181,7 @@ s.refresh = async (saved = '') => {
           ? can('admin')
             ? api(route('settings'))
             : null
-          : s.view !== 'results'
+          : !results
             ? []
             : api(route('board/records')).then(unpackBoard),
     ])

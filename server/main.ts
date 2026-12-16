@@ -69,7 +69,7 @@ if (process.env.VIBE_TRUST_GATEWAY === '1') app.set('trust proxy', 1)
 app.use((req, res, next) => {
   const upload =
     req.is('application/octet-stream') &&
-    /^\/vibe\/api\/systems\/\d+\/uploads\/(req|design|test)$/.test(req.path)
+    /^\/vibe\/api\/systems\/\d+\/uploads\/(req|design|devDesign|test)$/.test(req.path)
   if (
     !origins.some((url) => url.host === req.headers.host) ||
     (!['GET', 'HEAD'].includes(req.method) &&

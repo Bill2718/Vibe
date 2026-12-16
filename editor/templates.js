@@ -37,6 +37,11 @@ export function template(k, c) {
     add('界面说明', c?.ui)
     add('实施任务', c?.tasks)
     add('测试建议', c?.verify)
+  } else if (k === 'devDesign') {
+    for (const name of ['开发目标与范围', '详细技术设计', '模块及代码结构设计', '数据库详细设计',
+      '接口详细设计', '核心业务逻辑', '异常处理及安全设计']) add(name)
+    blocks.push(heading('开发任务分解'), table(['任务', '涉及模块', '交付内容'], [['', '', '']]))
+    blocks.push(heading('自测设计'), table(['自测场景', '操作步骤', '预期结果'], [['', '', '']]))
   } else {
     add('测试环境', c?.environment)
     if (!c || rows.length)

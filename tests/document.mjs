@@ -11,7 +11,7 @@ const roundTrip = (blocks) => {
   })
   return JSON.parse(JSON.stringify(documentOf(editor.document)))
 }
-for (const kind of ['req', 'design', 'test'])
+for (const kind of ['req', 'design', 'devDesign', 'test'])
   assert.throws(() => parseDocument(roundTrip(template(kind))), /正文/)
 const legacyReq = {
   background: '背景',

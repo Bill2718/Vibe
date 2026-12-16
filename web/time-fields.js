@@ -27,6 +27,10 @@ export function indexTime(calendar) {
     if (!calendar.groups.has(r.num)) calendar.groups.set(r.num, { num: r.num })
     calendar.groups.get(r.num)[r.kind] ??= r
   }
+  // Development design and commit records share one stage and schedule.
+  for (const group of calendar.groups.values()) {
+    if (group.devDesign && (!group.dev || group.devDesign.id > group.dev.id)) group.dev = group.devDesign
+  }
   return calendar
 }
 export function rights(kind, num, t) {

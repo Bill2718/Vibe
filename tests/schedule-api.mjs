@@ -117,6 +117,19 @@ const submitted = (await root(records)).find((r) => r.id === delegated.id)
 assert.equal(submitted.uid, 1)
 assert.equal(submitted.maintainer, person)
 assert.equal(submitted.timing.owner, person)
+const basis = (await root(records)).find((r) => r.kind === 'design')
+const detail = {
+  kind: 'devDesign', num: 1, base: 0, parent: basis.id,
+  content: { doc: { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: '接口约定' }] }] } },
+}
+await staff(records, detail, 403)
+await member(person, ['dev'])
+await staff(records, { ...detail, num: delegated.num }, 400)
+await staff(records, { ...detail, timing: { base: 0, ps: d.ps, pe: d.pe } }, 409)
+const savedDetail = await staff(records, { ...detail, timing: { ...ref(assigned), ps: d.ps, pe: d.pe } })
+assert.equal((await root(path)).records.find((r) => r.id === savedDetail.id).slot, assigned.id)
+assert.equal((await root(path)).times.filter((t) => t.kind === 'dev' && t.num === 1).length, 1)
+console.log('PASS developer without Git binding can submit design, design-only role and wrong requirement rejected')
 await member(person, [])
 await staff(path, undefined, 403)
 await staff(path, save(plan), 403)

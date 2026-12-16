@@ -17,7 +17,7 @@ CREATE TABLE IF NOT EXISTS members (
 -- revisions and downstream records are immutable and linked by exact ID.
 CREATE TABLE IF NOT EXISTS records (
   id serial PRIMARY KEY, sid int NOT NULL REFERENCES systems, num int NOT NULL,
-  kind text NOT NULL CHECK(kind IN ('req','design','dev','test')),
+  kind text NOT NULL CHECK(kind IN ('req','design','devDesign','dev','test')),
   version int NOT NULL CHECK(version>0), parent int,
   uid int NOT NULL REFERENCES users, content jsonb NOT NULL, created timestamptz NOT NULL DEFAULT now(),
   UNIQUE(sid,num,kind,version), UNIQUE(sid,num,id),
@@ -29,7 +29,7 @@ CREATE TABLE IF NOT EXISTS records (
 -- the URL, so a later revision can remove a block without deleting its history.
 CREATE TABLE IF NOT EXISTS attachments (
   id uuid PRIMARY KEY, sid int NOT NULL REFERENCES systems, uid int NOT NULL REFERENCES users,
-  kind text NOT NULL CHECK(kind IN ('req','design','test')),
+  kind text NOT NULL CHECK(kind IN ('req','design','devDesign','test')),
   name text NOT NULL, mime text NOT NULL, size integer NOT NULL CHECK(size BETWEEN 1 AND 104857600),
   created timestamptz NOT NULL DEFAULT now(), first_record int REFERENCES records
 );

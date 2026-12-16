@@ -10,7 +10,7 @@ import { publicRepo } from './git.ts'
 const envelope = z.object({
   requestId: z.uuid().optional(),
   timing: timing.optional(),
-  kind: z.enum(['req', 'design', 'dev', 'test']),
+  kind: z.enum(['req', 'design', 'devDesign', 'dev', 'test']),
   num: id.optional(),
   base: z.number().int().nonnegative(),
   parent: id.optional(),
@@ -19,6 +19,7 @@ const envelope = z.object({
 const body = z.string().trim().max(40000)
 const item = z.object({ scene: body, expected: body, actual: body.optional() })
 const rich = {
+  devDesign: z.object({ doc: z.unknown() }),
   req: z.object({ title: text, doc: z.unknown() }),
   design: z.object({ doc: z.unknown() }),
   test: z.object({ result: z.enum(['通过', '未通过', '未完成']), doc: z.unknown() }),
@@ -57,15 +58,16 @@ const forms = {
 export async function record(sid: number, uid: number, input: unknown) {
   const e = envelope.parse(input)
   const kind = e.kind
+  const stage = kind === 'devDesign' ? 'dev' : kind
   const key = e.requestId
   const hash = key ? fingerprint(e) : undefined
   const files: AttachmentRef[] = []
   const content: Record<string, unknown> =
-    kind !== 'dev' && 'doc' in e.content
+    kind === 'devDesign' || (kind !== 'dev' && 'doc' in e.content)
       ? { ...rich[kind].parse(e.content), doc: parseDocument(e.content.doc, files) }
       : forms[kind].parse(e.content)
   return transaction(async (c) => {
-    const system = await authorize(c, uid, sid, kind, true)
+    const system = await authorize(c, uid, sid, stage, true)
     // Authorization holds the system row lock until the receipt is committed.
     if (key) {
       const saved = await receipt(c, sid, uid, key, hash)
@@ -99,7 +101,11 @@ export async function record(sid: number, uid: number, input: unknown) {
         check(requirement && (system.root || requirement.maintainer === uid), '仅需求维护人可编辑需求')
       }
     } else {
-      const parentKind = { design: 'req', dev: 'design', test: 'dev' }[kind]
+      const hasDetail = kind === 'dev' && (await c.query(
+        "SELECT 1 FROM records WHERE sid=$1 AND num=$2 AND kind='devDesign' LIMIT 1",
+        [sid, num],
+      )).rowCount
+      const parentKind = { design: 'req', devDesign: 'design', dev: hasDetail ? 'devDesign' : 'design', test: 'dev' }[kind]
       check(
         e.parent &&
           (
@@ -110,7 +116,7 @@ export async function record(sid: number, uid: number, input: unknown) {
               parentKind,
             ])
           ).rowCount,
-        '请选择本系统同一需求的上游记录',
+        hasDetail ? '请选择同一需求的开发设计版本，若列表未更新请刷新' : '请选择本系统同一需求的上游记录',
         400,
       )
     }
@@ -137,7 +143,7 @@ export async function record(sid: number, uid: number, input: unknown) {
       [sid, num, kind, e.base + 1, e.parent || null, uid, content],
     )
     await publishFiles(c, sid, uid, kind, row.id, files)
-    await linkTime(c, sid, uid, system, kind, num!, row.id, !e.num, e.timing)
+    await linkTime(c, sid, uid, system, stage, num!, row.id, !e.num, e.timing)
     if (key)
       await c.query(
         'INSERT INTO submission_receipts(sid,uid,request_id,fingerprint,record_id,num) VALUES($1,$2,$3,$4,$5,$6)',

@@ -63,6 +63,7 @@ function matches(scope, t, record) {
 }
 function brief(r) {
   if (!r) return '—'
+  if (r.kind === 'devDesign') return '开发设计 V' + r.version
   return ['design', 'req'].includes(r.kind)
     ? 'V' + r.version
     : '第 ' + r.version + ' 次' + (r.result ? ' · ' + r.result : '')
@@ -111,7 +112,7 @@ function row(g, k) {
     range(t?.started, t?.finished),
     status(t, r),
     brief(r) +
-      (basis ? '<small>依据' + titles[basis.kind] + ' ' + brief(basis) + '</small>' : '') +
+      (basis ? '<small>依据' + (basis.kind === 'devDesign' ? '' : titles[basis.kind] + ' ') + brief(basis) + '</small>' : '') +
       (t && r && t.id !== r.slot ? '<small>本轮暂无成果</small>' : ''),
     button(t ? '查看时间' : '安排时间', 'timeline', g.num + ':' + k),
   ]
@@ -153,7 +154,9 @@ function researchList() {
   )
 }
 export function switcher() {
-  const views = { results: '成果', schedule: '排期' }
+  const views = s.page === 'dev'
+    ? { devDesign: '开发设计', results: '开发记录', schedule: '排期' }
+    : { results: '成果', schedule: '排期' }
   if (s.page === 'req') views.gantt = '甘特图'
   $('#adminTools').innerHTML =
     '<div class="view-switch">' +
@@ -161,6 +164,7 @@ export function switcher() {
       .map(([mode, label]) => button(label, 'viewMode', mode, s.view === mode ? 'active' : ''))
       .join('') +
     '</div>'
+  $('#adminTools .view-switch .active')?.setAttribute('aria-current', 'true')
 }
 export function scheduleBoard() {
   const k = s.page,
@@ -317,6 +321,7 @@ export function scheduleBoard() {
 }
 export const scheduleActions = {
   viewMode: async (mode) => {
+    if (s.page === 'dev') s.filter = null
     s.view = mode
     await s.refresh()
   },

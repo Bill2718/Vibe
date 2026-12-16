@@ -9,7 +9,7 @@ import type { AttachmentRef } from './blocknote.ts'
 
 const directory = join(home, 'attachments')
 const limit = 100 * 1024 * 1024
-const stage = z.enum(['req', 'design', 'test'])
+const stage = z.enum(['req', 'design', 'devDesign', 'test'])
 const filename = z
   .string()
   .trim()
@@ -82,7 +82,8 @@ export function installAttachments(api: express.Router) {
       uid = res.locals.user.id
     check(req.is(binary), '请上传文件', 400)
     const name = filename.parse(req.query.name)
-    await transaction((c) => authorize(c, uid, sid, kind))
+    const role = kind === 'devDesign' ? 'dev' : kind
+    await transaction((c) => authorize(c, uid, sid, role))
     const key = randomUUID(),
       path = join(directory, key)
     let mime: string
@@ -90,7 +91,7 @@ export function installAttachments(api: express.Router) {
       const received = await receive(req, path)
       mime = received.mime
       await transaction(async (c) => {
-        await authorize(c, uid, sid, kind, true)
+        await authorize(c, uid, sid, role, true)
         await c.query(
           'INSERT INTO attachments(id,sid,uid,kind,name,mime,size) VALUES($1,$2,$3,$4,$5,$6,$7)',
           [key, sid, uid, kind, name, mime, received.size],

@@ -11,8 +11,9 @@ const login = await fetch(root + 'login', {
 assert.equal(login.status, 200)
 headers.cookie = login.headers.get('set-cookie').split(';')[0]
 const system = root + 'systems/1/'
+const kind = process.argv[2] || 'req'
 const upload = (body) =>
-  fetch(system + 'uploads/req?name=limit.bin', {
+  fetch(system + 'uploads/' + kind + '?name=limit.bin', {
     method: 'POST',
     headers: { ...headers, 'Content-Type': 'application/octet-stream' },
     body,
@@ -30,7 +31,7 @@ try {
   const hash = createHash('sha256')
   for await (const part of read.body) hash.update(part)
   assert.equal(hash.digest('hex'), createHash('sha256').update(exact).digest('hex'))
-  console.log('PASS 100 MB upload and SHA-256 download via DSH')
+  console.log('PASS 100 MB upload and SHA-256 download via DSH', kind)
   const over = await upload(file)
   assert.equal(over.status, 413, await over.text())
   assert.equal((await upload(Buffer.alloc(0))).status, 400)

@@ -85,7 +85,7 @@ function graph(group, k) {
         latest && t && t.id !== latest.slot
           ? '本轮暂无成果'
           : latest
-            ? ['req', 'design'].includes(stage)
+            ? latest.kind === 'devDesign' ? '开发设计 V' + latest.version : ['req', 'design'].includes(stage)
               ? 'V' + latest.version
               : latest.version + ' 次' + (latest.result ? ' · ' + latest.result : '')
             : '暂无成果'
@@ -191,7 +191,7 @@ function history(t) {
         output
           .map(
             (r) =>
-              (['req', 'design'].includes(r.kind) ? 'V' + r.version : '第 ' + r.version + ' 次') +
+              (r.kind === 'devDesign' ? '开发设计 V' + r.version : ['req', 'design'].includes(r.kind) ? 'V' + r.version : '第 ' + r.version + ' 次') +
               (r.result ? ' ' + r.result : ''),
           )
           .join('、') +

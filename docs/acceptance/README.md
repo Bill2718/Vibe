@@ -60,7 +60,7 @@
 | 需求管理 | [暂无需求](screens/empty-system.png) · [示例看板](screens/demo.png) · [新建](screens/form.png) · [编辑正文](screens/rich-req.png) · [浮动工具栏](screens/formatting.png) · [插入菜单](screens/insert-menu.png) · [预览](screens/preview.png) · [首次提交](screens/record.png) · [版本记录](screens/detail.png) · [双栏对比](screens/compare.png) |
 | 系统甘特图 | [全程](screens/gantt.png) · [逾期提示](screens/gantt-overdue.png) · [首次与当前计划](screens/gantt-detail.png) · [按周收起](screens/gantt-week.png) |
 | 方案设计 | [方案主页](screens/solution-list.png) · [双栏编辑](screens/design.png) |
-| 代码开发 | [开发主页](screens/development.png) · [登记开发](screens/dev-form.png) |
+| 代码开发 | [开发设计](screens/development-design-board.png) · [编写开发设计](screens/development-design-editor.png) · [开发记录](screens/development.png) · [登记开发](screens/dev-form.png) |
 | 图片与附件 | [需求粘贴截图](screens/media-req.png) · [方案对照](screens/media-design.png) · [测试附件](screens/media-test.png) · [文件下载](screens/report.png) |
 | 系统测试 | [测试主页](screens/testing.png) · [登记测试](screens/test-form.png) · [测试报告](screens/report.png) |
 

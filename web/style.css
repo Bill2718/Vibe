@@ -629,6 +629,7 @@ tr:focus-within td {
   width: 10%;
 }
 .board.req th:last-child,
+.board.devDesign th:nth-child(7),
 .board.design th:nth-child(7),
 .board.dev th:nth-child(7) {
   width: 13.4%;
@@ -902,6 +903,7 @@ tr:focus-within td {
     padding-right: 12px;
   }
   .board.req th:last-child,
+  .board.devDesign th:nth-child(7),
   .board.design th:nth-child(7),
   .board.dev th:nth-child(7) {
     width: 14%;

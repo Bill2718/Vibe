@@ -71,6 +71,7 @@ export function unpackBoard(payload) {
   })
   return payload
 }
+const stageOf = (kind) => kind === 'devDesign' ? 'dev' : kind
 const record = (id) => s.byId?.get(Number(id))
 const revisions = (num, kind) =>
   (s.requirementHistory?.get(num)?.records || s.records).filter((r) => r.kind === kind && r.num === num)
@@ -122,11 +123,17 @@ const summaries = {
     ['已有方案', (g) => g.design],
     ['需求有新版', (g) => g.design && g.design.parent !== g.req.id],
   ],
+  devDesign: [
+    ['全部方案', () => true],
+    ['尚无开发设计', (g) => !g.devDesign],
+    ['已有开发设计', (g) => g.devDesign],
+    ['方案有新版', (g) => g.devDesign && g.devDesign.parent !== g.design.id],
+  ],
   dev: [
     ['全部方案', () => true],
     ['尚无开发记录', (g) => !g.dev],
     ['已有开发记录', (g) => g.dev],
-    ['方案有新版', (g) => g.dev && g.dev.parent !== g.design.id],
+    ['方案有新版', (g) => g.dev && upstream(g.dev, 'design').id !== g.design.id],
   ],
   test: [
     ['已有开发记录', () => true],
@@ -178,6 +185,8 @@ function testColumns(group) {
   const old = differs(test, group)
   const desc = ['需求 ' + tag(basis)]
   if (plan.id !== design.id) desc.push('方案 ' + tag(plan))
+  const detail = upstream(test, 'devDesign')
+  if (detail && detail.id !== group.devDesign.id) desc.push('开发设计 ' + tag(detail))
   if (test.parent !== dev.id) desc.push('开发 ' + record(test.parent).version)
   return [
     `<button type="button" class="link evidence${old ? ' earlier' : ''}" data-action="detail" data-id="${test.id}">${badge(test.content.result)}${old ? '<small>依据旧版</small>' : ''}</button>`,
@@ -198,7 +207,8 @@ const headings = {
     '时间进度',
   ],
   design: ['需求编号', '需求名称', '最新需求', '方案版本', '依据需求', '设计人', '需求更新时间', '操作'],
-  dev: ['需求编号', '需求名称', '最新方案', '开发记录', '依据方案', '开发人', '需求更新时间', '操作'],
+  devDesign: ['需求编号', '需求名称', '最新方案', '开发设计', '依据方案', '设计人', '设计更新时间', '操作'],
+  dev: ['需求编号', '需求名称', '开发设计', '开发记录', '登记依据', '开发人', '登记时间', '操作'],
   test: ['需求编号', '需求名称', '开发记录', '最近测试', '测试依据', '测试次数', '测试人', '操作'],
 }
 function row(g, k) {
@@ -215,7 +225,7 @@ function row(g, k) {
       : link()
   if (k === 'req') {
     const revision = (r) =>
-      r && r.parent !== g[forms[r.kind].parent].id && !differs(test, g) ? 'outdated' : 'link'
+      r && r.parent !== g[record(r.parent).kind].id && !differs(test, g) ? 'outdated' : 'link'
     const downstream = design ? button(tag(design), 'detail', design.id, revision(design)) : link()
     return [
       ...columns,
@@ -228,8 +238,8 @@ function row(g, k) {
       summaryButton(num, k),
     ]
   }
-  const edit = k === 'design' && design ? button('编辑方案', 'edit', 'design:' + num) : newButton(num, k)
-  const action = can(k) ? edit : link(g[k], '查看')
+  const edit = forms[k].edit && g[k] ? button(forms[k].edit, 'edit', k + ':' + num) : newButton(num, k)
+  const action = can(stageOf(k)) ? edit : link(g[k], '查看')
   if (k === 'design')
     return [
       ...columns,
@@ -240,8 +250,18 @@ function row(g, k) {
       updated,
       action,
     ]
-  if (k === 'dev')
-    return [...columns, link(design), code, ref(dev, design), esc(dev?.author || '—'), updated, action]
+  const stamp = g[k] ? '<time>' + date(g[k].created, true) + '</time>' : '—'
+  if (k === 'devDesign')
+    return [...columns, link(design), link(g.devDesign), ref(g.devDesign, design),
+      esc(g.devDesign?.author || '—'), stamp, action]
+  if (k === 'dev') {
+    const basis = record(dev?.parent)
+    const reference = basis
+      ? button(forms[basis.kind].short + ' ' + tag(basis), 'detail', basis.id,
+          basis.id === g[basis.kind].id ? 'link' : 'outdated')
+      : link()
+    return [...columns, link(g.devDesign), code, reference, esc(dev?.author || '—'), stamp, action]
+  }
   return [
     ...columns,
     code,
@@ -267,7 +287,7 @@ export function board() {
   s.byId = new Map(s.records.map((r) => [r.id, r]))
   for (const history of s.requirementHistory?.values() || [])
     for (const r of history.records) s.byId.set(r.id, r)
-  const k = s.page,
+  const k = s.page === 'dev' && s.view === 'devDesign' ? 'devDesign' : s.page,
     rows = eligible(k)
   const f = (s.filter ??= { view: 'all', q: s.sharedQuery || '', from: '', to: '', author: '', scope: 0 })
   f.q = s.sharedQuery ?? f.q
@@ -276,11 +296,11 @@ export function board() {
     k === 'req'
       ? button('新建需求', 'edit', 'req:0', 'primary')
       : button(forms[k].action, 'choose', k, 'primary')
-  const available = can(k) && (k === 'req' || rows.some((g) => k !== 'design' || !g.design))
+  const available = can(stageOf(k)) && (k === 'req' || rows.some((g) => !forms[k].edit || !g[k]))
   $('#metrics').innerHTML = overview(rows, k, f.scope)
   const scoped = rows.filter(summaries[k][f.scope][1])
   const views = {
-    all: [{ req: '全部需求', design: '全部需求', dev: '全部方案', test: '全部记录' }[k], () => true],
+    all: [{ req: '全部需求', design: '全部需求', devDesign: '全部方案', dev: '全部方案', test: '全部记录' }[k], () => true],
     mine: ['与我有关', (g) => s.involved?.has(g.num) ?? g.rows.some((t) => t.uid === s.user.id)],
     ...(k === 'test'
       ? {
@@ -292,7 +312,7 @@ export function board() {
       : {}),
     changed: [
       '版本有差异',
-      (g) => (k === 'req' ? [g.design, g.dev, g.test].some((r) => differs(r, g)) : differs(g[k], g)),
+      (g) => (k === 'req' ? [g.design, g.devDesign, g.dev, g.test].some((r) => differs(r, g)) : differs(g[k], g)),
     ],
   }
   const tabs = Object.entries(views)
@@ -323,14 +343,15 @@ export function board() {
     const blank = rows.length
       ? empty('没有匹配的记录', '调整关键词或筛选条件后再试。', button('清除筛选', 'clear'))
       : empty(
-          { req: '暂无需求', design: '暂无需求', dev: '暂无设计方案', test: '暂无开发记录' }[k],
+          { req: '暂无需求', design: '暂无需求', devDesign: '暂无设计方案', dev: '暂无设计方案', test: '暂无开发记录' }[k],
           {
-            req: can(k) ? '点击右上角「新建需求」，登记本系统的第一条需求。' : '已提交的需求会显示在这里。',
+            req: can(stageOf(k)) ? '点击右上角「新建需求」，登记本系统的第一条需求。' : '已提交的需求会显示在这里。',
             design: '提交需求后，即可在这里创建方案。',
+            devDesign: '提交方案后，即可在这里编写开发设计。',
             dev: '提交方案后，即可在这里登记开发记录。',
             test: '登记开发记录后，即可在这里填写测试报告。',
           }[k],
-          k === 'req' && !can(k) && can('admin')
+          k === 'req' && !can(stageOf(k)) && can('admin')
             ? button('前往系统管理分配角色', 'nav', 'admin', 'soft')
             : '',
         )
@@ -430,13 +451,14 @@ function sidebar(r, list) {
     })
     .join('')
   // Keep the viewed record's actual basis separate from the latest related records.
-  const sample = k === 'req' ? current.test || current.dev || current.design : r
+  const sample = k === 'req' ? current.test || current.dev || current.devDesign || current.design : r
   const ref = upstream(sample, 'req')
   const plan = upstream(sample, 'design')
+  const detailBasis = upstream(sample, 'devDesign')
   let note = ''
   if (ref && ref.id !== current.req.id) {
     const who =
-      k === 'req' ? { test: '最近一次测试', dev: '最新开发记录', design: '最新方案' }[sample.kind] : '本记录'
+      k === 'req' ? { test: '最近一次测试', dev: '最新开发记录', devDesign: '最新开发设计', design: '最新方案' }[sample.kind] : '本记录'
     note =
       who +
       '依据需求 ' +
@@ -453,6 +475,9 @@ function sidebar(r, list) {
       tag(current.design) +
       '。' +
       button('查看差异', 'diff', current.design.id + ':' + plan.id)
+  } else if (detailBasis && detailBasis.id !== current.devDesign.id) {
+    note = '此版本关联开发设计 ' + tag(detailBasis) + '，最新开发设计为 ' + tag(current.devDesign) +
+      '。' + button('查看差异', 'diff', current.devDesign.id + ':' + detailBasis.id)
   } else if (sample?.kind === 'test' && sample.parent !== current.dev.id) {
     note =
       '该测试依据第 ' +
@@ -468,7 +493,7 @@ function sidebar(r, list) {
 function compareFields(r, base) {
   const fields = compareDocs(template(r.kind, base.content), template(r.kind, r.content))
   if (r.parent !== base.parent)
-    fields.unshift({ name: '依据需求', a: tag(record(base.parent)), b: tag(record(r.parent)), changed: true })
+    fields.unshift({ name: '依据' + forms[record(r.parent).kind].short, a: tag(record(base.parent)), b: tag(record(r.parent)), changed: true })
   if (r.content.title !== base.content.title)
     fields.unshift({ name: '需求标题', a: base.content.title, b: r.content.title, changed: true })
   return fields
@@ -569,7 +594,7 @@ async function detail(id, compareId) {
     base = record(compareId)
   const list = revisions(num, k),
     last = list[0]
-  const editable = spec.edit && can(k) && r === last && (k !== 'req' || s.user.root || s.user.id === (r.maintainer ?? r.uid))
+  const editable = spec.edit && can(stageOf(k)) && r === last && (k !== 'req' || s.user.root || s.user.id === (r.maintainer ?? r.uid))
   const compared = spec.edit && list.length > 1
   const pair = last.id + ':' + (r === last ? list[1]?.id : r.id)
   const actions = base
@@ -578,7 +603,7 @@ async function detail(id, compareId) {
       (editable ? button(spec.edit, 'edit', k + ':' + num, 'primary') : '')
   reader.innerHTML = `<div class="headline"><div class="frame docnav">
  <div class="breadcrumbs">${button(s.system.name, 'back')}<span>›</span>${button(menus[s.page], 'back')}<span>›</span>${base ? link(r, number(num)) + '<span>›</span>' : ''}<b>${base ? '版本对比' : spec.name}</b></div>
- <div class="tools">${button('时间', 'timeline', num + ':' + k, 'soft')}${button('返回列表', 'back', '', 'soft')}${actions}</div></div></div>
+ <div class="tools">${button('时间', 'timeline', num + ':' + stageOf(k), 'soft')}${button('返回列表', 'back', '', 'soft')}${actions}</div></div></div>
  ${base ? comparison(r, base, list) : '<div class="page frame document">' + paper(r) + sidebar(r, list) + '</div>'}`
   applyReadStyles(reader)
   if (base)
@@ -659,11 +684,14 @@ async function edit(key) {
   await loadRecords(spec.edit ? last : null)
   let base = last?.version || 0
   const old = spec.edit && last ? last.content : null
-  const sources = spec.parent ? revisions(num, spec.parent) : []
+  const stage = stageOf(k)
+  const parentKind = k === 'dev' && latest(num, 'devDesign') ? 'devDesign' : spec.parent
+  const sources = parentKind ? revisions(num, parentKind) : []
   const source = sources[0]
+  if (parentKind && !source) throw new Error('未找到登记依据，请刷新后重试')
   const slot = researchId
     ? s.calendar.times.find((t) => t.id === Number(researchId))
-    : (history?.times.find((t) => t.kind === k) ?? current(num, k))
+    : (history?.times.find((t) => t.kind === stage) ?? current(num, stage))
   const caption = last && spec.edit ? spec.edit : spec.action
   let html =
     '<div class="meta">' +
@@ -689,6 +717,13 @@ async function edit(key) {
         '<label>测试结论<select name="result"><option>未完成</option><option>通过</option><option>未通过</option></select></label>'
     html += '</div>'
   }
+  if (k === 'dev' && source.kind === 'design')
+    html += '<p class="muted">本需求尚无开发设计，将直接依据方案登记。</p>'
+  if (k === 'devDesign')
+    html += '<p class="muted">与开发记录共用代码开发排期。提交后生成 V' + (base + 1) + '。</p>'
+  if (k === 'devDesign' && last && source.id !== last.parent)
+    html += '<p class="notice">上版开发设计依据方案 ' + tag(record(last.parent)) +
+      '，当前默认选择最新方案 ' + tag(source) + '，请核对。</p>'
   if (k === 'design' && last && source.id !== last.parent)
     html +=
       '<p class="notice">上版方案依据需求 ' +
@@ -696,14 +731,14 @@ async function edit(key) {
       '，最新需求为 ' +
       tag(source) +
       '。</p>'
-  if (k === 'dev') html += inlineTime(k, num, slot) + devInputs()
+  if (k === 'dev') html += inlineTime(stage, num, slot) + devInputs()
   else {
     if (k === 'req')
       html +=
         '<input name="title" aria-label="需求标题" required maxlength="180" placeholder="输入需求标题" value="' +
         esc(old?.title || slot?.title) +
         '">'
-    html += inlineTime(k, num, slot)
+    html += inlineTime(stage, num, slot)
     html += '<div id="notebook"></div>'
   }
   const wrap =
@@ -769,7 +804,7 @@ async function edit(key) {
         if (err.message.includes('排期已被更新')) {
           const latest = await api(route('schedule')).catch(() => null)
           const item = latest?.times.find(
-            (t) => !t.canceled && t.kind === k && (researchId ? t.id === slot?.id : t.num === num),
+            (t) => !t.canceled && t.kind === stage && (researchId ? t.id === slot?.id : t.num === num),
           )
           if (latest) err.message += '。最新值　' + timeLine(item)
         }
@@ -821,7 +856,9 @@ async function edit(key) {
       const item = record(el.value),
         req = upstream(item, 'req')
       $('#source', f).textContent = '正在加载所选依据…'
-      await loadRecords(item, req, item.kind === 'dev' ? record(item.parent) : null)
+      const plan = upstream(item, 'design')
+      const detail = upstream(item, 'devDesign')
+      await loadRecords(item, req, plan, detail)
       if (!f.isConnected || String(item.id) !== el.value) return
       $('#source').scrollTop = 0
       $('#source').innerHTML =
@@ -837,10 +874,12 @@ async function edit(key) {
         (item.kind !== 'req'
           ? '<details><summary>需求说明书</summary>' + readDoc('req', req.content) + '</details>'
           : '') +
-        (item.kind === 'dev'
-          ? '<details><summary>设计方案</summary>' +
-            readDoc('design', record(item.parent).content) +
-            '</details>'
+        (detail && detail !== item
+          ? '<details><summary>开发设计 ' + tag(detail) + '</summary>' + readDoc('devDesign', detail.content) + '</details>'
+          : '') +
+        (plan && plan !== item
+          ? '<details><summary>设计方案</summary><small>方案 ' + tag(plan) + '</small>' +
+            readDoc('design', plan.content) + '</details>'
           : '')
       applyReadStyles($('#source'))
     }
@@ -923,7 +962,7 @@ export const docActions = {
   detail: (id) => detail(id),
   diff: (id) => detail(...id.split(':')),
   choose: (k) => {
-    const rows = eligible(k).filter((g) => k !== 'design' || !g.design)
+    const rows = eligible(k).filter((g) => !forms[k].edit || !g[k])
     modal(
       forms[k].action,
       '<label>选择需求<select name="num">' +
