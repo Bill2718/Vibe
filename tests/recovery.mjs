@@ -51,6 +51,7 @@ const write = async (title) => {
     .first()
     .click()
   await p.keyboard.insertText('按设备编号显示维修记录。')
+  assert.equal(await p.locator('.analysis-toggle').count(), 0)
 }
 const count = async (n) =>
   p.waitForFunction((n) => document.querySelectorAll('.board tbody tr').length === n, n)

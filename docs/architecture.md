@@ -74,7 +74,7 @@ sequenceDiagram
 | --- | --- | --- |
 | `users` | `id, username, root, enabled` | 全局账号与平台管理权限 |
 | `sessions` | `token, uid, expires` | 保存会话令牌的摘要和过期时间 |
-| `systems` | `id, code, counter, repo` | 系统标识、需求序号计数器和当前仓库绑定 |
+| `systems` | `id, code, counter, repo, analysis_dirs` | 系统标识、需求序号计数器和当前仓库绑定 |
 | `schema_migrations` | `name,checksum,applied` | 升级记录 |
 | `requirements` | `sid,num,proposer,maintainer` | 原提出人和可移交的维护人 |
 | `submission_receipts` | `sid,uid,request_id,fingerprint,record_id` | 同一用户操作的提交回执 |
@@ -84,6 +84,7 @@ sequenceDiagram
 | `record_attachments` | `sid,record,attachment` | 每个正式版本的附件引用 |
 | `members` | `sid, uid, roles` | 按系统叠加角色。超级管理员依据 `users.root` 自动获得全部角色，不依赖成员记录 |
 | `records` | `sid, num, kind, version, parent` | 同系统、同号、同阶段版本唯一。复合外键限制上游归属 |
+| `requirement_evidence` | `record, evidence` | 按正式版本关联需求分析所用基线与证据摘要 |
 | `attachments` | `id, sid, uid, kind, first_record` | 文件元数据及首次正式引用，UUID 对应磁盘文件 |
 | `stage_times` | `id, sid, num, kind, round, revision` | 当前轮次的日期和负责人。初始化及未绑定调研的 `num` 为空 |
 | `time_history` | `slot, revision, snapshot` | 同一时间记录每次修订的快照、原因和操作人 |
@@ -104,3 +105,8 @@ sequenceDiagram
 排期和甘特图只需 `GET systems/{sid}/schedule`。服务在同一可重复读事务中读取阶段时间、成员和精简成果。前端按返回的业务日期计算状态，按轮次绘制条目。切换尺度、收起、查看偏差均在浏览器内完成。单条阶段的完整修订日志由排期详情按需查询。
 
 图表的日期裁剪与刻度逻辑可用 [gantt.mjs](../tests/gantt.mjs) 单独验证。跨系统隔离、旧报告依据和历史快照需要结合[集成测试](../CONTRIBUTING.md)核对。
+
+
+## 可选需求分析通道（管理版默认关闭）
+
+需求分析 Skill V0.4 使用桌面 DSH 插件的私有套接字 `~/.dsh/profiles/desktop/.vibe/req.sock` 调用官方 DeepSeek V4 Flash。模型通过 DSH 的工具调用提出检索词或文件和起始行。管理服务每轮检查登录、需求权限、版本、授权范围和绑定基线，验证工具参数后从固定提交取回筛选后的片段。模型可以据此继续检索。成稿阶段只接收工作台上下文和可追溯的业务摘要。基于代码证据的新建建议另做一致性核对，有问题时最多重写两次，每次重写后复核。用户看到业务摘要及待采用内容。采用操作只更新 BlockNote，正式记录写入和历史版本仍走原有事务。详见[需求分析](guide/requirement-analysis.md)。

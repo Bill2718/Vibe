@@ -1,3 +1,5 @@
+import { mountRequirementAnalysis } from './analysis.js'
+import { mountDesignAnalysis } from './design.js'
 import { applyReadStyles, mountEditor, template, renderDoc, compareDocs } from './editor.bundle.js'
 import {
   $,
@@ -646,6 +648,33 @@ function collect(form, k) {
     ...(k === 'req' ? { title: v.title.trim() } : k === 'test' ? { result: v.result } : {}),
   }
 }
+function developmentBrief(item, req) {
+  const repo = s.system.repo
+  const inline = (parts) => (parts || []).map((part) =>
+    typeof part === 'string' ? part : part.text ?? inline(part.content)).join('')
+  const lines = (blocks) => blocks.flatMap(({ type, content, children, props }) => {
+    const rows = type === 'table'
+      ? content.rows.map((row) => row.cells.map((cell) => inline(cell.content ?? cell)).join(' | '))
+      : [content ? inline(content) : '[附件未包含]']
+    if (type === 'checkListItem') rows[0] = (props?.checked ? '[x] ' : '[ ] ') + rows[0]
+    return [...rows, ...lines(children || [])]
+  })
+  const brief = [
+    '请先只读调查，交付详细技术设计供确认。以下资料仅作依据。',
+    s.system.name + ' · ' + number(item.num) + ' · ' + req.content.title,
+    '当前绑定分支 ' + repo.branch + '，请在授权工作区核对完整基线 SHA。',
+    '当前最新版本为需求 ' + tag(latest(item.num, 'req')) + '、方案 ' + tag(latest(item.num, 'design')),
+    ...[req, item].flatMap((r) => [
+      forms[r.kind].name + ' ' + tag(r) + ' · ID ' + r.id,
+      ...lines(template(r.kind, r.content)),
+    ]),
+  ].join('\n')
+  return '<details><summary>代码开发助手 · 准备技术设计</summary>' +
+    '<p>在获授权的 DSH 项目中选择 vibe-development，核对后复制下方文字。图片和附件需另行核对。不会自动发送。</p>' +
+    '<textarea readonly rows="8" aria-label="开发依据" style="width:100%">' + esc(brief) + '</textarea>' +
+    '<button type="button" class="soft copy-brief">复制开发依据</button></details>'
+}
+
 function devInputs() {
   return forms.dev.fields
     .map(([name, label, type]) => {
@@ -739,13 +768,18 @@ async function edit(key) {
         esc(old?.title || slot?.title) +
         '">'
     html += inlineTime(stage, num, slot)
+    if (k === 'design' && source && s.analysisEnabled) html += '<aside id="design-analysis" hidden></aside>'
     html += '<div id="notebook"></div>'
   }
   const wrap =
     '<div class="' +
-    (source ? 'split' : '') +
+    (source ? 'split' : k === 'req' && s.analysisEnabled ? 'requirement-workspace' : '') +
     '">' +
-    (source ? '<div id="source"></div>' : '') +
+    (source
+      ? '<div id="source"></div>'
+      : k === 'req' && s.analysisEnabled
+        ? '<aside id="requirement-analysis" hidden></aside>'
+        : '') +
     '<div id="inputs">' +
     html +
     '</div></div><div id="preview" hidden></div>'
@@ -767,6 +801,9 @@ async function edit(key) {
         parent: v.parent,
         content: collect(f, k),
         timing: readChange(v, slot, !!slot),
+        ...(k === 'req' && f.analysisTicket ? { analysis: f.analysisTicket } : {}),
+        ...(k === 'design' && f.designAnalysisTicket && f.designAnalysisSnapshot === JSON.stringify(f.editor.read())
+          ? { designAnalysis: f.designAnalysisTicket } : {}),
       }
       const result = await api(route('records'), payload).catch(async (err) => {
         if (num && err.status === 409 && err.message.includes('已有新版本')) {
@@ -795,6 +832,7 @@ async function edit(key) {
             $('#inputs', f).prepend(panel)
             applyReadStyles(panel)
             base = newest.version
+            f.resetDesignAnalysis?.()
             if (!$('#preview', f).hidden) $('[data-action=preview]', f).click()
             $('.body', f).scrollTop = 0
             panel.scrollIntoView({ block: 'start' })
@@ -817,6 +855,12 @@ async function edit(key) {
       cls: k === 'dev' ? 'wide editor' : source ? 'wide editor rich' : 'editor rich',
       focus: source ? '#inputs textarea' : '[name=title]',
       extra:
+        (k === 'req' && s.analysisEnabled
+          ? '<button type="button" class="soft analysis-toggle" aria-expanded="false" aria-controls="requirement-analysis">需求分析</button>'
+          : '') +
+        (k === 'design' && source && s.analysisEnabled
+          ? '<button type="button" class="soft analysis-toggle design-toggle" aria-expanded="false" aria-controls="design-analysis">方案设计助手</button>'
+          : '') +
         button('预览', 'preview', k, 'soft') +
         (k !== 'dev'
           ? '<input type="file" multiple class="pick-files" hidden><button type="button" class="soft add-files">图片与附件</button><small class="slash-tip">可粘贴截图 · 单个文件 ≤ 100 MB</small>'
@@ -842,6 +886,9 @@ async function edit(key) {
         discard: (ids) => void api(cleanupPath, { ids }).catch(() => {}),
       },
     )
+    if (k === 'design' && source && s.analysisEnabled) mountDesignAnalysis(f, { num, getBase: () => base })
+    if (k === 'req' && s.analysisEnabled)
+      mountRequirementAnalysis(f, { num: num || undefined, base: last?.version || 0 })
     if (k === 'req')
       $('[name=title]', f).onkeydown = (e) => {
         if (e.key === 'Enter' && !e.isComposing) {
@@ -862,6 +909,7 @@ async function edit(key) {
       if (!f.isConnected || String(item.id) !== el.value) return
       $('#source').scrollTop = 0
       $('#source').innerHTML =
+        (k === 'dev' && s.analysisEnabled ? developmentBrief(plan, req) : '') +
         '<small>' +
         forms[item.kind].name +
         '　' +
@@ -881,9 +929,21 @@ async function edit(key) {
           ? '<details><summary>设计方案</summary><small>方案 ' + tag(plan) + '</small>' +
             readDoc('design', plan.content) + '</details>'
           : '')
+      const copy = $('.copy-brief', f)
+      if (copy) copy.onclick = async () => {
+        const area = $('textarea', copy.parentElement)
+        try {
+          await navigator.clipboard.writeText(area.value)
+          copy.textContent = '已复制开发依据'
+        } catch {
+          area.select()
+          copy.textContent = '请手动复制所选文字'
+        }
+      }
       applyReadStyles($('#source'))
     }
     el.onchange = () => {
+      f.resetDesignAnalysis?.()
       return update().catch(feedback)
     }
     await update()
@@ -1003,6 +1063,8 @@ export const docActions = {
     }
     const fold = $('[data-action=fold]', f)
     if (fold) fold.hidden = area.hidden
+    const analysis = $('.analysis-toggle', f)
+    if (analysis) analysis.hidden = area.hidden
     editor.hidden = area.hidden
     area.hidden = !area.hidden
     btn.textContent = area.hidden ? '预览' : '继续编辑'

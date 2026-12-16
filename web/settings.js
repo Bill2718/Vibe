@@ -328,6 +328,34 @@ export const settingsActions = {
       { destructive: true },
     )
   },
+  analysisScope: () =>
+    modal(
+      '需求分析与方案设计 · 本地 Git 授权',
+      '<p>保存非空范围即授权通过桌面 DSH 将目录内文件名及相关源码片段发送至 DeepSeek。请排除机密、个人信息和禁止外发的文件。</p>' +
+        field(
+          '允许的相对目录，每行一个',
+          'scope',
+          s.settings.directories?.join('\n'),
+          'rows="5" placeholder="例如 src 或 tests"',
+          true,
+        ) +
+        '<label><input type="checkbox" name="design" ' +
+        (s.settings.design ? 'checked' : '') +
+        '> 同时授权方案设计使用上述范围</label>' +
+        '<p class="muted">输入 . 代表全部可检索目录。留空关闭代码分析，重新绑定后需重新授权。</p>',
+      '保存范围',
+      async (v) => {
+        await manage('analysis', {
+          deepseek: true,
+          design: v.design === 'on',
+          directories: v.scope
+            .split('\n')
+            .map((x) => x.trim())
+            .filter(Boolean),
+        })
+        return '已更新分析范围'
+      },
+    ),
   bind: () => {
     const r = s.system.repo
     return modal(

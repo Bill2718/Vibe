@@ -176,3 +176,17 @@ Git 在当前用户的电脑上运行，远端认证使用个人 Git 凭据。�
 | 422 | 按提示检查仓库来源、分支、网络或凭据 |
 | 429 | 登录失败次数过多，稍后重试 |
 | 500 | 查看对应实例的管理服务日志 |
+
+## 可选扩展（默认关闭） · 需求分析
+
+见[配置及使用](guide/requirement-analysis.md)。沿用已登录会话及现有写请求来源检查。下列路径相对 /vibe/api/systems/{sid}。
+
+| 方法及路径 | 约定 |
+|---|---|
+| POST manage/analysis | 系统管理员提交 directories 数组，最多 24 条相对路径。非空范围必须显式传 deepseek=true，授权将匹配文件名和源码片段发送至 DeepSeek。空数组关闭。GET settings 返回已授权的目录。重新绑定清空授权 |
+| POST analysis | req 角色传入 base、可选 num、mode（create、revise 或 review）、messages、targets、可选 session 和 engine（仅支持 deepseek）。返回任务标识、ticket、engine、status、findings、questions、warnings、coverage、suggestions。系统管理员另获 audit，包括检索步骤、引用行号和复核标识。review 不返回可采用的修改 |
+| POST analysis/verify | 传入 ticket，在应用编辑器修改前重新核对登录、角色、作者、基线和范围 |
+| POST records | req 可以附加 analysis 字段，值为已采用建议的 ticket。服务再次验证，并将证据与 records 同事务写入 |
+| GET analysis/evidence/{record} | 当前系统管理员按记录 ID 查看基线、引擎、检索位置与结论，未关联返回 null。没有源码内容 |
+
+targets 每项包含临时 id、kind 与 value。标题、背景、目标与详细需求使用字符串，验收行使用两个字符串。suggestions 按 target、after 返回，case+ 表示新增行。服务端任务与登录会话绑定。模型异常、授权不符或版本变化时不得用旧回复覆盖当前稿。

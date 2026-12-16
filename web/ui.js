@@ -124,6 +124,8 @@ export function close(force = false) {
   if (!force && dlg.dataset.dirty && !confirm('尚未提交，离开将丢失本次编辑。确定离开？')) return false
   delete dlg.dataset.dirty
   const form = $('form', dlg)
+  form?.disposeRequirementAnalysis?.()
+  form?.disposeDesignAnalysis?.()
   form?.editor?.destroy()
   dlg.close()
   dlg.replaceChildren()

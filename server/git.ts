@@ -1,8 +1,22 @@
 import { randomUUID } from 'node:crypto'
+import { join } from 'node:path'
 import { z } from 'zod'
 import type { PoolClient } from 'pg'
-import { check } from './core.ts'
+import { check, home } from './core.ts'
 import { audit } from './administration.ts'
+
+// Historical evidence readers only. A current binding never points at server files.
+export type Repo = {
+  source: string
+  branch: string
+  dir: string
+  sha: string
+  updated: string
+  bindingId?: string
+}
+export function directory(repo: Pick<Repo, 'dir'>) {
+  return join(home, 'repos', repo.dir)
+}
 
 const binding = z.strictObject({
   source: z.string().trim().max(1000),

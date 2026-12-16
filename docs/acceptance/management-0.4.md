@@ -1,6 +1,6 @@
 # Vibe 0.4.0 管理版验收
 
-2026-12-16 在 macOS 上使用 Node.js 24.14.1、PostgreSQL 18.6、本地 Git、DSH Web 和 Chrome 完成。服务端容器使用 Node 24 和 PostgreSQL 18。执行 `npm run test:all` 退出码为 0，[测试摘要](management-0.4.log.txt)共 39 行 PASS，包含对恢复后数据库再次执行的两项检查。
+2026-12-16 在 macOS 上使用 Node.js 24.14.1、PostgreSQL 18.6、本地 Git、DSH Web 和 Chrome 完成。服务端容器使用 Node 24 和 PostgreSQL 18。执行 `npm run test:all` 退出码为 0，[测试摘要](management-0.4.log.txt)共 39 行 PASS，包含对恢复后数据库再次执行的两项检查。未开启分析扩展。
 
 ## 两个入口
 

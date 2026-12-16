@@ -135,6 +135,11 @@ export function mountEditor(host, blocks, onChange, storage) {
   )
   return {
     read: () => ({ type: 'blocknote', version: 1, blocks: files.read(editor.document) }),
+    applyUpdates(updates) {
+      editor.transact(() => {
+        for (const { id, content } of updates) editor.updateBlock(id, { content })
+      })
+    },
     focus() {
       editor.setTextCursorPosition(
         editor.document.find((b) => b.type === 'paragraph') || editor.document[0],

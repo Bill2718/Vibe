@@ -1,0 +1,98 @@
+dialog.rich.requirement-analysis-open {
+  width: min(1200px, 96vw);
+  max-width: 96vw;
+}
+.requirement-workspace:has(#requirement-analysis:not([hidden])) {
+  display: grid;
+  grid-template-columns: minmax(260px, 335px) minmax(0, 1fr);
+  gap: 24px;
+  align-items: start;
+}
+#requirement-analysis {
+  border: 1px solid var(--line, #dee4e2);
+  padding: 18px;
+  border-radius: 10px;
+  overflow-wrap: anywhere;
+  max-height: 66dvh;
+  overflow-y: auto;
+  position: sticky;
+  top: 0;
+  background: #f7faf9;
+}
+#requirement-analysis h2,
+#requirement-analysis h3 {
+  margin: 0 0 8px;
+  font-size: 1em;
+}
+#requirement-analysis textarea {
+  display: block;
+  width: 100%;
+  margin-top: 6px;
+  resize: vertical;
+}
+#requirement-analysis section {
+  margin: 12px 0;
+}
+#requirement-analysis ul {
+  padding-left: 20px;
+  margin: 0;
+}
+.analysis-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 10px 0;
+}
+.analysis-status,
+.analysis-help {
+  color: #38574e;
+}
+.analysis-suggestion {
+  padding: 12px;
+  border: 1px solid var(--line, #dee4e2);
+  border-radius: 8px;
+  background: #fff;
+}
+.analysis-suggestion p {
+  margin: 5px 0;
+  white-space: pre-wrap;
+}
+@media (max-width: 950px) {
+  .requirement-workspace:has(#requirement-analysis:not([hidden])) {
+    display: block;
+  }
+  #requirement-analysis {
+    position: static;
+    margin-bottom: 16px;
+  }
+}
+#design-analysis {
+  margin-bottom: 20px;
+  border: 1px solid var(--line, #dee4e2);
+  border-radius: 10px;
+  padding: 16px;
+  background: #f7faf9;
+  overflow-wrap: anywhere;
+}
+#design-analysis h2,
+#design-analysis h3 {
+  margin: 0 0 8px;
+  font-size: 1em;
+}
+#design-analysis textarea {
+  width: 100%;
+  resize: vertical;
+}
+#design-analysis section {
+  margin: 12px 0;
+}
+#design-analysis .analysis-git-choice {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+#design-analysis .analysis-results:not(:empty) {
+  max-height: min(40dvh, 360px);
+  overflow-y: auto;
+  padding-right: 6px;
+}

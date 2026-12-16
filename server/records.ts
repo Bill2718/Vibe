@@ -10,6 +10,8 @@ import { publicRepo } from './git.ts'
 const envelope = z.object({
   requestId: z.uuid().optional(),
   timing: timing.optional(),
+  designAnalysis: z.uuid().optional(),
+  analysis: z.uuid().optional(),
   kind: z.enum(['req', 'design', 'devDesign', 'dev', 'test']),
   num: id.optional(),
   base: z.number().int().nonnegative(),
@@ -55,7 +57,7 @@ const forms = {
     result: z.enum(['通过', '未通过', '未完成']),
   }),
 }
-export async function record(sid: number, uid: number, input: unknown) {
+export async function record(sid: number, uid: number, input: unknown, token: string) {
   const e = envelope.parse(input)
   const kind = e.kind
   const stage = kind === 'devDesign' ? 'dev' : kind
@@ -73,6 +75,24 @@ export async function record(sid: number, uid: number, input: unknown) {
       const saved = await receipt(c, sid, uid, key, hash)
       if (saved) return saved
     }
+    check(!e.analysis || process.env.VIBE_ANALYSIS === '1', '功能未启用', 400)
+    const evidence =
+      kind === 'req' && e.analysis
+        ? await (
+            await import('./analysis.ts')
+          ).verifyAnalysis(c, { sid, uid, token, num: e.num, base: e.base }, e.analysis)
+        : null
+    if (e.designAnalysis) check(kind === 'design' && process.env.VIBE_ANALYSIS === '1', '方案分析不可用', 400)
+    const designEvidence = e.designAnalysis
+      ? await (
+          await import('./design.ts')
+        ).verifyDesign(
+          c,
+          { sid, uid, token, num: e.num!, base: e.base, parent: e.parent! },
+          e.designAnalysis,
+          content.doc,
+        )
+      : null
     let num = e.num
     if (!num) {
       check(kind === 'req' && e.base === 0, '请选择当前系统的需求', 400)
@@ -142,6 +162,8 @@ export async function record(sid: number, uid: number, input: unknown) {
       VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING id,num,version`,
       [sid, num, kind, e.base + 1, e.parent || null, uid, content],
     )
+    if (designEvidence) await c.query('INSERT INTO design_evidence VALUES($1,$2)', [row.id, designEvidence])
+    if (evidence) await c.query('INSERT INTO requirement_evidence VALUES($1,$2)', [row.id, evidence])
     await publishFiles(c, sid, uid, kind, row.id, files)
     await linkTime(c, sid, uid, system, stage, num!, row.id, !e.num, e.timing)
     if (key)

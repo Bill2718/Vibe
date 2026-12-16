@@ -64,3 +64,9 @@ CREATE TABLE IF NOT EXISTS record_times (
   FOREIGN KEY(slot,revision) REFERENCES time_history(slot,revision)
 );
 CREATE INDEX IF NOT EXISTS time_outputs ON record_times(slot);
+
+ALTER TABLE systems ADD COLUMN IF NOT EXISTS analysis_cloud boolean NOT NULL DEFAULT false;
+ALTER TABLE systems ADD COLUMN IF NOT EXISTS analysis_dirs text[] NOT NULL DEFAULT '{}';
+CREATE TABLE IF NOT EXISTS requirement_evidence (
+  record int PRIMARY KEY REFERENCES records, evidence jsonb NOT NULL
+);

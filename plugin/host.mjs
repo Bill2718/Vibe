@@ -8,7 +8,12 @@ import { readFileSync } from 'node:fs'
 
 export const name = 'vibe-workbench'
 const desktop = !process.env.VIBE_HOME && process.cwd() === join(homedir(), '.dsh/profiles/desktop')
-export const inject = ['webServer']
+const analysis = process.env.VIBE_ANALYSIS === '1'
+export const inject = analysis
+  ? desktop
+    ? ['webServer', 'skills', 'llm', 'tools']
+    : ['webServer', 'skills']
+  : ['webServer']
 
 function serverUrl() {
   let configured = process.env.VIBE_SERVER_URL
@@ -37,6 +42,14 @@ export async function apply(ctx) {
   const fallbackCookie = target.hostname === '127.0.0.1' ? 'vibe_' + target.port + '=' : null
   const isVibeCookie = (value) =>
     value.startsWith(scopedCookie) || (fallbackCookie && value.startsWith(fallbackCookie))
+  if (analysis) {
+    const { installRequirement } = await import('./requirement.mjs')
+    if (desktop) {
+      const { installDevelopment } = await import('./development.mjs')
+      installDevelopment(ctx)
+    }
+    installRequirement(ctx, desktop && join(process.cwd(), '.vibe'))
+  }
   // Desktop forwards its own session cookie. Keep the corresponding Vibe
   // session in memory and forward it only to the administrator-configured origin.
   const sessions = new Map()

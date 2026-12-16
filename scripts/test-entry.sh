@@ -1,7 +1,7 @@
 #!/bin/bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
-unset VIBE_DATABASE_URL VIBE_BIND VIBE_TRUST_GATEWAY
+unset VIBE_DATABASE_URL VIBE_BIND VIBE_ANALYSIS VIBE_TRUST_GATEWAY
 mkdir -p .local
 export VIBE_HOME
 VIBE_HOME=$(mktemp -d "$PWD/.local/entry.XXXXXX")

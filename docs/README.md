@@ -16,6 +16,8 @@
 | 建立自己的系统，分配人员，下载并同步代码库 | [系统、角色与 Git](guide/administration.md) |
 | 查某份报告依据的需求版本，登记修复与复测 | [版本与交付](guide/workflow.md) |
 | 写需求、编辑测试项表格、粘贴截图或上传文件 | [文档与附件](guide/editor.md) |
+| 按所选需求版本和本地代码生成五章方案 | [方案设计助手](guide/design-analysis.md) |
+| 从方案编写详细技术设计，确认设计后自动规划、编码和自测 | [代码开发助手](guide/development.md) |
 | 先安排调研，再维护阶段日期和查看延期 | [排期与甘特图](guide/scheduling.md) |
 | 更换端口、备份数据或排查启动失败 | [本机配置与排查](operations.md) |
 
@@ -32,3 +34,7 @@
 ## 设计资料
 
 [桌面界面评审](review/README.md) 和 [阶段时间管理方案](schedule/README.md) 保留了设计过程。评审稿和原型中的数据可能与当前示例不同。
+
+## 另行开发的扩展（管理版默认关闭）
+
+[配置桌面 DSH、授权 DeepSeek 读取 Git 并采用富文本建议](guide/requirement-analysis.md)。手工编辑仍可独立使用。

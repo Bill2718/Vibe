@@ -155,6 +155,12 @@ installReceipts(api)
 installAttachments(api)
 installSchedule(api)
 installQueries(api)
+if (process.env.VIBE_ANALYSIS === '1') {
+  const { installAnalysis } = await import('./analysis.ts')
+  installAnalysis(api)
+  const { installDesign } = await import('./design.ts')
+  installDesign(api)
+}
 api.post('/logout', async (_req, res) => {
   await db.query('DELETE FROM sessions WHERE token=$1', [res.locals.token])
   res.clearCookie(cookie, options).json({ ok: true })
@@ -174,6 +180,7 @@ api.get('/me', async (req, res) => {
     user,
     systems,
     localGit: req.get('x-vibe-local-git') === '1',
+    analysisEnabled: process.env.VIBE_ANALYSIS === '1',
   })
 })
 api.post('/password', async (req, res) => {
@@ -348,6 +355,30 @@ api.post('/systems/:sid/manage/:action', async (req, res) => {
           await audit(c, me, sid, 'member.roles', { uid, before: previous?.roles ?? [], after: list })
           break
         }
+        case 'analysis': {
+          check(process.env.VIBE_ANALYSIS === '1', '功能未启用', 404)
+          check(s.repo && s.enabled, '请先绑定仓库', 409)
+          const dirs = z
+            .array(
+              z
+                .string()
+                .trim()
+                .max(180)
+                .regex(
+                  /^(?:\.|[^./\\:\x00-\x1f][^/\\:\x00-\x1f]*(?:\/[^./\\:\x00-\x1f][^/\\:\x00-\x1f]*)*)$/,
+                ),
+            )
+            .max(24)
+            .parse(req.body.directories)
+          check(!dirs.length || req.body.deepseek === true, '请确认授权 DeepSeek 读取所选代码', 400)
+          await c.query('UPDATE systems SET analysis_dirs=$2,analysis_cloud=$3,design_cloud=$4 WHERE id=$1', [
+            sid,
+            dirs,
+            !!dirs.length,
+            !!dirs.length && req.body.design === true,
+          ])
+          return { ok: true }
+        }
         default:
           throw new Problem(404, '未找到操作')
       }
@@ -378,7 +409,7 @@ api.get('/systems/:sid/records', async (req, res) => {
   )
 })
 api.post('/systems/:sid/records', async (req, res) => {
-  res.json(await record(id.parse(req.params.sid), res.locals.user.id, req.body))
+  res.json(await record(id.parse(req.params.sid), res.locals.user.id, req.body, res.locals.token))
 })
 app.use((_req, _res) => {
   throw new Problem(404, '接口不存在')

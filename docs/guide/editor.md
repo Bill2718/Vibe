@@ -36,3 +36,7 @@
 | 请求过大 | 文档 JSON 请求体上限 512 KB，单个文件另有 100 MB 限制。避免将图片编码后直接写入正文 |
 
 表格结构与附件引用的实现见 [BlockNote 校验](../../server/blocknote.ts) 和 [附件服务](../../server/attachments.ts)。
+
+## 需求分析 Skill
+
+[配置桌面 DSH、授权 DeepSeek 读取 Git 并采用富文本建议](requirement-analysis.md)。手工编辑仍可独立使用。
