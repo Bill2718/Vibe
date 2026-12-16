@@ -11,22 +11,24 @@
   <a href="#development">Development</a>
 </p>
 
-Vibe is a desktop web plugin for [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness). It connects requirements, designs, Git commits and test reports within each system. The Gantt view compares planned and actual dates across all requirements.
+Vibe is a self-hosted web application with an optional plugin for [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness). It connects requirements, designs, Git commits and test reports within each system. The Gantt view compares planned and actual dates across all requirements.
 
 ![Gantt view showing planned and actual dates for four requirements](docs/acceptance/screens/gantt.png)
 
 ## Quick start
 
-Vibe 0.3.0 has been tested locally on macOS. The interface and detailed guides are in Simplified Chinese. The management workflow runs without model credentials.
+Vibe 0.4.0 has been tested locally on macOS. The interface and detailed guides are in Simplified Chinese. The management workflow runs without model credentials.
 
-Use Node.js `>=24.12 <25` with npm. Make sure `git`, `curl`, `dsh`, `pnpm`, `initdb`, `pg_ctl`, `psql` and `createdb` are on your path. See the [tested setup](docs/getting-started.md). From a short checkout path, run as a regular user.
+For the standalone browser UI run `npm ci` and `npm run start:web`, then open [Vibe](http://127.0.0.1:4671/vibe/). Sign in with the initial credentials in `.local/access.txt`. This mode does not require DSH or pnpm. See [deployment](docs/deployment.md) for Docker Compose and plugin configuration.
+
+For the DSH demo use Node.js `>=24.12 <25` with npm. Make sure `git`, `curl`, `dsh`, `pnpm`, `initdb`, `pg_ctl`, `psql` and `createdb` are on your path. See the [tested setup](docs/getting-started.md). From a short checkout path, run as a regular user.
 
 ```sh
 npm ci
 npm run demo
 ```
 
-Open the [demo](http://127.0.0.1:4690/vibe/) or [launch through DSH](http://127.0.0.1:4690/?vibe=1). Sign in with the initial credentials in `.local/demo/access.txt`. Run `npm run demo:stop` to stop the demo without deleting data.
+Open the [demo](http://127.0.0.1:4691/vibe/) or [launch through DSH](http://127.0.0.1:4690/?vibe=1). Sign in with the initial credentials in `.local/demo/access.txt`. Run `npm run demo:stop` to stop the demo without deleting data.
 
 Use `npm start` and `npm stop` for a [separate blank instance](http://127.0.0.1:4670/vibe/). Its initial credentials are in `.local/access.txt`. Keep `.local/` private. Both instances are intended for local use.
 

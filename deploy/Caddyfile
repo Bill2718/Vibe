@@ -1,0 +1,3 @@
+{$VIBE_PUBLIC_ORIGIN} {
+  reverse_proxy app:4671
+}

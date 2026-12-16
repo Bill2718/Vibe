@@ -1,41 +1,105 @@
-import { request } from 'node:http'
+import { createHash } from 'node:crypto'
+import { homedir } from 'node:os'
+import { request as http } from 'node:http'
+import { request as https } from 'node:https'
+import { join } from 'node:path'
+import { readFileSync } from 'node:fs'
+
 export const name = 'vibe-workbench'
+const desktop = !process.env.VIBE_HOME && process.cwd() === join(homedir(), '.dsh/profiles/desktop')
 export const inject = ['webServer']
-export function apply(ctx) {
-  const port = Number(process.env.VIBE_PORT || 4671)
-  const host = '127.0.0.1:' + (process.env.VIBE_WEB_PORT || 4670)
+
+function serverUrl() {
+  let configured = process.env.VIBE_SERVER_URL
+  if (!configured && desktop) {
+    try {
+      configured = readFileSync(join(process.cwd(), '.vibe', 'server-url'), 'utf8').trim()
+    } catch (error) {
+      if (error.code !== 'ENOENT') throw error
+    }
+  }
+  const port = Number(desktop ? 4691 : process.env.VIBE_PORT || 4671)
+  const url = new URL(configured || 'http://127.0.0.1:' + port)
+  if (
+    ![url.origin, url.origin + '/'].includes(configured || url.origin) ||
+    (url.protocol !== 'https:' &&
+      !(url.protocol === 'http:' && ['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname)))
+  )
+    throw new Error('VIBE_SERVER_URL 应为 HTTPS 源地址，或本机 HTTP 地址')
+  return url
+}
+
+export async function apply(ctx) {
+  const target = serverUrl()
+  const connect = target.protocol === 'https:' ? https : http
+  const scopedCookie = 'vibe_' + createHash('sha256').update(target.origin).digest('hex').slice(0, 16) + '='
+  const fallbackCookie = target.hostname === '127.0.0.1' ? 'vibe_' + target.port + '=' : null
+  const isVibeCookie = (value) =>
+    value.startsWith(scopedCookie) || (fallbackCookie && value.startsWith(fallbackCookie))
+  // Desktop forwards its own session cookie. Keep the corresponding Vibe
+  // session in memory and forward it only to the administrator-configured origin.
+  const sessions = new Map()
   ctx.effect(() =>
     ctx.webServer.register({
       kind: 'prefix',
       path: '/vibe',
       handler(req, res) {
-        if (req.headers.host !== host || (req.method !== 'GET' && req.headers.origin !== 'http://' + host)) {
+        const port = desktop ? req.socket.localPort : Number(process.env.VIBE_WEB_PORT || 4670)
+        const host = '127.0.0.1:' + port
+        const cookies = (req.headers.cookie || '').split(';').map((value) => value.trim())
+        const browserCookie = cookies.find(isVibeCookie)
+        const desktopCookie = cookies.filter(Boolean).join(';')
+        const key =
+          desktop && !req.headers.origin && !req.headers['sec-fetch-site'] && desktopCookie && !browserCookie
+            ? createHash('sha256').update(desktopCookie).digest('hex')
+            : null
+        const read = ['GET', 'HEAD'].includes(req.method)
+        if (req.headers.host !== host || (!read && req.headers.origin !== 'http://' + host && !key)) {
           res.writeHead(403).end()
           return
         }
-        const upstream = request(
+        const headers = {}
+        for (const name of ['content-type', 'content-length', 'accept', 'x-vibe-user', 'x-vibe']) {
+          if (req.headers[name] !== undefined) headers[name] = req.headers[name]
+        }
+        if (!read) headers.origin = target.origin
+        const session = key ? sessions.get(key) : browserCookie
+        if (session) headers.cookie = session
+        const upstream = connect(
           {
-            host: '127.0.0.1',
-            port,
+            protocol: target.protocol,
+            hostname: target.hostname.replace(/^\[|\]$/g, ''),
+            port: target.port,
             method: req.method,
             path: req.url,
-            headers: {
-              host: '127.0.0.1:' + port,
-              'content-type': req.headers['content-type'] || '',
-              cookie: req.headers.cookie || '',
-              'x-vibe-user': req.headers['x-vibe-user'] || '',
-              'x-vibe': req.headers['x-vibe'] || '',
-              origin: 'http://' + host,
-            },
+            headers,
           },
           (reply) => {
+            if (key && reply.headers['set-cookie']) {
+              const session = reply.headers['set-cookie'].find(isVibeCookie)?.split(';')[0]
+              if (session) {
+                sessions.delete(key)
+                if (!session.endsWith('=')) {
+                  if (sessions.size >= 32) sessions.delete(sessions.keys().next().value)
+                  sessions.set(key, session)
+                }
+              }
+              delete reply.headers['set-cookie']
+            }
             res.writeHead(reply.statusCode, reply.headers)
+            reply.on('error', () => res.destroy())
             reply.pipe(res)
           },
         )
+        upstream.setTimeout(300000, () => upstream.destroy())
         upstream.on('error', () => {
-          if (!res.headersSent) res.writeHead(502)
-          res.end('Vibe 服务暂不可用')
+          if (!res.headersSent) {
+            res.writeHead(502, { 'Content-Type': 'application/json; charset=utf-8' })
+            res.end(JSON.stringify({ error: 'Vibe 服务暂不可用' }))
+          } else res.destroy()
+        })
+        res.on('close', () => {
+          if (!res.writableEnded) upstream.destroy()
         })
         req.pipe(upstream)
       },

@@ -73,7 +73,7 @@ export function settings() {
         title('Git 仓库', a.enabled ? button('重新绑定', 'bind') : '') +
         line('代码来源', r.source) +
         line('绑定分支', r.branch) +
-        line('本地副本', r.path) +
+        line('服务端副本', r.path) +
         line('当前提交', r.sha) +
         line('最近同步', date(r.updated, true)) +
         '</section>' +
@@ -83,11 +83,26 @@ export function settings() {
           '从 HTTPS 仓库或授权的本地仓库下载独立副本。',
           a.enabled ? button('绑定仓库', 'bind', '', 'primary') : '',
         )
+    if (p.repoTask && p.repoTask.state !== 'succeeded') {
+      html +=
+        '<section class="block">' +
+        line(
+          p.repoTask.action === 'bind' ? '最近绑定任务' : '最近同步任务',
+          p.repoTask.state === 'running'
+            ? '任务尚未结束。若服务已重启，可重新发起。'
+            : p.repoTask.message || '任务失败，可重新发起',
+        ) +
+        '</section>'
+    }
   }
   if (tab === 'members') {
     html +=
       '<div class="subbar">' +
-      title('系统成员', button('添加成员', 'member', '', 'primary')) +
+      title(
+        '系统成员',
+        (p.maintainers?.length ? button('移交需求', 'transfer', '', 'soft') : '') +
+          button('添加成员', 'member', '', 'primary'),
+      ) +
       '</div>' +
       table(
         ['姓名', '账号', '角色', '操作'],
@@ -216,6 +231,26 @@ export const settingsActions = {
       },
     )
   },
+  transfer: () => {
+    const sources = s.settings.maintainers
+    const targets = s.settings.users.filter((u) => u.enabled && u.roles?.includes('req'))
+    if (!targets.length) throw new Error('请先为接替者配置需求角色')
+    modal(
+      '移交需求',
+      '<p>将原维护人在当前系统的全部需求和未完成的需求轮次移交给接替者。</p>' +
+        '<label>原维护人<select name="from">' +
+        sources.map((u) => option(u.uid, u.name + ' · ' + u.count + ' 条需求')).join('') +
+        '</select></label><label>接替者<select name="to">' +
+        targets.map((u) => option(u.id, u.name + ' · ' + u.username)).join('') +
+        '</select></label>' +
+        field('移交原因', 'reason', '', 'required maxlength="500"', true),
+      '确认移交',
+      async (v) => {
+        const result = await manage('transfer', v)
+        return '已移交 ' + result.transferred + ' 条需求'
+      },
+    )
+  },
   member: (id) => {
     const list = s.settings.users.filter((u) => (id ? u.id === Number(id) : !u.roles && u.enabled))
     if (!list.length) throw new Error('没有可添加的账号，请先由平台管理员新建账号')
@@ -269,7 +304,7 @@ export const settingsActions = {
         'required maxlength="1000" placeholder="https://… 或已授权的本地仓库"',
       ) +
         field('分支', 'branch', r?.branch || 'main') +
-        '<p class="muted">将下载独立副本，保留已有文件。使用本机 Git 凭据，GitHub 私有仓库也可通过已登录的 GitHub CLI 连接。</p><p id="probe"></p>',
+        '<p class="muted">将使用服务端 Git 凭据下载独立副本。可填写 HTTPS 地址，或服务端已授权的本地路径。</p><p id="probe"></p>',
       '绑定并下载',
       async (v) => {
         await manage('bind', v)

@@ -3,7 +3,8 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 mkdir -p .local
 VIBE_HOME=$(mktemp -d "$PWD/.local/run.XXXXXX")
-export VIBE_HOME VIBE_PORT=4681 VIBE_WEB_PORT=4680
+export VIBE_HOME VIBE_PORT=${VIBE_TEST_PORT:-4681} VIBE_WEB_PORT=${VIBE_TEST_WEB_PORT:-4680}
+unset VIBE_DATABASE_URL VIBE_BIND VIBE_SERVER_URL VIBE_PUBLIC_ORIGIN
 cleanup(){
   bash scripts/stop.sh
   mkdir -p .local/screens
@@ -19,9 +20,14 @@ node tests/upload-limit.mjs
 bash scripts/stop.sh
 bash scripts/start.sh
 node tests/check.mjs
+bash scripts/test-restore.sh
 node tests/schedule-api.mjs
 node tests/schedule-browser.mjs
 node tests/gantt-browser.mjs
 bash scripts/stop.sh
 bash scripts/start.sh
 node tests/schedule-restart.mjs
+node tests/migrations-legacy.mjs
+node tests/migrations.mjs
+node tests/recovery.mjs
+node tests/queries.mjs

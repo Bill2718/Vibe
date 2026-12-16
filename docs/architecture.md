@@ -8,19 +8,20 @@
 
 ```mermaid
 flowchart LR
-    Browser["桌面浏览器"] --> Host["DSH Web<br/>plugin/host.mjs"]
+    Browser["桌面浏览器"] -->|HTTPS| App
+    DSH["DSH 侧栏"] --> Host["宿主路由<br/>plugin/host.mjs"]
     Host -->|"/vibe/"| App["Express<br/>server/main.ts"]
     App --> UI["静态资源<br/>web/"]
     App --> API["管理 API<br/>/vibe/api"]
     API --> DB[("PostgreSQL")]
-    API --> Repo["本机 Git 副本"]
+    API --> Repo["服务端 Git 副本"]
     API --> Files["附件目录"]
-    Source["HTTPS 或本机仓库"] -->|克隆或快进| Repo
+    Source["HTTPS 或服务端授权仓库"] -->|克隆或快进| Repo
 ```
 
-[启动脚本](../scripts/start.sh) 创建或复用实例，在隔离的 DSH Web profile 中链接 [plugin/](../plugin/package.json)。[插件客户端](../plugin/client.js) 注册侧栏和全屏 iframe。[宿主路由](../plugin/host.mjs) 把静态资源和 API 请求转到本机管理服务。直接访问 `/vibe/` 和从 DSH 打开共享同一个工作台。
+[独立服务](../scripts/start-web.sh) 同时提供网页、API 与附件。生产部署见[部署指南](deployment.md)。开发时也可使用[联合启动脚本](../scripts/start.sh) 在独立 DSH Web profile 中链接 [plugin/](../plugin/package.json)。[插件客户端](../plugin/client.js) 注册侧栏和全屏 iframe。[宿主路由](../plugin/host.mjs) 把静态资源和 API 请求转到管理员配置的 Vibe 服务。直接访问 `/vibe/` 和从 DSH 打开共享同一个工作台。
 
-管理服务通过 [core.ts](../server/core.ts) 建表、建立连接池并核对系统角色。每个实例有独立的 PostgreSQL 数据目录和 Unix 套接字。Git 与附件内容保存在文件系统，数据库保存标识、映射和归属。路径见[本机配置](operations.md)。
+管理服务通过 [core.ts](../server/core.ts) 建表、建立连接池并核对系统角色。服务器通过 VIBE_DATABASE_URL 连接 PostgreSQL。未配置时，本机脚本创建独立数据库与 Unix 套接字。Git 与附件内容保存在文件系统，数据库保存标识、映射和归属。路径见[本机配置](operations.md)。
 
 ## 从页面定位到代码
 
@@ -60,20 +61,27 @@ sequenceDiagram
     end
 ```
 
-1. [record()](../server/records.ts) 在事务中核对系统和角色。新需求从 `systems.counter` 取得系统内下一个序号。修订需求还要核对提出人。
-2. 下游提交必须引用同一系统、同号需求的指定上游记录。开发登记还会通过 [snapshot()](../server/git.ts) 检查提交是否在本机副本的 HEAD 历史中，并保存提交快照。
+1. [record()](../server/records.ts) 在事务中核对系统和角色。新需求从 `systems.counter` 取得系统内下一个序号。修订需求还要核对当前维护人。
+2. 下游提交必须引用同一系统、同号需求的指定上游记录。开发登记还会通过 [snapshot()](../server/git.ts) 检查提交是否在服务端副本的 HEAD 历史中，并保存提交快照。
 3. 服务用 `base` 对比本阶段最新版本号。写入过期时返回 `409`。成功后追加记录，再调用 [publishFiles()](../server/attachments.ts) 和 [linkTime()](../server/schedule.ts)。中途失败会回滚编号、成果、首次附件引用和时间变更。
 4. 上传文件流早于成果事务。若提交失败，未被引用的文件仍按临时文件规则处理。系统不会回滚已经完成的文件上传或在原仓库执行发布。
 
-## 九张表与关键约束
+## 数据表与关键约束
 
-以 [schema.sql](../server/schema.sql) 为准。启动时执行建表与建索引语句。修改已有表结构时还要考虑存量实例，`CREATE TABLE IF NOT EXISTS` 不会修改已有列。
+结构由 [SQL 迁移目录](../server/migrations) 按顺序定义。启动时取得迁移锁并验证校验值，详见[迁移和回退](migrations.md)。
 
 | 表 | 关键字段 | 作用 |
 | --- | --- | --- |
 | `users` | `id, username, root, enabled` | 全局账号与平台管理权限 |
 | `sessions` | `token, uid, expires` | 保存会话令牌的摘要和过期时间 |
 | `systems` | `id, code, counter, repo` | 系统标识、需求序号计数器和当前仓库绑定 |
+| `schema_migrations` | `name,checksum,applied` | 升级记录 |
+| `requirements` | `sid,num,proposer,maintainer` | 原提出人和可移交的维护人 |
+| `submission_receipts` | `sid,uid,request_id,fingerprint,record_id` | 同一用户操作的提交回执 |
+| `system_changes` | `sid,revision` | 业务变更后用于页面重新获得焦点时核对数据 |
+| `git_bindings`、`git_tasks` | `id,sid` | 仓库绑定历史与操作状态，外部命令在事务外运行 |
+| `management_audit` | `actor,sid,action,detail` | 成员、权限、交接及仓库管理事件 |
+| `record_attachments` | `sid,record,attachment` | 每个正式版本的附件引用 |
 | `members` | `sid, uid, roles` | 每个系统和账号一行，角色可以叠加 |
 | `records` | `sid, num, kind, version, parent` | 同系统、同号、同阶段版本唯一。复合外键限制上游归属 |
 | `attachments` | `id, sid, uid, kind, first_record` | 文件元数据及首次正式引用，UUID 对应磁盘文件 |
@@ -91,7 +99,7 @@ sequenceDiagram
 
 ## 读路径与性能边界
 
-[app.js](../web/app.js) 刷新时先获取账号和系统列表，再读取当前系统数据。成果页读取正式记录，按需求号汇总并沿 `parent` 回溯。当前实现一次读取该系统的完整历史，适合本机小规模使用。
+[app.js](../web/app.js) 刷新时先获取账号和系统列表，再读取当前系统数据。成果页只读取压缩后的系统摘要，列表每页显示 50 条，按需取版本目录、正文和时间快照。详见[读取策略与容量边界](queries.md)。
 
 排期和甘特图只需 `GET systems/{sid}/schedule`。服务在同一可重复读事务中读取阶段时间、成员和精简成果。前端按返回的业务日期计算状态，按轮次绘制条目。切换尺度、收起、查看偏差均在浏览器内完成。单条阶段的完整修订日志由排期详情按需查询。
 

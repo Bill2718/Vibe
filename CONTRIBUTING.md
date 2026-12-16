@@ -27,6 +27,8 @@ npm test
 
 `npm run check` 运行 TypeScript 和 JavaScript 语法检查。`npm test` 构建编辑器、运行独立测试，然后由 [test.sh](scripts/test.sh) 在临时实例启动 DSH 和 PostgreSQL。需要本机 Google Chrome、空闲的 4680 和 4681 端口，以及足够空间完成 100 MB 文件往返。
 
+完整管理回归运行 `npm run test:all`，包括[双入口](tests/entry.mjs)、[恢复](scripts/test-restore.sh)、[并发提交与异常恢复](tests/recovery.mjs)、[千条查询](tests/queries.mjs)和[仓库任务](tests/git-tasks.mjs)。另需 pg_dump、pg_restore 和端口 4895、4910、4911、4831。
+
 仅验证文档数据结构或日期计算时，可先运行下面三个不依赖运行中服务的测试。
 
 ```sh
@@ -50,5 +52,5 @@ node tests/gantt.mjs
 
 - 说明用户能观察到的变化和复现步骤，标明测试环境、已通过的检查和未覆盖项。界面改动附使用虚构数据的桌面截图。
 - 涉及写入时，覆盖同一用户重复提交、其他角色、其他系统和旧版本读取。涉及数据结构时，说明旧库如何升级与回退。
-- 公开行为变化时，同步更新[使用指南](docs/README.md)。接口或数据模型变化时，对照[接口约定](docs/management.md)、[数据库结构](server/schema.sql)和相关测试。
+- 公开行为变化时，同步更新[使用指南](docs/README.md)。接口或数据模型变化时，对照[接口约定](docs/management.md)、[数据库迁移](server/migrations)和相关测试。
 - 核对暂存内容，排除本机账号、日志、仓库副本、业务附件、输出包和生成文件。参见[数据与安全](SECURITY.md)。

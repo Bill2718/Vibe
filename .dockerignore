@@ -1,0 +1,10 @@
+.git
+.local
+.env
+.env.*
+node_modules
+output
+docs
+tests
+web/editor.bundle.*
+web/editor-chunks

@@ -3,6 +3,7 @@ import { days, shift, duration } from './calendar.js'
 import {
   today,
   titles,
+  indexTime,
   stages,
   current,
   short,
@@ -98,7 +99,7 @@ function graph(group, k) {
         '"><span class="phase-name"><b>' +
         titles[stage] +
         '</b><small>' +
-        esc(t?.owner_name || (stage === 'req' ? group.req.author : '未指定')) +
+        esc(t?.owner_name || (stage === 'req' ? group.req.maintainer_name || group.req.author : '未指定')) +
         ' · ' +
         evidence +
         '</small></span>' +
@@ -230,12 +231,16 @@ function panel(num, k, slot, action, researchId) {
   const next = action === 'next',
     cancel = action === 'cancel',
     correct = action === 'correct'
-  const t = next ? { owner: slot.owner } : slot
+  const t = next ? { owner: k === 'req' ? s.calendar.groups.get(num)?.req.maintainer : slot.owner } : slot
   const perm = rights(k, num, t)
   const enabled = perm.plan && !slot?.canceled && (!slot?.finished || correct || next)
   const owner =
     k === 'req'
-      ? esc(t?.owner_name || s.calendar.groups.get(num)?.req.author)
+      ? esc(
+          t?.owner_name ||
+            s.calendar.groups.get(num)?.req.maintainer_name ||
+            s.calendar.groups.get(num)?.req.author,
+        )
       : '<select name="timeOwner" aria-label="负责人" ' +
         (!enabled || cancel ? 'disabled' : '') +
         '>' +
@@ -303,7 +308,13 @@ export function returnFromTime(force = false) {
   $('main').scrollTop = state.scroll
   s.timePage = null
 }
-export function timeline(key, action = 'save') {
+export async function timeline(key, action = 'save') {
+  if (s.calendar?.compact) {
+    const previous = s.calendar
+    const full = await api(route('schedule'))
+    if (s.calendar !== previous) return
+    s.calendar = indexTime(full)
+  }
   const [n, k, r] = key.split(':'),
     num = Number(n),
     researchId = Number(r)
@@ -386,8 +397,8 @@ export function timeline(key, action = 'save') {
       })
       state.busy = false
       state.dirty = false
-      await s.refresh()
-      if (!result.canceled || !researchId) timeline(key)
+      await s.refresh('时间已保存')
+      if (!result.canceled || !researchId) await timeline(key)
       notify(result.canceled ? '安排已撤销' : '时间已保存')
     } catch (err) {
       const error = $('.error', form)

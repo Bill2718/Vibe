@@ -13,7 +13,7 @@ const filters = {
   future: '未开始',
   none: '无计划',
 }
-const metrics = { all: '全部需求', done: '全部完成', due: '今日到期', late: '逾期未完' }
+const metrics = { all: '全部需求', done: '四阶段已完成', due: '今日到期', late: '逾期未完' }
 const number = (g) => s.system.code + '-' + String(g.num).padStart(4, '0')
 const monthDay = (date) => date.slice(5).replace('-', '/')
 const active = (key, now) => (row) =>
@@ -121,11 +121,11 @@ function plot(item, axis, history) {
   return `<svg aria-hidden="true">${bars}</svg>`
 }
 
-function stageRow(item, axis, history) {
+function stageRow(item, axis, history, g) {
   const { kind, t, record, rounds } = item
   const round =
     rounds.length > 1 && history ? rounds.length + ' 轮' : t?.round > 1 ? '第' + t.round + '轮' : ''
-  return `<button class="g-row" data-kind="${kind}">
+  return `<button class="g-row" data-kind="${kind}" aria-label="${esc([number(g), g.req.title, titles[kind], t ? '第' + t.round + '轮' : '', '计划 ' + range(t?.ps, t?.pe), '实际 ' + actual(t), progress(t, today(), record)[1]].filter(Boolean).join('，'))}">
     <span class="g-step">${titles[kind]}<small>${round}</small></span>
     <span class="g-plot">${plot(item, axis, history)}</span>
     <span class="g-delta">${badge(t, record)}</span></button>`
@@ -147,7 +147,7 @@ function group(row, items, folded, axis, history) {
     lines = `<button class="g-row" aria-label="展开 ${title}"><span class="g-step">阶段总览</span>
       <span class="g-plot">${items.map((item) => plot(item, axis, history)).join('')}</span>
       <span class="g-delta">${risk ? badge(risk.t) : done + ' / 4 完成'}</span></button>`
-  } else lines = items.map((item) => stageRow(item, axis, history)).join('')
+  } else lines = items.map((item) => stageRow(item, axis, history, g)).join('')
   return `<section class="g-group ${folded ? 'fold' : single ? 'single' : ''}" data-num="${g.num}">${info}<div>${lines}</div></section>`
 }
 
@@ -237,7 +237,7 @@ export function ganttBoard() {
   summary.innerHTML = `<div class="overview">${Object.entries(metrics)
     .map(
       ([key, label]) =>
-        `<button data-metric="${key}"><b>${rows.filter(active(key, now)).length}</b><span>${label}</span></button>`,
+        `<button ${key === 'done' ? 'title="当前四阶段均已登记完成日，测试结论请查看成果"' : ''} data-metric="${key}"><b>${rows.filter(active(key, now)).length}</b><span>${label}</span></button>`,
     )
     .join('')}</div>`
   const search = $('.g-tools input'),
@@ -248,12 +248,90 @@ export function ganttBoard() {
     tip = $('#g-tip'),
     scroll = $('.g-scroll'),
     collapse = $('#g-collapse')
+  search.value = s.sharedQuery || ''
+  stage.value = s.sharedStage || ''
+  let filtered = []
+  let offsets = []
+  let currentAxis
+  let drawn = ''
+  let rowHeight
+  const virtualLimit = 25
+
+  function measureRow() {
+    const meter = document.createElement('div')
+    meter.className = 'g-row'
+    meter.style.cssText = 'position:absolute;visibility:hidden;pointer-events:none'
+    body.append(meter)
+    const height = meter.getBoundingClientRect().height
+    meter.remove()
+    return height
+  }
+
+  function paint(restoreFocus = false) {
+    if (!filtered.length) return
+    const virtual = filtered.length > virtualLimit
+    let start = 0
+    let end = filtered.length
+    if (virtual) {
+      const top = scroll.scrollTop
+      const bottom = top + Math.max(0, scroll.clientHeight - 56)
+      // Find the first group intersecting the scroll position.
+      let low = 0
+      let high = filtered.length
+      while (low < high) {
+        const mid = (low + high) >>> 1
+        if (offsets[mid + 1] <= top) low = mid + 1
+        else high = mid
+      }
+      start = Math.min(filtered.length - 1, Math.max(0, low - 3))
+      end = start
+      while (end < filtered.length && offsets[end] < bottom) end++
+      end = Math.min(filtered.length, end + 4)
+    }
+    const key = start + ':' + end
+    if (key === drawn) return
+    drawn = key
+    const active = restoreFocus && body.contains(document.activeElement) ? document.activeElement : null
+    const focused = active?.closest('.g-group')?.dataset.num
+    const kind = active?.dataset.kind
+    const gap = (position) =>
+      virtual ? '<div class="g-spacer-' + position + '" aria-hidden="true"></div>' : ''
+    body.innerHTML =
+      gap('before') +
+      filtered
+        .slice(start, end)
+        .map(({ row, items, isFolded }) => group(row, items, isFolded, currentAxis, history.checked))
+        .join('') +
+      gap('after')
+    if (virtual) {
+      $('.g-spacer-before', body).style.height = offsets[start] + 'px'
+      $('.g-spacer-after', body).style.height = offsets.at(-1) - offsets[end] + 'px'
+    }
+    if (focused) {
+      const group = body.querySelector('[data-num="' + focused + '"]')
+      const button = group?.querySelector(kind ? '[data-kind="' + kind + '"]' : '.g-name')
+      ;(button || scroll).focus({ preventScroll: true })
+    }
+  }
+
+  scroll.tabIndex = 0
+  scroll.setAttribute('aria-label', '甘特时间轴，可滚动查看其他需求')
+  scroll.addEventListener('scroll', () => paint(true), { passive: true })
+  const observer = new ResizeObserver(() => {
+    if (!body.isConnected) return observer.disconnect()
+    const height = measureRow()
+    if (rowHeight !== height) {
+      rowHeight = height
+      render()
+    }
+  })
+  observer.observe(scroll)
 
   function render() {
     tip.hidden = true
     const q = search.value.trim().toLowerCase()
-    const axis = scale(bounds, now, mode, offset)
-    ruler(axis)
+    currentAxis = scale(bounds, now, mode, offset)
+    ruler(currentAxis)
     const selected = active(metric, now)
     for (const el of all('[data-metric]', summary))
       el.setAttribute('aria-pressed', el.dataset.metric === metric)
@@ -264,20 +342,24 @@ export function ganttBoard() {
     }
     let count = 0
     visible = []
-    body.innerHTML = rows
-      .map((row) => {
-        const { g } = row
-        if (!selected(row) || ![number(g), g.req.title].some((v) => v.toLowerCase().includes(q))) return ''
-        const items = row.items.filter(
-          ({ kind, t }) => (!stage.value || stage.value === kind) && matchesStage(t, filter.value, now),
-        )
-        if (!items.length) return ''
-        count += items.length
-        if (items.length > 1) visible.push(g.num)
-        return group(row, items, items.length > 1 && folded.has(g.num), axis, history.checked)
-      })
-      .join('')
-    const n = body.childElementCount
+    filtered = rows.flatMap((row) => {
+      const { g } = row
+      if (!selected(row) || ![number(g), g.req.title].some((v) => v.toLowerCase().includes(q))) return []
+      const items = row.items.filter(
+        ({ kind, t }) => (!stage.value || stage.value === kind) && matchesStage(t, filter.value, now),
+      )
+      if (!items.length) return []
+      count += items.length
+      if (items.length > 1) visible.push(g.num)
+      return [{ row, items, isFolded: items.length > 1 && folded.has(g.num) }]
+    })
+    rowHeight ||= measureRow()
+    offsets = [0]
+    for (const { items, isFolded } of filtered)
+      offsets.push(offsets.at(-1) + (isFolded || items.length === 1 ? 64 : items.length * rowHeight) + 1)
+    const n = filtered.length
+    drawn = ''
+    paint(true)
     if (!n)
       body.innerHTML = rows.length
         ? empty('暂无符合条件的阶段', '请更换关键词或清除筛选。')
@@ -288,7 +370,7 @@ export function ganttBoard() {
     $('#g-count').textContent = `${n} 条需求　·　${count} 个阶段`
   }
   function reset(key) {
-    search.value = stage.value = filter.value = ''
+    s.sharedQuery = s.sharedStage = search.value = stage.value = filter.value = ''
     metric = key
     folded.clear()
     scroll.scrollTop = 0
@@ -300,6 +382,8 @@ export function ganttBoard() {
     stage.onchange =
     filter.onchange =
       () => {
+        s.sharedQuery = search.value
+        s.sharedStage = stage.value
         scroll.scrollTop = 0
         render()
       }
@@ -354,6 +438,7 @@ export function ganttBoard() {
     folded.has(num) ? folded.delete(num) : folded.add(num)
     render()
     const group = $('[data-num="' + num + '"]', body)
+    if (!group) return
     scroll.scrollTop += group.getBoundingClientRect().top - y
     $('.g-name', group).focus({ preventScroll: true })
   }

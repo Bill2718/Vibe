@@ -4,12 +4,12 @@
 
 ## 请求约定
 
-使用当前 DSH Web 入口的 `/vibe/api` 前缀。下表以 `{sid}` 表示系统的数值 ID，可从 `GET me` 返回的 `systems` 取得。请求中的系统编号、角色、记录归属由服务端重新验证。
+浏览器和 DSH 入口共用 `/vibe/api` 前缀。下表以 `{sid}` 表示系统的数值 ID，可从 `GET me` 返回的 `systems` 取得。请求中的系统编号、角色、记录归属由服务端重新验证。
 
 - `GET health` 和 `POST login` 无需会话。其余接口使用登录返回的 HttpOnly Cookie，服务端会话有效期为 12 小时。
 - 写操作使用同源 POST，发送 `X-Vibe: 1`。浏览器同时携带 `X-Vibe-User`，值为当前账号 ID，用于发现其他标签页切换登录的情况。
 - 除二进制上传外，POST 使用 `application/json`，无参数时发送 `{}`。JSON 请求体限制 512 KB。原始文件流见[图片与附件](#图片与附件)。
-- 接口只用于本机工作台。可参考[本地测试客户端](../scripts/local-client.mjs)和[示例初始化](../scripts/example.mjs)。请勿在共享脚本中保存登录信息。
+- 服务端统一校验身份与系统权限。可参考[本地测试客户端](../scripts/local-client.mjs)和[示例初始化](../scripts/example.mjs)。请勿在共享脚本中保存登录信息。
 
 ## 接口
 
@@ -54,7 +54,7 @@
 | POST `systems/{sid}/schedule` | 创建、更新、撤销、更正时间和新增轮次。kind 支持 init、req、design、dev、test。正式需求使用 num。调研省略 num 并在创建时传 title。初始化不传 num |
 | GET `systems/{sid}/schedule/history?id={slot}` | 返回该系统内该轮所有修订快照，按修订号倒序，含操作人、时间、动作和原因 |
 
-日期字段 ps、pe、started、finished 分别表示计划开始、计划完成、实际开始、实际完成。传 YYYY-MM-DD，省略表示不改，null 表示清空允许清空的日期。计划成对设置，初次计划存为 `initial_start`、initial_end、planned_on。实际日期不能晚于上海时区今天。负责人 owner 是本系统具有对应角色的用户 ID，需求固定为提出人。已指定负责人时，实际日期限负责人及对应角色，同系统管理员仅协调计划，初始化由系统管理员负责。
+日期字段 ps、pe、started、finished 分别表示计划开始、计划完成、实际开始、实际完成。传 YYYY-MM-DD，省略表示不改，null 表示清空允许清空的日期。计划成对设置，初次计划存为 `initial_start`、initial_end、planned_on。实际日期不能晚于上海时区今天。负责人 owner 是本系统具有对应角色的用户 ID，需求由当前维护人负责，默认是原提出人。已指定负责人时，实际日期限负责人及对应角色，同系统管理员仅协调计划，初始化由系统管理员负责。
 
 首次写入传 base 为 0。后续发送 id 和当前 revision 作为 base。action 默认为 save，可取 next、correct、cancel。新增轮次需上一轮已完成，传上一轮 id、revision 和新日期。仅当前轮可编辑。撤销限未开始、无实际日期、未关联成果的工作。调整计划、更改已记录的实际日期、更正和撤销须传 reason。版本冲突返回 409。原计划与旧快照不可覆盖。
 
@@ -74,6 +74,10 @@
 
 ## 记录
 
+浏览器向 `POST systems/{sid}/records` 传递 `requestId`（UUID），同一编辑窗口重试使用同一标识。服务端以系统、用户和请求号为键，按规范化请求内容计算摘要，同一请求返回原编号与版本，不一致时返回 409。旧客户端仍可省略该字段，省略时不提供新建去重保证。回执与版本一同提交。
+
+`GET systems/{sid}/receipts/{requestId}` 在当前账号权限范围内返回 `{record:{id,num,version}}`，未查到已提交操作时返回 `{record:null}`。用原请求号重试可以处理第一次提交尚在执行的情形。[移交接口](migrations.md)只允许系统管理员调用。
+
 每条正式记录由系统、需求序号、类型和版本号唯一确定。输入包括 kind、num、base、parent 和 content。新建需求省略 num，base 为 0。其他阶段的 parent 精确指向同系统同号上游行。方案编号沿用需求号，在同一需求下只有一组方案修订。开发和测试的版本号表示登记次数。
 
 | kind | 对应上游 | content 的主要字段 |
@@ -87,7 +91,7 @@
 
 旧版 `type: "doc"` 文档仍由 `server/legacy-schema.ts` 和 `server/document.ts` 校验。未含 doc 的既有请求仍兼容旧结构。需求可传 title、background、goal、detail、sections、cases、notes，方案可传 business、technical、ui、tasks、verify，测试可传 environment、cases、issues、result。旧数据读取时按原字段转成文档视图，不批量回写。修改时生成新版本。
 
-服务按系统加事务锁，再检查本类型最新版本与 base 一致后写入，防止两人同时创建两份方案或覆盖同一修订。上游产生新版不会阻止使用历史版本。既有记录不可原地修改。看板从正式记录计算各列，无需求流程状态字段。当前版本按系统一次读取全部正式文档，适合本地小规模验收，大数据量性能待评估。
+服务按系统加事务锁，再检查本类型最新版本与 base 一致后写入，防止两人同时创建两份方案或覆盖同一修订。上游产生新版不会阻止使用历史版本。既有记录不可原地修改。看板从正式记录计算各列，无需求流程状态字段。列表使用[摘要及按需正文接口](queries.md)，原 records 全量读取接口保留兼容。
 
 ## 请求示例
 

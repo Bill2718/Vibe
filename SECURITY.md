@@ -1,8 +1,8 @@
-# 本机数据与安全
+# 数据与部署安全
 
 [项目首页](README.md) · [运行与备份](docs/operations.md) · [权限说明](docs/guide/administration.md)
 
-Vibe 0.3.0 的验证范围是单机桌面试用。服务监听回环地址，PostgreSQL 使用实例专属的 Unix 套接字。不要将当前端口直接暴露到公网，也不要在不同操作系统用户间共享同一个实例目录或 DSH profile。
+本机脚本默认监听回环地址。服务器部署通过[HTTPS 网关](docs/deployment.md)访问，应用和数据库端口保持在内部网络。DSH 插件地址只能由可信管理员配置。请限制能管理仓库的人员及服务端 Git 可访问的来源。不要在不同操作系统用户间共享同一个实例目录或 DSH profile。
 
 ## 哪些数据应留在本机
 

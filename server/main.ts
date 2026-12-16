@@ -1,3 +1,11 @@
+import { installReceipts } from './receipts.ts'
+import {
+  audit,
+  lockAdministratorChanges,
+  preserveAdministrators,
+  transferRequirements,
+} from './administration.ts'
+import { installQueries } from './queries.ts'
 import { readFile } from 'node:fs/promises'
 import express from 'express'
 import { rateLimit } from 'express-rate-limit'
@@ -17,7 +25,8 @@ import {
   text,
   transaction,
 } from './core.ts'
-import { commits, directory, download, probe, snapshot, sync } from './git.ts'
+import { commits, directory, probe, snapshot } from './git.ts'
+import { gitTask } from './git-tasks.ts'
 import { record } from './records.ts'
 import { installAttachments, purgeUploads } from './attachments.ts'
 
@@ -27,9 +36,26 @@ await purgeUploads(true)
 setInterval(() => purgeUploads().catch(() => console.error('临时附件清理失败')), 3600000).unref()
 const app = express()
 const port = Number(process.env.VIBE_PORT || 4671)
-const origins = [port, Number(process.env.VIBE_WEB_PORT || 4670)].map((n) => 'http://127.0.0.1:' + n)
-const cookie = 'vibe_' + port
-const options = { httpOnly: true, sameSite: 'strict' as const, path: '/vibe/api' }
+const publicOrigin = process.env.VIBE_PUBLIC_ORIGIN
+const publicUrl = publicOrigin ? new URL(publicOrigin) : null
+if (
+  publicUrl &&
+  (!['http:', 'https:'].includes(publicUrl.protocol) ||
+    ![publicUrl.origin, publicUrl.origin + '/'].includes(publicOrigin!))
+)
+  throw new Error('VIBE_PUBLIC_ORIGIN 应为 HTTP 或 HTTPS 源地址')
+const origins = publicUrl
+  ? [publicUrl]
+  : [port, Number(process.env.VIBE_WEB_PORT || 4670)].map((n) => new URL('http://127.0.0.1:' + n))
+const cookie = publicUrl
+  ? 'vibe_' + createHash('sha256').update(publicUrl.origin).digest('hex').slice(0, 16)
+  : 'vibe_' + port
+const options = {
+  httpOnly: true,
+  sameSite: 'strict' as const,
+  secure: publicUrl?.protocol === 'https:',
+  path: '/vibe/api',
+}
 const digest = (s: string) => createHash('sha256').update(s).digest('hex')
 const username = z
   .string()
@@ -39,14 +65,15 @@ const secret = z.string().min(8).max(128)
 const profile = z.object({ name: text, description: z.string().trim().max(3000) })
 const userFields = 'id,username,name,enabled,root'
 app.disable('x-powered-by')
+if (process.env.VIBE_TRUST_GATEWAY === '1') app.set('trust proxy', 1)
 app.use((req, res, next) => {
   const upload =
     req.is('application/octet-stream') &&
     /^\/vibe\/api\/systems\/\d+\/uploads\/(req|design|test)$/.test(req.path)
   if (
-    !origins.includes('http://' + req.headers.host) ||
-    (req.method !== 'GET' &&
-      (!origins.includes(req.headers.origin || '') ||
+    !origins.some((url) => url.host === req.headers.host) ||
+    (!['GET', 'HEAD'].includes(req.method) &&
+      (!origins.some((url) => url.host === req.headers.host && url.origin === req.headers.origin) ||
         req.get('x-vibe') !== '1' ||
         (!req.is('application/json') && !upload)))
   )
@@ -64,6 +91,9 @@ app.use((req, res, next) => {
 })
 const api = express.Router()
 app.use('/vibe/api', express.json({ limit: '512kb' }), api)
+app.get(/^\/(?:vibe)?$/, (_req, res) => {
+  res.redirect('/vibe/')
+})
 app.get(['/vibe/', '/vibe/index.html'], async (req, res, next) => {
   if (!res.locals.nonce) return next()
   const html = await readFile(new URL('../web/index.html', import.meta.url), 'utf8')
@@ -117,8 +147,10 @@ api.use(async (req, res, next) => {
   res.locals.user = user
   next()
 })
+installReceipts(api)
 installAttachments(api)
 installSchedule(api)
+installQueries(api)
 api.post('/logout', async (_req, res) => {
   await db.query('DELETE FROM sessions WHERE token=$1', [res.locals.token])
   res.clearCookie(cookie, options).json({ ok: true })
@@ -127,6 +159,7 @@ api.get('/me', async (_req, res) => {
   const user = res.locals.user
   const { rows: systems } = await db.query(
     `SELECT s.id,s.code,s.name,s.description,s.enabled,m.roles,
+    (SELECT revision FROM system_changes WHERE sid=s.id) AS revision,
     s.repo->>'branch' AS branch,s.repo->>'sha' AS sha FROM systems s JOIN members m ON s.id=m.sid
     WHERE m.uid=$1 AND (s.enabled OR 'admin'=ANY(m.roles)) ORDER BY s.id`,
     [user.id],
@@ -154,13 +187,17 @@ api.post('/users', async (req, res) => {
   check(res.locals.user.root)
   const input = z.object({ username, name: text, password: secret }).parse(req.body)
   res.json(
-    (
-      await db.query('INSERT INTO users(username,name,hash) VALUES($1,$2,$3) RETURNING ' + userFields, [
+    await transaction(async (c) => {
+      const {
+        rows: [user],
+      } = await c.query('INSERT INTO users(username,name,hash) VALUES($1,$2,$3) RETURNING ' + userFields, [
         input.username,
         input.name,
         await password(input.password),
       ])
-    ).rows[0],
+      await audit(c, res.locals.user.id, null, 'user.create', { uid: user.id })
+      return user
+    }),
   )
 })
 api.post('/users/:id', async (req, res) => {
@@ -173,6 +210,8 @@ api.post('/users/:id', async (req, res) => {
     400,
   )
   await transaction(async (c) => {
+    await lockAdministratorChanges(c)
+    if (!data.enabled) await preserveAdministrators(c, uid)
     const result = await c.query('UPDATE users SET name=$1,enabled=$2,hash=coalesce($3,hash) WHERE id=$4', [
       data.name,
       data.enabled,
@@ -181,6 +220,11 @@ api.post('/users/:id', async (req, res) => {
     ])
     check(result.rowCount, '账号不存在', 404)
     if (!data.enabled || data.password) await c.query('DELETE FROM sessions WHERE uid=$1', [uid])
+    await audit(c, res.locals.user.id, null, 'user.update', {
+      uid,
+      enabled: data.enabled,
+      passwordReset: !!data.password,
+    })
   })
   res.json({ ok: true })
 })
@@ -211,6 +255,7 @@ api.post('/systems', async (req, res) => {
         description,
       ])
       await c.query('INSERT INTO members VALUES($1,$2,$3)', [s.id, res.locals.user.id, ['admin']])
+      await audit(c, res.locals.user.id, s.id, 'system.create', { code })
       if (when)
         await saveTime(c, s.id, res.locals.user.id, ['admin'], { ...when, kind: 'init', action: 'save' })
       return s
@@ -227,28 +272,62 @@ api.get('/systems/:sid/settings', async (req, res) => {
       LEFT JOIN members m ON m.uid=u.id AND m.sid=$1 WHERE u.enabled OR m.uid IS NOT NULL ORDER BY u.id`,
         [sid],
       )
-      return { users, repo: s.repo ? { ...s.repo, path: directory(s.repo) } : null }
+      const { rows: maintainers } = await c.query(
+        `SELECT q.maintainer AS uid,u.name,count(*)::int AS count FROM requirements q
+         JOIN users u ON u.id=q.maintainer WHERE q.sid=$1 GROUP BY q.maintainer,u.name ORDER BY u.name`,
+        [sid],
+      )
+      const {
+        rows: [repoTask],
+      } = await c.query(
+        'SELECT action,state,message,started,finished FROM git_tasks WHERE sid=$1 ORDER BY started DESC LIMIT 1',
+        [sid],
+      )
+      return {
+        users,
+        repoTask,
+        maintainers,
+        repo: s.repo ? { ...s.repo, path: directory(s.repo) } : null,
+      }
     }),
   )
 })
 api.post('/systems/:sid/manage/:action', async (req, res) => {
   const sid = id.parse(req.params.sid),
     me = res.locals.user.id
+  const action = req.params.action
+  if (action === 'probe') {
+    const system = await authorize(db, me, sid, 'admin')
+    check(system.enabled, '请先启用系统', 409)
+    const result = await probe(req.body)
+    const current = await authorize(db, me, sid, 'admin')
+    check(current.enabled, '请先启用系统', 409)
+    res.json(result)
+    return
+  }
+  if (action === 'bind' || action === 'sync') {
+    res.json(await gitTask(sid, me, action, req.body))
+    return
+  }
   res.json(
     await transaction(async (c) => {
+      if (req.params.action === 'member') await lockAdministratorChanges(c)
       const s = await authorize(c, me, sid, 'admin', true)
       switch (req.params.action) {
         case 'profile': {
           const { name, description } = profile.parse(req.body)
           await c.query('UPDATE systems SET name=$1,description=$2 WHERE id=$3', [name, description, sid])
+          await audit(c, me, sid, 'system.profile', { name })
           break
         }
-        case 'enabled':
-          await c.query('UPDATE systems SET enabled=$1 WHERE id=$2', [
-            z.boolean().parse(req.body.enabled),
-            sid,
-          ])
+        case 'enabled': {
+          const enabled = z.boolean().parse(req.body.enabled)
+          await c.query('UPDATE systems SET enabled=$1 WHERE id=$2', [enabled, sid])
+          await audit(c, me, sid, 'system.enabled', { before: s.enabled, after: enabled })
           break
+        }
+        case 'transfer':
+          return transferRequirements(c, sid, me, req.body)
         case 'member': {
           const uid = id.parse(req.body.uid),
             list = [...new Set(z.array(roles).parse(req.body.roles))]
@@ -259,24 +338,19 @@ api.post('/systems/:sid/manage/:action', async (req, res) => {
             '用户不存在或已停用',
             400,
           )
+          const {
+            rows: [previous],
+          } = await c.query('SELECT roles FROM members WHERE sid=$1 AND uid=$2', [sid, uid])
+          if (previous?.roles.includes('admin') && !list.includes('admin'))
+            await preserveAdministrators(c, uid, sid)
           if (list.length)
             await c.query(
               'INSERT INTO members VALUES($1,$2,$3) ON CONFLICT(sid,uid) DO UPDATE SET roles=EXCLUDED.roles',
               [sid, uid, list],
             )
           else await c.query('DELETE FROM members WHERE sid=$1 AND uid=$2', [sid, uid])
+          await audit(c, me, sid, 'member.roles', { uid, before: previous?.roles ?? [], after: list })
           break
-        }
-        case 'probe':
-          return probe(req.body)
-        case 'bind':
-        case 'sync': {
-          check(s.enabled, '请先启用系统', 409)
-          const isSync = req.params.action === 'sync'
-          if (isSync) check(s.repo, '请先绑定仓库', 409)
-          const repo = isSync ? await sync(s.repo) : await download(req.body)
-          await c.query('UPDATE systems SET repo=$1 WHERE id=$2', [repo, sid])
-          return { ...repo, path: directory(repo) }
         }
         default:
           throw new Problem(404, '未找到操作')
@@ -286,19 +360,21 @@ api.post('/systems/:sid/manage/:action', async (req, res) => {
   )
 })
 api.get('/systems/:sid/commits', async (req, res) => {
-  res.json(
-    await transaction(async (c) => {
-      const s = await authorize(c, res.locals.user.id, id.parse(req.params.sid), 'dev')
-      check(s.repo, '请先由管理员绑定 Git 仓库', 409)
-      const filter = z
-        .string()
-        .trim()
-        .max(100)
-        .parse(req.query.q || '')
-      if (/^[a-f0-9]{40}$/.test(filter)) return [await snapshot(s.repo, filter)]
-      return commits(s.repo, filter)
-    }),
-  )
+  const sid = id.parse(req.params.sid)
+  const uid = res.locals.user.id
+  const system = await authorize(db, uid, sid, 'dev')
+  check(system.repo, '请先由管理员绑定 Git 仓库', 409)
+  const filter = z
+    .string()
+    .trim()
+    .max(100)
+    .parse(req.query.q || '')
+  const results = /^[a-f0-9]{40}$/.test(filter)
+    ? [await snapshot(system.repo, filter)]
+    : await commits(system.repo, filter)
+  const current = await authorize(db, uid, sid, 'dev')
+  check(current.repo?.dir === system.repo.dir, '仓库已更新，请重新查询提交', 409)
+  res.json(results)
 })
 api.get('/systems/:sid/records', async (req, res) => {
   const sid = id.parse(req.params.sid)
@@ -307,8 +383,11 @@ api.get('/systems/:sid/records', async (req, res) => {
       const s = await authorize(c, res.locals.user.id, sid)
       const rows = (
         await c.query(
-          `SELECT r.*,u.name AS author,h.snapshot AS timing FROM records r JOIN users u ON u.id=r.uid
-          LEFT JOIN record_times l ON l.record=r.id LEFT JOIN time_history h ON h.slot=l.slot AND h.revision=l.revision WHERE sid=$1 ORDER BY r.id DESC`,
+          `SELECT r.*,u.name AS author,h.snapshot AS timing,
+          q.proposer,q.maintainer,p.name AS proposer_name,m.name AS maintainer_name
+          FROM records r JOIN users u ON u.id=r.uid JOIN requirements q ON (q.sid,q.num)=(r.sid,r.num)
+          JOIN users p ON p.id=q.proposer JOIN users m ON m.id=q.maintainer
+          LEFT JOIN record_times l ON l.record=r.id LEFT JOIN time_history h ON h.slot=l.slot AND h.revision=l.revision WHERE r.sid=$1 ORDER BY r.id DESC`,
           [sid],
         )
       ).rows
@@ -336,7 +415,9 @@ const errors: express.ErrorRequestHandler = (err, _req, res, _next) => {
   res.status(500).json({ error: '服务异常，请稍后重试' })
 }
 app.use(errors)
-const server = app.listen(port, '127.0.0.1', () => console.log('Vibe management API listening', port))
+const server = app.listen(port, process.env.VIBE_BIND || '127.0.0.1', () =>
+  console.log('Vibe management API listening', port),
+)
 process.on('SIGTERM', () => {
   server.close(() => void db.end())
   server.closeIdleConnections()

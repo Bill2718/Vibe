@@ -68,14 +68,10 @@ export async function saveTime(
   const admin = roles.includes('admin')
   let author = uid
   if (num) {
-    const row = (
-      await c.query("SELECT uid FROM records WHERE sid=$1 AND num=$2 AND kind='req' AND version=1", [
-        sid,
-        num,
-      ])
-    ).rows[0]
+    const row = (await c.query('SELECT maintainer FROM requirements WHERE sid=$1 AND num=$2', [sid, num]))
+      .rows[0]
     check(row, '当前系统中没有该需求', 404)
-    author = row.uid
+    author = row.maintainer
   } else if (research) author = current?.owner ?? uid
   const worker = init ? admin : roles.includes(kind) && (kind !== 'req' || uid === author)
   check(admin || worker)
@@ -106,12 +102,16 @@ export async function saveTime(
   const title = research ? (v.title ?? old?.title) : old?.title
   check(!research || title, '请填写调研标题', 400)
   check(!v.title || research, '仅调研可设置工作标题', 400)
-  check(kind !== 'req' || v.owner === undefined || v.owner === author, '需求负责人固定为提出人', 400)
+  check(
+    kind !== 'req' || v.owner === undefined || v.owner === author,
+    '需求阶段负责人须通过需求移交更新',
+    400,
+  )
   const planChanged = ps !== (old?.ps ?? null) || pe !== (old?.pe ?? null)
   const actualChanged = started !== (old?.started ?? null) || finished !== (old?.finished ?? null)
   if (actualChanged)
     check(
-      worker && (init || (!(old?.owner && old.owner !== uid) && (!owner || owner === uid))),
+      worker && (init || kind === 'req' || (!(old?.owner && old.owner !== uid) && (!owner || owner === uid))),
       '实际日期仅限本阶段负责人维护',
     )
   if (owner && (owner !== old?.owner || !old) && kind !== 'req') {
@@ -176,7 +176,7 @@ export async function saveTime(
     reason,
   )
 }
-async function log(c: PoolClient, slot: number, uid: number, action: string, reason: string) {
+export async function log(c: PoolClient, slot: number, uid: number, action: string, reason: string) {
   const { rows } = await c.query(
     `INSERT INTO time_history(slot,revision,uid,action,reason,snapshot)
  SELECT t.id,t.revision,$2,$3,$4,${cols} FROM stage_times t LEFT JOIN users u ON u.id=t.owner WHERE t.id=$1 RETURNING snapshot`,
@@ -245,8 +245,11 @@ export function installSchedule(api: express.Router) {
         const records = (
           await c.query(
             `SELECT r.id,r.num,r.kind,r.version,r.parent,r.uid,r.created,u.name AS author,
-       r.content->>'title' AS title,r.content->>'result' AS result,l.slot,l.revision
-       FROM records r JOIN users u ON u.id=r.uid LEFT JOIN record_times l ON l.record=r.id WHERE sid=$1 ORDER BY r.id DESC`,
+       r.content->>'title' AS title,r.content->>'result' AS result,l.slot,l.revision,
+       q.proposer, q.maintainer, p.name AS proposer_name, m.name AS maintainer_name
+       FROM records r JOIN users u ON u.id=r.uid LEFT JOIN record_times l ON l.record=r.id
+       JOIN requirements q ON (q.sid,q.num)=(r.sid,r.num)
+       JOIN users p ON p.id=q.proposer JOIN users m ON m.id=q.maintainer WHERE r.sid=$1 ORDER BY r.id DESC`,
             [sid],
           )
         ).rows

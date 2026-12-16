@@ -1,13 +1,16 @@
 {
   "name": "vibe-workbench",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "private": true,
   "type": "module",
   "engines": {
     "node": ">=24.12 <25"
   },
   "scripts": {
-    "check": "tsc --noEmit && node --check plugin/client.js && node --check plugin/host.mjs && node --check web/app.js && node --check web/documents.js && node --check web/settings.js && node --check web/ui.js && node --check web/forms.js && node --check editor/index.js && node --check editor/templates.js && node --check editor/legacy.js && node --check editor/uploads.js && node --check web/schedule.js && node --check web/time-fields.js && node --check web/calendar.js && node --check web/timeline.js && node --check web/gantt.js && node --check web/gantt-scale.js",
+    "check": "tsc --noEmit && node --check plugin/client.js && node --check plugin/host.mjs && node --check web/recovery.js && node --check web/app.js && node --check web/documents.js && node --check web/settings.js && node --check web/ui.js && node --check web/forms.js && node --check editor/index.js && node --check editor/templates.js && node --check editor/legacy.js && node --check editor/uploads.js && node --check web/schedule.js && node --check web/time-fields.js && node --check web/calendar.js && node --check web/timeline.js && node --check web/gantt.js && node --check web/gantt-scale.js",
+    "start:web": "bash scripts/start-web.sh",
+    "test:all": "npm run check && npm test && npm run test:entry && bash scripts/test-git.sh",
+    "test:entry": "bash scripts/test-entry.sh",
     "start": "bash scripts/start.sh",
     "stop": "bash scripts/stop.sh",
     "test": "npm run build:editor && node tests/document.mjs && node tests/calendar.mjs && node tests/gantt.mjs && bash scripts/test.sh",

@@ -13,7 +13,7 @@ import {
   field,
   date,
 } from './ui.js'
-import { days, intersects, punctuality } from './calendar.js'
+import { days, intersects, punctuality, initialPlanResult } from './calendar.js'
 import {
   titles,
   stages,
@@ -69,7 +69,7 @@ function brief(r) {
 }
 function cell(g, k) {
   const t = current(g.num, k)
-  const owner = t?.owner_name || (k === 'req' ? g.req.author : '未指定')
+  const owner = t?.owner_name || (k === 'req' ? g.req.maintainer_name || g.req.author : '未指定')
   const a =
     t?.finished && !t.started
       ? '缺开始 – ' + short(t.finished)
@@ -98,7 +98,7 @@ function row(g, k) {
     '<small>' +
     esc(number(g.num)) +
     '　' +
-    esc(g.req.author) +
+    esc(g.req.proposer_name || g.req.author) +
     '</small>'
   if (k === 'req') return [name, ...stages.map((stage) => cell(g, stage))]
   const t = current(g.num, k),
@@ -166,6 +166,8 @@ export function scheduleBoard() {
   const k = s.page,
     multi = k === 'req'
   const f = (s.timeFilter ??= { scope: 'all', owner: '', q: '', from: '', to: '', field: 'plan', stage: '' })
+  f.q = s.sharedQuery || ''
+  if (multi) f.stage = s.sharedStage || ''
   const all = [...s.calendar.groups.values()]
   const kinds = multi ? (f.stage ? [f.stage] : stages) : [k]
   const owners = new Map(
@@ -214,7 +216,9 @@ export function scheduleBoard() {
   const update = () => {
     const search = f.q.trim().toLowerCase()
     const rows = all.filter((g) =>
-      [g.req.title, g.req.author, number(g.num)].some((v) => v.toLowerCase().includes(search)),
+      [g.req.title, g.req.proposer_name || g.req.author, number(g.num)].some((v) =>
+        v.toLowerCase().includes(search),
+      ),
     )
     const list = rows.filter((g) => selected(g, f.scope))
     $('#metrics').innerHTML =
@@ -235,14 +239,12 @@ export function scheduleBoard() {
         .join('') +
       '</div>'
     const ids = new Set(list.map((g) => g.num))
-    const active = s.calendar.times.filter(
-      (t) =>
-        ids.has(t.num) && kinds.includes(t.kind) && (!f.owner || String(t.owner) === f.owner) && !t.canceled,
+    const related = s.calendar.times.filter(
+      (t) => ids.has(t.num) && kinds.includes(t.kind) && (!f.owner || String(t.owner) === f.owner),
     )
+    const active = related.filter((t) => !t.canceled)
     const stats = punctuality(active, today(), f.from, f.to)
-    const canceled = s.calendar.times.filter(
-      (t) => t.canceled && ids.has(t.num) && kinds.includes(t.kind),
-    ).length
+    const canceled = related.length - active.length
     const unplanned = active.filter((t) => !t.initial_end).length
     const cols = multi
       ? ['需求名称 / 提出人', ...stages.map((k) => titles[k])]
@@ -269,10 +271,32 @@ export function scheduleBoard() {
       stats.due +
       ' 轮　·　事后补录 ' +
       stats.lateEntry +
-      ' 轮</span></div>'
+      ' 轮　<button type="button" id="rate-detail" class="link">计算明细</button></span></div>'
+    $('#rate-detail').onclick = () => {
+      const info =
+        '<p>按期完成 ' +
+        stats.onTime +
+        ' 轮 / 首次计划已到期 ' +
+        stats.due +
+        ' 轮。分母包含延期完成和到期未完，其他轮次单列。行内偏差按当前计划计算。</p>'
+      const breakdown = related.map((t) => [
+        esc(number(t.num)),
+        titles[t.kind] + ' · 第 ' + t.round + ' 轮',
+        short(t.initial_end),
+        short(t.finished),
+        initialPlanResult(t, today(), f.from, f.to),
+      ])
+      modal(
+        '首次计划按期率 · ' + stats.rate,
+        info + table(['需求编号', '阶段', '首次计划完成', '实际完成', '统计分类'], breakdown),
+        '',
+        null,
+        { cls: 'wide rate-breakdown' },
+      )
+    }
   }
   $('#timeQuery').oninput = (e) => {
-    f.q = e.target.value
+    s.sharedQuery = f.q = e.target.value
     update()
   }
   $('#timeWho').onchange = (e) => {
@@ -285,7 +309,7 @@ export function scheduleBoard() {
   }
   if (multi)
     $('#timeStage').onchange = (e) => {
-      f.stage = e.target.value
+      s.sharedStage = f.stage = e.target.value
       f.owner = ''
       scheduleBoard()
     }
@@ -303,6 +327,7 @@ export const scheduleActions = {
     scheduleBoard()
   },
   clearTime: () => {
+    s.sharedQuery = s.sharedStage = ''
     s.timeFilter = null
     scheduleBoard()
   },

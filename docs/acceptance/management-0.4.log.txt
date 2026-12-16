@@ -1,0 +1,40 @@
+PASS BlockNote round-trip, empty templates, legacy forms and ProseMirror, revision comparison, links, merged and malformed tables
+PASS native image/file blocks and rejection of external or invalid sources
+PASS calendar boundaries, today, overlap, overdue and original-plan denominator
+PASS Gantt calendar, span clipping, missing dates, year boundaries, bounded ticks and variance filters
+PASS DSH login, user, multiple roles, real clone
+PASS BlockNote drag, Tab adds row and Escape dismisses slash menu
+PASS slash image upload, temporary owner isolation, cancel cleanup
+PASS versions, compare, two commits, failed and passed manual reports
+PASS screenshot clipboard, attachment picker, preview, saved revisions and Chinese filenames across all three editors
+PASS design-only revision preserves the earlier test basis
+PASS desktop board at 1024 / 1280 / 1440 / 1728, evidence filters, changes-only comparison
+PASS design role can view recorded Git details, requirement-only role sees the business record
+PASS attachment isolation and immediate access revocation
+PASS account disable, password rotation and cross-system reference rejection
+PASS 1360x840 board rows fully visible: 9
+PASS sticky table header, return scroll, version filters and historical detail
+PASS legacy document edited into rich revision, link persisted and original unchanged
+PASS previous ProseMirror revision opened, styled, submitted and compared with BlockNote
+PASS system isolation, revocation, concurrent creation, git validation, safe sync, DSH re-entry
+PASS 100 MB upload and SHA-256 download via DSH
+PASS rejected 100 MB + 1 byte and empty upload
+PASS service + PostgreSQL restart preserved all 32 records
+PASS authenticated image and attachment downloads after restart in all three stages
+PASS service + PostgreSQL restart preserved all 32 records
+PASS authenticated image and attachment downloads after restart in all three stages
+PASS clean PostgreSQL restore, receipts, version chains, Git bindings, historical schedules and attachment hashes
+PASS initialization, research binding & rollback, stage roles, corrections, date validation, revisions, concurrency, isolation and audit snapshots
+PASS browser initialization, pre-V1 scheduling, 4 linked outputs, early planning, adjustment, frozen snapshot, retest, filters, desktop widths
+PASS Gantt UI: all stages, read-only details, adjustment, history, folding, sticky axis, scales, filters, system isolation, no document reads or writes
+PASS restart preserved stage dates, change history, original snapshots and independent retest
+PASS legacy database migration preserves versions, earlier parent, historical schedule and reused attachment references
+PASS versioned migrations, requirement transfer after account disable, historical authors, open schedule revision and active administrator protection
+PASS ten concurrent replays, fingerprint conflict, revision replay, single schedule, rollback
+PASS concurrent edit retains input and requires explicit confirmation for next revision
+PASS lost response reconciliation, session recovery, read-only reload after 503, focus invalidation and filter handoff
+Gantt full-match input to two animation frames, 30 trials P95 34 ms
+PASS paged results, on-demand history and body, system isolation, out-of-order version requests, 1000-demand summary 148185 bytes, virtual Gantt end scroll and keyboard details
+PASS standalone browser sign-in and create system without DSH
+PASS DSH iframe uses the same front-end assets, reads browser writes, and writes back to the same server
+PASS Git task split, pending writes, exact snapshots, serialization, retry recovery and binding history

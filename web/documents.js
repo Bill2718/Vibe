@@ -31,8 +31,49 @@ import {
 } from './time-fields.js'
 import { forms } from './forms.js'
 
+export function unpackBoard(payload) {
+  const { dates, names } = payload
+  payload.records = payload.records.map(
+    ([
+      id,
+      num,
+      kind,
+      version,
+      parent,
+      uid,
+      created,
+      author,
+      title,
+      result,
+      sha,
+      proposer,
+      proposerName,
+      maintainer,
+    ]) => ({
+      id,
+      num,
+      kind,
+      version,
+      parent,
+      uid,
+      created,
+      author: names[author],
+      proposer,
+      proposer_name: names[proposerName],
+      maintainer,
+      content: { title, result, git: sha ? { sha } : undefined },
+    }),
+  )
+  payload.calendar.times = payload.calendar.times.map((row) => {
+    if (!Array.isArray(row)) return row
+    const [num, kind, ps, pe, started, finished] = row
+    return { num, kind, ps: dates[ps], pe: dates[pe], started: dates[started], finished: dates[finished] }
+  })
+  return payload
+}
 const record = (id) => s.byId?.get(Number(id))
-const revisions = (num, kind) => s.records.filter((r) => r.kind === kind && r.num === num)
+const revisions = (num, kind) =>
+  (s.requirementHistory?.get(num)?.records || s.records).filter((r) => r.kind === kind && r.num === num)
 const latest = (num, kind) => revisions(num, kind)[0]
 const upstream = (r, kind) => (!r || r.kind === kind ? r : upstream(record(r.parent), kind))
 const number = (num) => s.system.code + '-' + String(num).padStart(4, '0')
@@ -139,7 +180,7 @@ function testColumns(group) {
   if (plan.id !== design.id) desc.push('方案 ' + tag(plan))
   if (test.parent !== dev.id) desc.push('开发 ' + record(test.parent).version)
   return [
-    `<button type="button" class="link evidence${old ? ' earlier' : ''}" data-action="detail" data-id="${test.id}">${badge(test.content.result)}</button>`,
+    `<button type="button" class="link evidence${old ? ' earlier' : ''}" data-action="detail" data-id="${test.id}">${badge(test.content.result)}${old ? '<small>依据旧版</small>' : ''}</button>`,
     button(desc.join(' · '), 'detail', test.id, old ? 'outdated' : 'basis'),
   ]
 }
@@ -178,7 +219,7 @@ function row(g, k) {
     const downstream = design ? button(tag(design), 'detail', design.id, revision(design)) : link()
     return [
       ...columns,
-      esc(req.author),
+      esc(req.proposer_name ?? req.author),
       link(req),
       downstream,
       dev ? button(dev.version + ' 次', 'detail', dev.id, revision(dev)) : code,
@@ -224,10 +265,13 @@ function countSummary(list, f) {
 }
 export function board() {
   s.byId = new Map(s.records.map((r) => [r.id, r]))
+  for (const history of s.requirementHistory?.values() || [])
+    for (const r of history.records) s.byId.set(r.id, r)
   const k = s.page,
     rows = eligible(k)
-  const f = (s.filter ??= { view: 'all', q: '', from: '', to: '', author: '', scope: 0 })
-  const names = new Map(rows.map((g) => [g.req.uid, g.req.author]))
+  const f = (s.filter ??= { view: 'all', q: s.sharedQuery || '', from: '', to: '', author: '', scope: 0 })
+  f.q = s.sharedQuery ?? f.q
+  const names = new Map(rows.map((g) => [g.req.proposer ?? g.req.uid, g.req.proposer_name ?? g.req.author]))
   const tools =
     k === 'req'
       ? button('新建需求', 'edit', 'req:0', 'primary')
@@ -237,7 +281,15 @@ export function board() {
   const scoped = rows.filter(summaries[k][f.scope][1])
   const views = {
     all: [{ req: '全部需求', design: '全部需求', dev: '全部方案', test: '全部记录' }[k], () => true],
-    mine: ['与我有关', (g) => g.rows.some((t) => t.uid === s.user.id)],
+    mine: ['与我有关', (g) => s.involved?.has(g.num) ?? g.rows.some((t) => t.uid === s.user.id)],
+    ...(k === 'test'
+      ? {
+          unverified: [
+            '最新版本尚未验证',
+            (g) => !g.test || g.test.content.result === '未完成' || differs(g.test, g),
+          ],
+        }
+      : {}),
     changed: [
       '版本有差异',
       (g) => (k === 'req' ? [g.design, g.dev, g.test].some((r) => differs(r, g)) : differs(g[k], g)),
@@ -262,10 +314,10 @@ export function board() {
       const r = g.req
       return (
         views[f.view][1](g) &&
-        (!f.author || String(r.uid) === f.author) &&
+        (!f.author || String(r.proposer ?? r.uid) === f.author) &&
         (!f.from || date(r.created) >= f.from) &&
         (!f.to || date(r.created) <= f.to) &&
-        [number(g.num), r.content.title, r.author].some((v) => v.toLowerCase().includes(q))
+        [number(g.num), r.content.title, r.proposer_name ?? r.author].some((v) => v.toLowerCase().includes(q))
       )
     })
     const blank = rows.length
@@ -278,21 +330,42 @@ export function board() {
             dev: '提交方案后，即可在这里登记开发记录。',
             test: '登记开发记录后，即可在这里填写测试报告。',
           }[k],
+          k === 'req' && !can(k) && can('admin')
+            ? button('前往系统管理分配角色', 'nav', 'admin', 'soft')
+            : '',
         )
+    const pageSize = 50
+    const pages = Math.ceil(list.length / pageSize)
+    f.page = Math.min(f.page || 0, Math.max(0, pages - 1))
+    const pagination =
+      pages > 1
+        ? '<div class="summary"><span>第 ' +
+          (f.page + 1) +
+          ' / ' +
+          pages +
+          ' 页</span><div class="tools">' +
+          (f.page > 0 ? button('上一页', 'resultPage', -1, 'soft') : '') +
+          (f.page + 1 < pages ? button('下一页', 'resultPage', 1, 'soft') : '') +
+          '</div></div>'
+        : ''
     $('#grid').innerHTML = list.length
       ? table(
           headings[k],
-          list.map((g) => row(g, k)),
+          list.slice(f.page * pageSize, (f.page + 1) * pageSize).map((g) => row(g, k)),
           'board ' + k,
-        ) + countSummary(list, f)
+        ) +
+        countSummary(list, f) +
+        pagination
       : blank
   }
   $('#query').oninput = (e) => {
-    f.q = e.target.value
+    s.sharedQuery = f.q = e.target.value
+    f.page = 0
     update()
   }
   $('#author').onchange = (e) => {
     f.author = e.target.value
+    f.page = 0
     update()
   }
   update()
@@ -319,7 +392,8 @@ function paper(r) {
   const info = [
     ['所属系统', s.system.name],
     [forms[k].edit ? forms[k].short + '版本' : '记录序号', tag(r)],
-    [k === 'req' ? '提出人' : '提交人', r.author],
+    [k === 'req' ? '提出人' : '提交人', k === 'req' ? (r.proposer_name ?? r.author) : r.author],
+    ...(k === 'req' && r.proposer != null && r.proposer !== r.uid ? [['本版提交人', r.author]] : []),
     ['提交时间', date(r.created, true)],
   ]
   return `<article class="panel paper">
@@ -421,37 +495,100 @@ function comparison(r, base, list) {
  ${fields.map(({ name, type, a, b, changed }, i) => [a, b].map((v, j) => `<div class="${j ? 'new' : 'old'} ${changed ? 'changed' : 'same'}">${diffBody(i, name, type, v)}</div>`).join('')).join('')}
  </div></div>`
 }
-function detail(id, compareId) {
+async function loadHistory(num) {
+  if (!num) return null
+  const sid = s.system.id
+  const cache = (s.requirementHistory ??= new Map())
+  if (!cache.has(num)) {
+    const data = await api('systems/' + sid + '/board/requirements/' + num)
+    if (s.system?.id !== sid || s.requirementHistory !== cache)
+      throw new Error('当前页面已更新，请重新打开成果')
+    for (const r of data.records) {
+      const existing = record(r.id)
+      if (existing?.hydrated) Object.assign(r, existing)
+      s.byId.set(r.id, r)
+    }
+    cache.set(num, data)
+  }
+  return cache.get(num)
+}
+
+async function loadRecords(...records) {
+  const sid = s.system.id
+  await Promise.all(
+    [...new Set(records.filter((r) => r && !r.hydrated))].map(async (r) => {
+      const result = await api('systems/' + sid + '/board/records/' + r.id)
+      Object.assign(r, result, { hydrated: true })
+    }),
+  )
+  if (s.system?.id !== sid) throw new Error('系统已切换，请重新打开成果')
+}
+
+let detailTicket = 0
+async function detail(id, compareId) {
+  const summary = record(id)
+  if (!summary) return
+  const reader = $('#reader')
+  const main = $('main')
+  const ticket = ++detailTicket
+  const isCurrent = () => ticket === detailTicket && reader.isConnected
+  const loading = document.createElement('div')
+  loading.className = 'page frame'
+  loading.setAttribute('role', 'status')
+  loading.textContent = '正在读取成果…'
+  if (reader.hidden) {
+    reader.dataset.top = main.scrollTop
+    reader.returnFocus = document.activeElement
+    $('#listing').hidden = true
+    reader.hidden = false
+    reader.append(loading)
+  } else {
+    reader.querySelector('[role=status]')?.remove()
+    // Keep version selection available while withholding the previous conclusion and basis.
+    for (const el of reader.querySelectorAll('.paper, .rightpanel .notice, .compare > :not(.version)'))
+      el.style.display = 'none'
+    reader.prepend(loading)
+  }
+  try {
+    await loadHistory(summary.num)
+    if (!isCurrent()) return
+    await loadRecords(record(id), record(compareId))
+    if (!isCurrent()) return
+  } catch (err) {
+    if (!isCurrent()) return
+    loading.remove()
+    if (!reader.children.length) back()
+    else
+      for (const el of reader.querySelectorAll('.paper, .rightpanel .notice, .compare > :not(.version)'))
+        el.style.removeProperty('display')
+    throw err
+  }
   const r = record(id),
     { num, kind: k } = r,
     spec = forms[k],
     base = record(compareId)
   const list = revisions(num, k),
     last = list[0]
-  const editable = spec.edit && can(k) && r === last && (k !== 'req' || s.user.id === r.uid)
+  const editable = spec.edit && can(k) && r === last && (k !== 'req' || s.user.id === (r.maintainer ?? r.uid))
   const compared = spec.edit && list.length > 1
   const pair = last.id + ':' + (r === last ? list[1]?.id : r.id)
   const actions = base
     ? button('返回' + spec.name, 'detail', r.id, 'soft')
     : (compared ? button('版本对比', 'diff', pair, editable ? 'soft' : 'primary') : '') +
       (editable ? button(spec.edit, 'edit', k + ':' + num, 'primary') : '')
-  const reader = $('#reader'),
-    main = $('main')
-  if (reader.hidden) {
-    reader.dataset.top = main.scrollTop
-    reader.returnFocus = document.activeElement
-  }
-  $('#listing').hidden = true
-  reader.hidden = false
   reader.innerHTML = `<div class="headline"><div class="frame docnav">
  <div class="breadcrumbs">${button(s.system.name, 'back')}<span>›</span>${button(menus[s.page], 'back')}<span>›</span>${base ? link(r, number(num)) + '<span>›</span>' : ''}<b>${base ? '版本对比' : spec.name}</b></div>
  <div class="tools">${button('时间', 'timeline', num + ':' + k, 'soft')}${button('返回列表', 'back', '', 'soft')}${actions}</div></div></div>
  ${base ? comparison(r, base, list) : '<div class="page frame document">' + paper(r) + sidebar(r, list) + '</div>'}`
   applyReadStyles(reader)
   if (base)
-    $('#compare').onchange = (e) => {
-      detail(r.id, e.target.value)
-      $('#compare').focus({ preventScroll: true })
+    $('#compare').onchange = async (e) => {
+      try {
+        await detail(r.id, e.target.value)
+        $('#compare')?.focus({ preventScroll: true })
+      } catch (err) {
+        feedback(err)
+      }
     }
   main.scrollTop = 0
   const heading = $('h1', reader)
@@ -459,6 +596,7 @@ function detail(id, compareId) {
   heading.focus({ preventScroll: true })
 }
 function back() {
+  detailTicket++
   const reader = $('#reader')
   reader.hidden = true
   reader.replaceChildren()
@@ -496,16 +634,21 @@ function devInputs() {
     })
     .join('')
 }
-function edit(key) {
+async function edit(key) {
   const [k, n, researchId] = key.split(':'),
     num = Number(n)
   if (k === 'dev' && !s.system.branch) throw new Error('请先在系统管理中绑定 Git 仓库')
+  const history = await loadHistory(num)
   const spec = forms[k],
-    last = latest(num, k),
-    old = spec.edit && last ? last.content : null
+    last = latest(num, k)
+  await loadRecords(spec.edit ? last : null)
+  let base = last?.version || 0
+  const old = spec.edit && last ? last.content : null
   const sources = spec.parent ? revisions(num, spec.parent) : []
   const source = sources[0]
-  const slot = researchId ? s.calendar.times.find((t) => t.id === Number(researchId)) : current(num, k)
+  const slot = researchId
+    ? s.calendar.times.find((t) => t.id === Number(researchId))
+    : (history?.times.find((t) => t.kind === k) ?? current(num, k))
   const caption = last && spec.edit ? spec.edit : spec.action
   let html =
     '<div class="meta">' +
@@ -545,7 +688,8 @@ function edit(key) {
         '<input name="title" aria-label="需求标题" required maxlength="180" placeholder="输入需求标题" value="' +
         esc(old?.title || slot?.title) +
         '">'
-    html += inlineTime(k, num, slot) + '<div id="notebook"></div>'
+    html += inlineTime(k, num, slot)
+    html += '<div id="notebook"></div>'
   }
   const wrap =
     '<div class="' +
@@ -560,15 +704,53 @@ function edit(key) {
     wrap,
     spec.submit,
     async (v) => {
+      const acknowledge = $('.conflict input', f)
+      if (acknowledge && !acknowledge.checked) {
+        $('.conflict', f).scrollIntoView({ block: 'start' })
+        throw Error('请先核对最新提交，并确认本次内容。')
+      }
       const payload = {
         kind: k,
+        requestId: f.requestId,
         num: num || undefined,
-        base: last?.version || 0,
+        base,
         parent: v.parent,
         content: collect(f, k),
         timing: readChange(v, slot, !!slot),
       }
       const result = await api(route('records'), payload).catch(async (err) => {
+        if (num && err.status === 409 && err.message.includes('已有新版本')) {
+          const updated = await api(route('board/requirements/' + num))
+          const newest = updated.records.find((r) => r.kind === k)
+          if (newest && newest.version > base) {
+            await loadRecords(newest)
+            if (!f.isConnected) throw err
+            const panel = document.createElement('section')
+            panel.className = 'conflict'
+            panel.innerHTML =
+              '<strong>已收到更新 · ' +
+              esc(tag(newest)) +
+              '　' +
+              esc(newest.author) +
+              '</strong>' +
+              '<details open><summary>查看最新提交</summary><div class="incoming">' +
+              esc(newest.content.title) +
+              readDoc(k, newest.content) +
+              '</div></details>' +
+              '<label><input type="checkbox"> 我已核对最新提交，保留下方编辑并作为第 ' +
+              (newest.version + 1) +
+              (spec.edit ? ' 版' : ' 次记录') +
+              '提交</label>'
+            $('.conflict', f)?.remove()
+            $('#inputs', f).prepend(panel)
+            applyReadStyles(panel)
+            base = newest.version
+            if (!$('#preview', f).hidden) $('[data-action=preview]', f).click()
+            $('.body', f).scrollTop = 0
+            panel.scrollIntoView({ block: 'start' })
+            err.message = '已有新版本，当前编辑已保留，请核对后再提交。'
+          }
+        }
         if (err.message.includes('排期已被更新')) {
           const latest = await api(route('schedule')).catch(() => null)
           const item = latest?.times.find(
@@ -620,9 +802,12 @@ function edit(key) {
   }
   if (source) {
     const el = $('select[name=parent]', f)
-    const update = () => {
+    const update = async () => {
       const item = record(el.value),
         req = upstream(item, 'req')
+      $('#source', f).textContent = '正在加载所选依据…'
+      await loadRecords(item, req, item.kind === 'dev' ? record(item.parent) : null)
+      if (!f.isConnected || String(item.id) !== el.value) return
       $('#source').scrollTop = 0
       $('#source').innerHTML =
         '<small>' +
@@ -644,8 +829,10 @@ function edit(key) {
           : '')
       applyReadStyles($('#source'))
     }
-    el.onchange = update
-    update()
+    el.onchange = () => {
+      return update().catch(feedback)
+    }
+    await update()
   }
   if (k === 'dev') {
     $('[name=keyword]', f).onkeydown = (e) => {
@@ -674,18 +861,26 @@ async function lookup(f) {
 }
 export const docActions = {
   back,
+  resultPage: (delta) => {
+    s.filter.page = (s.filter.page || 0) + Number(delta)
+    board()
+    $('#grid [data-action=resultPage]')?.focus()
+  },
   scope: (v) => {
     s.filter.scope = Number(v)
+    s.filter.page = 0
     board()
     $('.overview [aria-pressed=true]').focus({ preventScroll: true })
   },
   mine: (v) => {
     s.filter.view = v
+    s.filter.page = 0
     board()
     $('.filters .selected').focus({ preventScroll: true })
   },
   clear: () => {
     s.filter = null
+    s.sharedQuery = ''
     board()
   },
   dates: () => {
@@ -696,7 +891,7 @@ export const docActions = {
       '应用',
       (v) => {
         if (v.from && v.to && v.from > v.to) throw new Error('结束日期不能早于开始日期')
-        Object.assign(f, v)
+        Object.assign(f, v, { page: 0 })
         return null
       },
       { extra: button('重置', 'resetDate') },
@@ -714,8 +909,8 @@ export const docActions = {
         rows.map((g) => option(g.num, number(g.num) + ' · ' + g.req.content.title)).join('') +
         '</select></label>',
       '继续',
-      (v) => {
-        edit(k + ':' + v.num)
+      async (v) => {
+        await edit(k + ':' + v.num)
         return false
       },
     )

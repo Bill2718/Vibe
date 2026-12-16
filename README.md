@@ -14,7 +14,7 @@
   <a href="CONTRIBUTING.md">参与开发</a>
 </p>
 
-Vibe 是运行在 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) Web 中的研发管理插件。打开一条需求，可以查到测试通过的是哪次开发、使用了哪版方案，以及当时约定的交付日期。切换到甘特图，可以对照整个系统的计划和实际进度。
+Vibe 是可独立部署的研发管理系统。浏览器和 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) 插件使用同一套网页、API 和业务数据。打开一条需求，可以查到测试通过的是哪次开发、使用了哪版方案，以及当时约定的交付日期。切换到甘特图，可以对照整个系统的计划和实际进度。
 
 ![设备运维系统甘特图，按需求展开分析、设计、开发和测试四个阶段](docs/acceptance/screens/gantt.png)
 
@@ -22,7 +22,16 @@ Vibe 是运行在 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-har
 
 ## 快速开始
 
-已在 macOS 验证。需要 Node.js 24.12 至 24.x、npm、PostgreSQL 命令行工具、Git、pnpm、DSH 和 curl。首次安装请先看[环境准备](docs/getting-started.md)。
+**独立 Web** 需要 Node.js 24.12 至 24.x、npm、PostgreSQL 命令行工具、Git 和 curl。项目根目录执行以下命令。
+
+```sh
+npm ci
+npm run start:web
+```
+
+打开 [浏览器工作台](http://127.0.0.1:4671/vibe/)，首次账号见 `.local/access.txt`。执行 `npm stop` 停止。服务器可使用 Docker Compose，详见[服务端与 DSH 插件部署](docs/deployment.md)。升级旧库前先[备份和验证迁移](docs/migrations.md)。
+
+**DSH 联合体验** 另需 pnpm 和 DSH。首次安装请看[环境准备](docs/getting-started.md)。
 
 在项目根目录执行以下命令启动示例。
 
@@ -31,17 +40,17 @@ npm ci
 npm run demo
 ```
 
-打开 [示例工作台](http://127.0.0.1:4690/vibe/)，用本机 `.local/demo/access.txt` 中的初始账号登录。选择 **设备运维系统 · 示例 → 需求管理 → 甘特图**，点击一条时间条查看计划、实际和偏差。
+打开 [示例工作台](http://127.0.0.1:4691/vibe/)，用本机 `.local/demo/access.txt` 中的初始账号登录。选择 **设备运维系统 · 示例 → 需求管理 → 甘特图**，点击一条时间条查看计划、实际和偏差。
 
 | 用途 | 启动 | 访问 | 停止 |
 | --- | --- | --- | --- |
-| 体验两套示例系统 | `npm run demo` | [4690](http://127.0.0.1:4690/vibe/) | `npm run demo:stop` |
-| 建立自己的系统 | `npm start` | [4670](http://127.0.0.1:4670/vibe/) | `npm stop` |
+| 体验两套示例系统 | `npm run demo` | [Web](http://127.0.0.1:4691/vibe/) · [DSH](http://127.0.0.1:4690/?vibe=1) | `npm run demo:stop` |
+| 建立自己的系统 | `npm start` | [Web](http://127.0.0.1:4671/vibe/) · [DSH](http://127.0.0.1:4670/?vibe=1) | `npm stop` |
 
 两个环境分别保存账号、数据库、附件和仓库副本。空白环境的初始账号在 `.local/access.txt`。停止服务会保留数据。
 
 > [!NOTE]
-> Vibe 0.3.0 面向本机桌面浏览器，手动登记无需模型密钥。开发人员登记真实提交，测试人员记录执行结果。本文介绍手动管理流程，不涉及自动开发、执行测试或配置 Skills。
+> Vibe 0.4.0 面向桌面浏览器和 DSH，手动登记无需模型密钥。开发人员登记真实提交，测试人员记录执行结果。
 
 ## 跟踪一条需求
 
@@ -55,7 +64,7 @@ npm run demo
 | 代码开发 | 关联方案版本、Git 提交和自测说明 | [登记开发](docs/acceptance/screens/dev-form.png) |
 | 系统测试 | 编辑测试项表格，保存每轮报告和结论 | [测试报告](docs/acceptance/screens/report.png) |
 
-**需求变化时**，提出人可以直接提交新版本。看板提示哪些下游成果仍基于旧版，已有方案、提交和测试报告保持原样。各阶段人员自行决定何时更新。
+**需求变化时**，当前维护人可以直接提交新版本。看板提示哪些下游成果仍基于旧版，已有方案、提交和测试报告保持原样。各阶段人员自行决定何时更新。
 
 ## 文档
 
@@ -66,4 +75,4 @@ npm run demo
 | 阅读或修改代码 | [系统架构](docs/architecture.md) · [管理 API](docs/management.md) · [开发与测试](CONTRIBUTING.md) |
 | 维护本机实例 | [配置与故障排查](docs/operations.md) · [数据与安全](SECURITY.md) |
 
-[完整文档目录](docs/README.md) · [测试结果与截图](docs/acceptance/README.md)
+[完整文档目录](docs/README.md) · [测试结果与截图](docs/acceptance/management-0.4.md)

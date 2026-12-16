@@ -1,12 +1,16 @@
 import pg from 'pg'
-import { randomBytes, scrypt, timingSafeEqual } from 'node:crypto'
+import { createHash, randomBytes, scrypt, timingSafeEqual } from 'node:crypto'
 import { promisify } from 'node:util'
-import { readFile, writeFile } from 'node:fs/promises'
+import { readFile, readdir, writeFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import { z } from 'zod'
 
 export const home = resolve(process.env.VIBE_HOME || '.local')
-export const db = new pg.Pool({ host: resolve(home, 'socket'), user: 'vibe', database: 'vibe', port: 56710 })
+export const db = new pg.Pool(
+  process.env.VIBE_DATABASE_URL
+    ? { connectionString: process.env.VIBE_DATABASE_URL }
+    : { host: resolve(home, 'socket'), user: 'vibe', database: 'vibe', port: 56710 },
+)
 export const roles = z.enum(['admin', 'req', 'design', 'dev', 'test'])
 export const id = z.coerce.number().int().positive()
 export const text = z.string().trim().min(1).max(180)
@@ -30,17 +34,44 @@ export async function matches(raw: string, hash: string) {
   return timingSafeEqual(Buffer.from(expected), Buffer.from(hash))
 }
 export async function setup() {
-  await db.query(await readFile(new URL('./schema.sql', import.meta.url), 'utf8'))
-  if (!(await db.query('SELECT 1 FROM users LIMIT 1')).rowCount) {
-    const secret = randomBytes(15).toString('base64url')
-    await writeFile(resolve(home, 'access.txt'), 'Vibe 本地管理员\n账号 admin\n密码 ' + secret + '\n', {
-      mode: 0o600,
-      flag: 'wx',
+  await transaction(async (c) => {
+    await c.query('SELECT pg_advisory_xact_lock(868601)')
+    await c.query(`CREATE TABLE IF NOT EXISTS schema_migrations
+      (name text PRIMARY KEY, checksum text NOT NULL, applied timestamptz NOT NULL DEFAULT now())`)
+    const directory = new URL('./migrations/', import.meta.url)
+    for (const name of (await readdir(directory)).filter((file) => /^\d+-.+\.sql$/.test(file)).sort()) {
+      const sql = await readFile(new URL(name, directory), 'utf8')
+      const checksum = createHash('sha256').update(sql).digest('hex')
+      const {
+        rows: [existing],
+      } = await c.query('SELECT checksum FROM schema_migrations WHERE name=$1', [name])
+      if (existing) {
+        if (existing.checksum !== checksum) throw new Error('Migration checksum mismatch: ' + name)
+        continue
+      }
+      await c.query(sql)
+      await c.query('INSERT INTO schema_migrations(name,checksum) VALUES($1,$2)', [name, checksum])
+    }
+    if ((await c.query('SELECT 1 FROM users LIMIT 1')).rowCount) return
+    const accessPath = resolve(home, 'access.txt')
+    const access = await readFile(accessPath, 'utf8').catch((error) => {
+      if (error.code !== 'ENOENT') throw error
+      return null
     })
-    await db.query("INSERT INTO users(username,name,hash,root) VALUES ('admin','管理员',$1,true)", [
+    // A failed first startup can leave the local credential file before the DB commits.
+    const initialPassword = access?.match(/^密码 ([A-Za-z0-9_-]{20})$/m)?.[1]
+    if (access !== null && !initialPassword) throw new Error('Invalid initial administrator file')
+    const secret = initialPassword ?? randomBytes(15).toString('base64url')
+    if (access === null) {
+      await writeFile(accessPath, 'Vibe 本地管理员\n账号 admin\n密码 ' + secret + '\n', {
+        mode: 0o600,
+        flag: 'wx',
+      })
+    }
+    await c.query("INSERT INTO users(username,name,hash,root) VALUES ('admin','管理员',$1,true)", [
       await password(secret),
     ])
-  }
+  })
 }
 export async function transaction<T>(fn: (c: pg.PoolClient) => Promise<T>) {
   const c = await db.connect()
@@ -56,7 +87,13 @@ export async function transaction<T>(fn: (c: pg.PoolClient) => Promise<T>) {
     c.release()
   }
 }
-export async function authorize(c: pg.PoolClient, uid: number, sid: number, role?: string, write = false) {
+export async function authorize(
+  c: pg.PoolClient | pg.Client | pg.Pool,
+  uid: number,
+  sid: number,
+  role?: string,
+  write = false,
+) {
   const {
     rows: [s],
   } = await c.query(

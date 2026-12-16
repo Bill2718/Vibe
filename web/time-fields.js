@@ -30,7 +30,8 @@ export function indexTime(calendar) {
   return calendar
 }
 export function rights(kind, num, t) {
-  const author = kind === 'req' ? (num ? s.calendar.groups.get(num)?.req.uid : t?.owner || s.user.id) : null
+  const req = s.calendar.groups.get(num)?.req
+  const author = kind === 'req' ? (num ? (req?.maintainer ?? req?.uid) : t?.owner || s.user.id) : null
   const worker = kind === 'init' ? can('admin') : can(kind) && (!author || author === s.user.id)
   return {
     plan: worker || can('admin'),

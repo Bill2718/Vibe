@@ -90,6 +90,7 @@
   }
   .g-scroll {
     overflow: auto;
+    overflow-anchor: none;
     scrollbar-width: thin;
     max-height: max(230px, var(--g-body));
     min-height: 190px;
@@ -161,8 +162,6 @@
   }
   .g-group {
     grid-template-columns: var(--name) minmax(0, 1fr);
-  }
-  .g-group + .g-group {
     border-top: 1px solid #d4e1de;
   }
   .g-name {

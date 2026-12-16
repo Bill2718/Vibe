@@ -2,7 +2,11 @@
 
 [项目首页](../README.md) · [English](../README.en.md) · [验收截图](acceptance/README.md)
 
-当前文档对应管理工作台 **0.3.0**。第一次接触 Vibe，建议用[示例环境](getting-started.md)打开 EAM-0001，先追溯一次测试，再选择下表中的任务。
+当前文档对应管理工作台 **0.4.0**。第一次接触 Vibe，建议用[示例环境](getting-started.md)打开 EAM-0001，先追溯一次测试，再选择下表中的任务。
+
+## 部署和升级
+
+[独立 Web 服务与 DSH 插件](deployment.md) · [数据库迁移与人员交接](migrations.md) · [Git 任务](git-operations.md) · [看板读取](queries.md) · [管理版验收](acceptance/management-0.4.md)
 
 ## 使用工作台
 
@@ -27,4 +31,4 @@
 
 ## 设计资料
 
-[桌面界面评审](review/README.md) 和 [阶段时间管理方案](schedule/README.md) 保留了设计过程。评审稿和原型中的数据可能与当前示例不同。本文档只覆盖管理功能，Skills 不在本指南范围内。
+[桌面界面评审](review/README.md) 和 [阶段时间管理方案](schedule/README.md) 保留了设计过程。评审稿和原型中的数据可能与当前示例不同。

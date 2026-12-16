@@ -5,7 +5,8 @@ export const esc = (value) =>
     /[&<>"']/g,
     (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c],
   )
-export const date = (str, time = false) => new Date(str).toLocaleString('sv-SE').slice(0, time ? 16 : 10)
+export const date = (str, time = false) =>
+  new Date(str).toLocaleString('sv-SE', { timeZone: 'Asia/Shanghai' }).slice(0, time ? 16 : 10)
 export const state = { systems: [], records: [], page: 'req', view: 'results' }
 export const menus = {
   admin: '系统管理',
@@ -75,13 +76,27 @@ export function notify(msg) {
   n.hidden = false
   toastTimer = setTimeout(() => (n.hidden = true), 3500)
 }
-export async function api(path, body) {
+export async function api(path, body, { signal } = {}) {
+  if (!body?.requestId || !path.endsWith('/records')) return request(path, body, signal)
+  try {
+    return await request(path, body, signal)
+  } catch (error) {
+    if (error.status && error.status < 500) throw error
+    const status = $('.error', dlg)
+    if (status) status.textContent = '正在核对提交结果…'
+    const result = await request(path.replace(/records$/, 'receipts/' + body.requestId)).catch(() => null)
+    if (result?.record) return result.record
+    throw Error('暂未确认提交结果，请保留本页并重新提交。系统会核对原请求。')
+  }
+}
+async function request(path, body, signal) {
   const binary = body instanceof File
   const res = await fetch(
     '/vibe/api/' + path,
     body === undefined
-      ? {}
+      ? { signal, headers: { 'X-Vibe-User': String(state.user?.id || '') } }
       : {
+          signal,
           method: 'POST',
           headers: {
             'Content-Type': binary ? 'application/octet-stream' : 'application/json',
@@ -93,8 +108,9 @@ export async function api(path, body) {
   )
   const result = await res.json().catch(() => null)
   if (!res.ok || !result) {
-    if (res.status === 401 && state.user) state.expired()
-    throw new Error(result?.error || '连接失败，请检查 Vibe 服务')
+    if (res.status === 401 && state.user && path !== 'login' && !path.endsWith('/discard')) state.lockEditor()
+    if (res.status === 409 && result?.error?.startsWith('账号已切换')) state.expired()
+    throw Object.assign(new Error(result?.error || '连接失败，请检查 Vibe 服务'), { status: res.status })
   }
   return result
 }
@@ -107,7 +123,8 @@ export function feedback(error) {
 export function close(force = false) {
   if (!force && dlg.dataset.dirty && !confirm('尚未提交，离开将丢失本次编辑。确定离开？')) return false
   delete dlg.dataset.dirty
-  $('form', dlg)?.editor?.destroy()
+  const form = $('form', dlg)
+  form?.editor?.destroy()
   dlg.close()
   dlg.replaceChildren()
   return true
@@ -144,6 +161,11 @@ export function modal(title, html, label, submit, opts = {}) {
       : '') +
     '</footer></form>'
   const form = $('form', dlg)
+  // getRandomValues works in the DSH webview as well as on secure origins.
+  form.requestId = 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => {
+    const v = crypto.getRandomValues(new Uint8Array(1))[0] & 15
+    return (c === 'x' ? v : (v & 3) | 8).toString(16)
+  })
   for (const el of all('[data-close]', dlg)) el.onclick = () => close()
   form.oninput = () => {
     if (submit) dlg.dataset.dirty = '1'
@@ -160,8 +182,14 @@ export function modal(title, html, label, submit, opts = {}) {
       const result = await submit(data(form), form)
       if (result !== false) {
         close(true)
-        await state.refresh()
-        if (result !== null) notify(typeof result === 'string' ? result : '已保存')
+        const message = result === null ? '' : typeof result === 'string' ? result : '已保存'
+        try {
+          await state.refresh(message)
+          if (message) notify(message)
+        } catch {
+          // The write already succeeded. Only offer a read retry.
+          if (message) notify(message)
+        }
       }
     } catch (err) {
       feedback(err)

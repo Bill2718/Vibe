@@ -19,7 +19,7 @@ export function client() {
       return Buffer.from(await res.arrayBuffer())
     }
     const json = await res.json()
-    assert.equal(res.status, status, path + ' ' + (json.error || ''))
+    assert.equal(res.status, status, path + ' ' + (json?.error || ''))
     return json
   }
 }

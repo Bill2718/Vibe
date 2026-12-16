@@ -17,13 +17,17 @@ import {
   close,
 } from './ui.js'
 import { settings, accounts, settingsActions } from './settings.js'
-import { board, docActions } from './documents.js'
+import { board, docActions, unpackBoard } from './documents.js'
 import { switcher, scheduleActions, scheduleBoard } from './schedule.js'
 import { timeOps, returnFromTime } from './timeline.js'
 import { ganttBoard } from './gantt.js'
 import { indexTime } from './time-fields.js'
+import { lockEditor, showFailure } from './recovery.js'
 const app = $('#app')
+s.lockEditor = lockEditor
 function resetTime(view = 'results') {
+  s.sharedQuery = ''
+  s.sharedStage = ''
   s.view = view
   s.timeFilter = null
   s.timePage = null
@@ -44,12 +48,15 @@ const exit =
 const activeKey = () => 'vibe.system.' + s.user.id
 let seq = 0
 s.expired = () => {
+  $('#refresh-failed')?.remove()
   resetTime()
   seq++
   app.inert = false
   close(true)
   Object.assign(s, {
     user: null,
+    involved: null,
+    requirementHistory: null,
     system: null,
     systems: [],
     records: [],
@@ -148,20 +155,26 @@ document.addEventListener('keydown', (e) => {
     $('summary', account).focus()
   } else if ($('#reader:not([hidden])')) docActions.back()
 })
-s.refresh = async () => {
+s.refresh = async (saved = '') => {
   const ticket = ++seq
   app.inert = true
+  let failed = false
   try {
     const me = await api('me')
     if (ticket !== seq) return
+    if (s.user && s.user.id !== me.user.id) {
+      s.expired()
+      return
+    }
     Object.assign(s, me)
     const last = Number(localStorage.getItem(activeKey()))
     s.system = s.systems.find((a) => a.id === last) || s.systems[0]
     if (s.system) localStorage.setItem(activeKey(), s.system.id)
     if (!s.system?.enabled && s.page !== 'users') s.page = 'admin'
     const page = s.page
+    const results = page !== 'admin' && page !== 'users' && s.view === 'results'
     const [calendar, content] = await Promise.all([
-      page !== 'users' && s.system?.enabled ? api(route('schedule')) : null,
+      !results && page !== 'users' && s.system?.enabled ? api(route('schedule')) : null,
       page === 'users'
         ? api('users')
         : page === 'admin'
@@ -170,11 +183,18 @@ s.refresh = async () => {
             : null
           : s.view !== 'results'
             ? []
-            : api(route('records')),
+            : api(route('board/records')).then(unpackBoard),
     ])
     if (ticket !== seq) return
     s.timePage = null
-    s.calendar = calendar ? indexTime(calendar) : null
+    $('#refresh-failed')?.remove()
+    const times = results ? content.calendar : calendar
+    if (results) times.records = content.records
+    s.calendar = times ? indexTime(times) : null
+    s.requirementHistory = new Map()
+    s.involved = new Set(results ? content.involved : [])
+    s.byId = null
+    s.records = results ? content.records : []
     shell()
     if (page === 'users') {
       s.accounts = content
@@ -189,17 +209,24 @@ s.refresh = async () => {
           s.user.root ? button('新建系统', 'newSystem', '', 'primary') : '',
         )
     } else {
-      s.records = content
       switcher()
       if (s.view === 'gantt') ganttBoard()
       else if (s.view === 'schedule') scheduleBoard()
       else board()
     }
   } catch (e) {
-    if (ticket === seq && s.user) s.expired()
+    if (ticket === seq && !s.locked) {
+      if (e.status === 401) s.expired()
+      else {
+        // A failed switch must never issue actions against the wrong system.
+        failed = true
+        if (e.status === 403) app.replaceChildren()
+        showFailure(e, saved)
+      }
+    }
     throw e
   } finally {
-    if (ticket === seq) app.inert = false
+    if (ticket === seq) app.inert = failed
   }
 }
 const actions = {
@@ -255,10 +282,27 @@ document.addEventListener('click', async (e) => {
   }
 })
 window.addEventListener('focus', () => {
-  if (!s.user || document.querySelector('dialog[open]') || app.inert || s.timePage?.dirty) return
+  if (!s.user || s.locked || app.inert) return
+  const ticket = seq
   api('me')
     .then((me) => {
-      if (!s.user) return
+      if (!s.user || seq !== ticket || app.inert || s.locked) return
+      const system = me.systems.find((item) => item.id === s.system?.id)
+      if (
+        me.user.id !== s.user.id ||
+        (s.system &&
+          (!system ||
+            s.system.roles.some((r) => !system.roles.includes(r)) ||
+            (s.system.enabled && !system.enabled)))
+      ) {
+        s.expired()
+        return
+      }
+      if (document.querySelector('dialog[open]') || s.timePage?.dirty) {
+        if (system?.revision !== s.system?.revision)
+          feedback(Error('系统已有更新，本次编辑已保留。提交时将核对版本。'))
+        return
+      }
       if (
         me.user.id !== s.user.id ||
         JSON.stringify(me.systems) !== JSON.stringify(s.systems) ||
@@ -269,7 +313,4 @@ window.addEventListener('focus', () => {
     })
     .catch(feedback)
 })
-s.refresh().catch((e) => {
-  s.expired()
-  if (e.message !== '请登录 Vibe') feedback(e)
-})
+s.refresh().catch(() => {})

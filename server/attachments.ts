@@ -163,6 +163,10 @@ export async function publishFiles(
       400,
     )
   }
+  await c.query(
+    'INSERT INTO record_attachments(sid,record,attachment) SELECT $1,$2,unnest($3::uuid[])',
+    [sid, record, ids],
+  )
   await c.query('UPDATE attachments SET first_record=$1 WHERE id=ANY($2::uuid[]) AND first_record IS NULL', [
     record,
     ids,

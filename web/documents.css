@@ -673,3 +673,20 @@ footer {
 .repo-dialog footer [data-action='probe'] {
   margin-right: auto;
 }
+
+.conflict {
+  padding: 14px 16px;
+  border: 1px solid #ebd3a9;
+  background: #fffaf1;
+  border-radius: 8px;
+  margin-bottom: 18px;
+}
+.conflict summary { margin: 8px 0; }
+.conflict .incoming {
+  background: white;
+  padding: 14px;
+  max-height: 27vh;
+  overflow: auto;
+  margin-bottom: 12px;
+}
+.conflict label { display: flex; gap: 8px; align-items: center; }

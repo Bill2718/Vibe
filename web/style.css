@@ -1040,3 +1040,25 @@ tr:focus-within td {
     display: block;
   }
 }
+
+/* Keep an expired session's unsaved editor only in this tab, behind a solid lock. */
+.session-locked > :not(#reauth) { visibility: hidden !important; }
+#reauth::backdrop { background: #eff6f3; }
+#reauth .body { display: grid; gap: 16px; }
+#reauth p { color: #465f56; line-height: 1.7; margin: 0; }
+#refresh-failed {
+  position: fixed;
+  z-index: 100;
+  top: 15px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  gap: 16px;
+  align-items: center;
+  padding: 9px 14px;
+  border: 1px solid #ebc898;
+  border-radius: 9px;
+  color: #724415;
+  background: #fff9ee;
+  box-shadow: 0 5px 18px #3d291419;
+}

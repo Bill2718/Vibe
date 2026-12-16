@@ -1,0 +1,43 @@
+services:
+  db:
+    image: postgres:18
+    environment:
+      POSTGRES_USER: vibe
+      POSTGRES_DB: vibe
+      POSTGRES_PASSWORD: ${VIBE_DB_PASSWORD:?Set VIBE_DB_PASSWORD}
+    volumes:
+      - database:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U vibe -d vibe"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+  app:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+    environment:
+      VIBE_PUBLIC_ORIGIN: ${VIBE_PUBLIC_ORIGIN:?Set VIBE_PUBLIC_ORIGIN}
+      VIBE_TRUST_GATEWAY: "1"
+      VIBE_DATABASE_URL: postgresql://vibe:${VIBE_DB_PASSWORD:?Set VIBE_DB_PASSWORD}@db:5432/vibe
+    depends_on:
+      db:
+        condition: service_healthy
+    volumes:
+      - application:/var/lib/vibe
+  gateway:
+    image: caddy:2
+    environment:
+      VIBE_PUBLIC_ORIGIN: ${VIBE_PUBLIC_ORIGIN:?Set VIBE_PUBLIC_ORIGIN}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - tls:/data
+    depends_on:
+      - app
+volumes:
+  database:
+  application:
+  tls:
