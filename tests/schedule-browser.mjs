@@ -84,7 +84,6 @@ try {
   const prefix = 'systems/' + sys.id + '/'
   const load = () => api(prefix + 'schedule')
   const change = (v) => api(prefix + 'schedule', v)
-  await api(prefix + 'manage/member', { uid: 1, roles: ['admin', 'req', 'design', 'dev', 'test'] })
   await api(prefix + 'manage/bind', { source, branch: 'main' })
   await p.reload()
   await outcome('系统管理')

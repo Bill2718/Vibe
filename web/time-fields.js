@@ -35,7 +35,7 @@ export function rights(kind, num, t) {
   const worker = kind === 'init' ? can('admin') : can(kind) && (!author || author === s.user.id)
   return {
     plan: worker || can('admin'),
-    actual: worker && (kind === 'init' || !t?.owner || t.owner === s.user.id),
+    actual: s.user.root || (worker && (kind === 'init' || !t?.owner || t.owner === s.user.id)),
   }
 }
 export function status(t, record) {

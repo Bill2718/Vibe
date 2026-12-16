@@ -1,7 +1,7 @@
 import type express from 'express'
 import type { PoolClient } from 'pg'
 import { z } from 'zod'
-import { authorize, check, id, text, transaction } from './core.ts'
+import { authorize, check, effectiveRoles, eligibleOwner, id, text, transaction } from './core.ts'
 
 const stage = z.enum(['init', 'req', 'design', 'dev', 'test'])
 const day = z.iso
@@ -45,7 +45,7 @@ export async function saveTime(
   c: PoolClient,
   sid: number,
   uid: number,
-  roles: string[],
+  access: { roles: readonly string[]; root: boolean },
   v: Input,
   bindTo?: number,
 ) {
@@ -65,6 +65,7 @@ export async function saveTime(
     check(current, locked, 409)
   } else current = await latest(c, sid, kind, num)
   check((current?.revision ?? 0) === v.base && current?.id === v.id, locked, 409)
+  const { roles, root } = access
   const admin = roles.includes('admin')
   let author = uid
   if (num) {
@@ -73,9 +74,9 @@ export async function saveTime(
     check(row, '当前系统中没有该需求', 404)
     author = row.maintainer
   } else if (research) author = current?.owner ?? uid
-  const worker = init ? admin : roles.includes(kind) && (kind !== 'req' || uid === author)
+  const worker = root || (init ? admin : roles.includes(kind) && (kind !== 'req' || uid === author))
   check(admin || worker)
-  if (research && (!current || bindTo)) check(worker && author === uid)
+  if (research && (!current || bindTo)) check(worker)
   if (bindTo) check(current && research, '请选择可关联的调研', 400)
   if (action === 'next') check(!init && num && current?.finished, '请先完成上一轮工作', 409)
   if (action === 'correct') check(current, '找不到待更正的排期', 409)
@@ -111,15 +112,13 @@ export async function saveTime(
   const actualChanged = started !== (old?.started ?? null) || finished !== (old?.finished ?? null)
   if (actualChanged)
     check(
-      worker && (init || kind === 'req' || (!(old?.owner && old.owner !== uid) && (!owner || owner === uid))),
+      root ||
+        (worker &&
+          (init || kind === 'req' || (!(old?.owner && old.owner !== uid) && (!owner || owner === uid)))),
       '实际日期仅限本阶段负责人维护',
     )
   if (owner && (owner !== old?.owner || !old) && kind !== 'req') {
-    const member = await c.query(
-      'SELECT 1 FROM members m JOIN users u ON u.id=m.uid WHERE sid=$1 AND uid=$2 AND u.enabled AND $3=ANY(m.roles) FOR SHARE OF m,u',
-      [sid, owner, init ? 'admin' : kind],
-    )
-    check(member.rowCount, '请选择具有对应角色的有效成员', 400)
+    check(await eligibleOwner(c, sid, owner, init ? 'admin' : kind), '请选择具有对应角色的有效成员', 400)
   }
   check(Boolean(ps) === Boolean(pe) && (!ps || ps <= pe), '请填写完整且顺序正确的计划日期', 400)
   check(!started || !finished || started <= finished, '实际完成不能早于实际开始', 400)
@@ -188,7 +187,7 @@ export async function linkTime(
   c: PoolClient,
   sid: number,
   uid: number,
-  roles: string[],
+  access: { roles: readonly string[]; root: boolean },
   kind: Input['kind'],
   num: number,
   record: number,
@@ -201,11 +200,15 @@ export async function linkTime(
         c,
         sid,
         uid,
-        roles,
+        access,
         { ...change, kind, num: binding ? undefined : num, action: 'save' },
         binding ? num : undefined,
       )
     : await latest(c, sid, kind, num)
+  if (binding && slot?.owner && slot.owner !== uid) {
+    // A super administrator can submit another person's research without taking ownership.
+    await c.query('UPDATE requirements SET maintainer=$3 WHERE sid=$1 AND num=$2', [sid, num, slot.owner])
+  }
   if (slot)
     await c.query('INSERT INTO record_times(record,slot,revision) VALUES($1,$2,$3)', [
       record,
@@ -220,7 +223,7 @@ export function installSchedule(api: express.Router) {
     res.json(
       await transaction(async (c) => {
         const system = await authorize(c, uid, sid, undefined, true)
-        return saveTime(c, sid, uid, system.roles, command.parse(req.body))
+        return saveTime(c, sid, uid, system, command.parse(req.body))
       }),
     )
   })
@@ -238,7 +241,9 @@ export function installSchedule(api: express.Router) {
         ).rows.map((r) => r.value)
         const members = (
           await c.query(
-            'SELECT u.id,u.name,m.roles FROM members m JOIN users u ON u.id=m.uid WHERE sid=$1 AND u.enabled ORDER BY u.id',
+            `SELECT u.id,u.name,${effectiveRoles} AS roles FROM users u
+             LEFT JOIN members m ON u.id=m.uid AND m.sid=$1
+             WHERE (u.root OR m.uid IS NOT NULL) AND u.enabled ORDER BY u.id`,
             [sid],
           )
         ).rows

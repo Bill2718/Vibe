@@ -12,7 +12,6 @@ const admin = client()
 await admin('login', { username: 'admin', password })
 const { id } = await admin('systems', { name: 'Git 任务验收', code: 'GITQA', description: '隔离测试' })
 const system = 'systems/' + id + '/'
-await admin(system + 'manage/member', { uid: 1, roles: ['admin', 'req', 'design', 'dev'] })
 const submit = (title) =>
   admin(system + 'records', {
     kind: 'req',

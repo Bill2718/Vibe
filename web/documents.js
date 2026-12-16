@@ -569,7 +569,7 @@ async function detail(id, compareId) {
     base = record(compareId)
   const list = revisions(num, k),
     last = list[0]
-  const editable = spec.edit && can(k) && r === last && (k !== 'req' || s.user.id === (r.maintainer ?? r.uid))
+  const editable = spec.edit && can(k) && r === last && (k !== 'req' || s.user.root || s.user.id === (r.maintainer ?? r.uid))
   const compared = spec.edit && list.length > 1
   const pair = last.id + ':' + (r === last ? list[1]?.id : r.id)
   const actions = base

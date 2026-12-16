@@ -30,26 +30,14 @@ function revision(value, message) {
 }
 const first = revision({ default: 'open' }, '工单默认显示未完成')
 const second = revision({ default: 'open', retainOnRefresh: true }, '刷新后保留显式选择')
-async function system(code, name, description, roles) {
+async function system(code, name, description) {
   const { id } = await api('systems', { code, name, description, timing: period(-20, -18, -18) })
   const prefix = 'systems/' + id + '/'
-  await api(prefix + 'manage/member', { uid: 1, roles })
   await api(prefix + 'manage/bind', { source, branch: 'main' })
   return prefix + 'records'
 }
-const eam = await system('EAM', '设备运维系统 · 示例', '管理设备维修工单、班组派工与维修记录。', [
-  'admin',
-  'req',
-  'design',
-  'dev',
-  'test',
-])
-const qa = await system(
-  'QMS',
-  '质量管理系统 · 示例',
-  '质量管理演示环境。管理员在此系统仅有需求和设计两项业务权限。',
-  ['admin', 'req', 'design'],
-)
+const eam = await system('EAM', '设备运维系统 · 示例', '管理设备维修工单、班组派工与维修记录。')
+const qa = await system('QMS', '质量管理系统 · 示例', '质量管理演示环境。')
 const add = (title, detail, where = eam) =>
   api(where, {
     kind: 'req',

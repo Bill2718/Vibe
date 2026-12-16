@@ -9,7 +9,6 @@ await api('login', { username: 'admin', password })
 const code = 'Q' + randomUUID().slice(0, 8).toUpperCase()
 const sys = await api('systems', { code, name: '查询性能验收', description: '隔离测试系统' })
 const path = 'systems/' + sys.id + '/'
-await api(path + 'manage/member', { uid: 1, roles: ['admin', 'req', 'design', 'dev', 'test'] })
 
 const db = new pg.Client({ host: home + '/socket', port: 56710, user: 'vibe', database: 'vibe' })
 await db.connect()

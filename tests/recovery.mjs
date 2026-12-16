@@ -11,7 +11,6 @@ const sys = await api('systems', {
   description: '操作回执验证',
 })
 const path = 'systems/' + sys.id + '/'
-await api(path + 'manage/member', { uid: 1, roles: ['req', 'admin', 'design'] })
 const input = {
   requestId: randomUUID(),
   kind: 'req',

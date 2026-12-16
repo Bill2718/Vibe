@@ -61,7 +61,7 @@ sequenceDiagram
     end
 ```
 
-1. [record()](../server/records.ts) 在事务中核对系统和角色。新需求从 `systems.counter` 取得系统内下一个序号。修订需求还要核对当前维护人。
+1. [record()](../server/records.ts) 在事务中核对系统和角色。新需求从 `systems.counter` 取得系统内下一个序号。普通成员修订需求还要核对当前维护人。
 2. 下游提交必须引用同一系统、同号需求的指定上游记录。开发登记还会通过 [snapshot()](../server/git.ts) 检查提交是否在服务端副本的 HEAD 历史中，并保存提交快照。
 3. 服务用 `base` 对比本阶段最新版本号。写入过期时返回 `409`。成功后追加记录，再调用 [publishFiles()](../server/attachments.ts) 和 [linkTime()](../server/schedule.ts)。中途失败会回滚编号、成果、首次附件引用和时间变更。
 4. 上传文件流早于成果事务。若提交失败，未被引用的文件仍按临时文件规则处理。系统不会回滚已经完成的文件上传或在原仓库执行发布。
@@ -82,7 +82,7 @@ sequenceDiagram
 | `git_bindings`、`git_tasks` | `id,sid` | 仓库绑定历史与操作状态，外部命令在事务外运行 |
 | `management_audit` | `actor,sid,action,detail` | 成员、权限、交接及仓库管理事件 |
 | `record_attachments` | `sid,record,attachment` | 每个正式版本的附件引用 |
-| `members` | `sid, uid, roles` | 每个系统和账号一行，角色可以叠加 |
+| `members` | `sid, uid, roles` | 按系统叠加角色。超级管理员依据 `users.root` 自动获得全部角色，不依赖成员记录 |
 | `records` | `sid, num, kind, version, parent` | 同系统、同号、同阶段版本唯一。复合外键限制上游归属 |
 | `attachments` | `id, sid, uid, kind, first_record` | 文件元数据及首次正式引用，UUID 对应磁盘文件 |
 | `stage_times` | `id, sid, num, kind, round, revision` | 当前轮次的日期和负责人。初始化及未绑定调研的 `num` 为空 |

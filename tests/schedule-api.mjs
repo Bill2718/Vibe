@@ -21,7 +21,7 @@ const base = 'systems/' + sys.id + '/',
 const post = (data, status = 200) => root(path, data, status)
 const roles = ['admin', 'req', 'design', 'dev', 'test']
 const member = (uid, roles) => root(base + 'manage/member', { uid, roles })
-await member(1, roles)
+assert.deepEqual((await root('me')).systems.find((s) => s.id === sys.id).roles, roles)
 await staff(path, undefined, 403)
 await member(person, ['design', 'req'])
 const initial = (await root(path)).times[0]
@@ -68,11 +68,15 @@ const d = { kind: 'design', base: 0, num: 1, ps: '2025-01-02', pe: '2025-01-05',
 await post({ ...d, ps: '2025-02-29' }, 400)
 await post({ ...d, ps: null }, 400)
 await post({ ...d, ps: '2025-01-06' }, 400)
-await post({ ...d, started: '2099-01-01' }, 403)
+await post({ ...d, started: '2099-01-01' }, 400)
 await post({ ...d, owner: 1, finished: '2099-01-01' }, 400)
 const design = await post(d)
-await post({ ...save(design), started: '2025-01-03' }, 403)
-const start = await staff(path, { ...save(design), started: '2025-01-03' })
+const start = await post({ ...save(design), started: '2025-01-03' })
+assert.equal(start.owner, person)
+const assigned = await post({ kind: 'dev', num: 1, base: 0, owner: 1 })
+await member(person, ['admin', 'dev', 'design', 'req'])
+await staff(path, { ...save(assigned), started: '2025-01-03' }, 403)
+await member(person, ['design', 'req'])
 await post({ ...save(start), pe: '2025-01-08' }, 400)
 const move = async (pe) => {
   try {
@@ -107,10 +111,16 @@ const second = await root('systems', { code: code + 'X', name: '隔离系统', d
 const other = 'systems/' + second.id + '/schedule'
 assert.deepEqual(await root(other + '/history?id=' + design.id), [])
 await root(other, save(design), 409)
+const pending = await staff(path, { kind: 'req', title: '代办调研', base: 0, ps: d.ps, pe: d.pe })
+const delegated = await root(records, { ...first, timing: ref(pending) })
+const submitted = (await root(records)).find((r) => r.id === delegated.id)
+assert.equal(submitted.uid, 1)
+assert.equal(submitted.maintainer, person)
+assert.equal(submitted.timing.owner, person)
 await member(person, [])
 await staff(path, undefined, 403)
 await staff(path, save(plan), 403)
-assert.equal((await root(path)).records[0].slot, design.id)
+assert.equal((await root(path)).records.find((r) => r.kind === 'design').slot, design.id)
 assert.ok(!(await root(path)).records.some((r) => r.content))
 console.log(
   'PASS initialization, research binding & rollback, stage roles, corrections, date validation, revisions, concurrency, isolation and audit snapshots',

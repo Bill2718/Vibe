@@ -43,7 +43,7 @@ export function settings() {
       line('系统编码', a.code) +
       line('系统简介', a.description) +
       line('使用状态', a.enabled ? '已启用' : '已停用') +
-      line('我的角色', a.roles.map((r) => roles[r]).join('、')) +
+      line('我的角色', s.user.root ? '超级管理员 · 全部权限' : a.roles.map((r) => roles[r]).join('、')) +
       (a.enabled
         ? '<div class="line"><span>初始化时间</span><div>' +
           button(timeLine(current(null, 'init')), 'timeline', '0:init') +
@@ -114,8 +114,10 @@ export function settings() {
             '<div class="role-list">' +
               u.roles.map((r) => '<span>' + roles[r] + '</span>').join('') +
               '</div>',
-            button('配置角色', 'member', u.id) +
-              (u.id !== s.user.id ? '　' + button('移除', 'remove', u.id, 'link danger') : ''),
+            u.root
+              ? '超级管理员 · 全部权限'
+              : button('配置角色', 'member', u.id) +
+                (u.id !== s.user.id ? '　' + button('移除', 'remove', u.id, 'link danger') : ''),
           ]),
       )
   }
@@ -128,7 +130,7 @@ export function accounts() {
     s.accounts.map((u) => [
       esc(u.name),
       esc(u.username),
-      u.root ? '平台管理员' : '成员',
+      u.root ? '超级管理员' : '成员',
       u.enabled ? '正常' : '已停用',
       button('编辑', 'user', u.id),
     ]),
@@ -159,7 +161,7 @@ function systemForm(a) {
         ? ''
         : '<details class="time-entry"><summary>初始化时间　<span>可选</span></summary>' +
           dateFields() +
-          '</details><p class="muted">创建后可在「成员与角色」为自己和同事分配业务角色。</p>'),
+          '</details><p class="muted">你已拥有全部阶段权限，创建后可在「成员与角色」为同事分配角色。</p>'),
     a ? '保存' : '创建',
     async (v) => {
       if (a) await manage('profile', v)
@@ -253,7 +255,7 @@ export const settingsActions = {
   },
   member: (id) => {
     const list = s.settings.users.filter((u) => (id ? u.id === Number(id) : !u.roles && u.enabled))
-    if (!list.length) throw new Error('没有可添加的账号，请先由平台管理员新建账号')
+    if (!list.length) throw new Error('没有可添加的账号，请先由超级管理员新建账号')
     const u = list[0]
     modal(
       id ? '配置角色' : '添加成员',

@@ -101,7 +101,7 @@ export async function record(sid: number, uid: number, input: unknown) {
           sid,
           num,
         ])
-        check(requirement?.maintainer === uid, '仅需求维护人可编辑需求')
+        check(requirement && (system.root || requirement.maintainer === uid), '仅需求维护人可编辑需求')
       }
     } else {
       const parentKind = { design: 'req', dev: 'design', test: 'dev' }[kind]
@@ -131,7 +131,7 @@ export async function record(sid: number, uid: number, input: unknown) {
       [sid, num, kind, e.base + 1, e.parent || null, uid, content],
     )
     await publishFiles(c, sid, uid, kind, row.id, files)
-    await linkTime(c, sid, uid, system.roles, kind, num!, row.id, !e.num, e.timing)
+    await linkTime(c, sid, uid, system, kind, num!, row.id, !e.num, e.timing)
     if (key)
       await c.query(
         'INSERT INTO submission_receipts(sid,uid,request_id,fingerprint,record_id,num) VALUES($1,$2,$3,$4,$5,$6)',

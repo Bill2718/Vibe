@@ -37,7 +37,7 @@ Use `npm start` and `npm stop` for a [separate blank instance](http://127.0.0.1:
 1. Select **设备运维系统 · 示例** and open **需求管理**. In **成果**, find EAM-0001. Select **通过** to compare the successful retest with the original failure.
 2. Follow the linked development record to the Git commit and design revision. Updating a requirement preserves the versions referenced by earlier work.
 3. Switch to **排期** to maintain dates or **甘特图** for a read-only overview. Blue bars show the plan, green shows actual work and orange marks time beyond the deadline. Select a stage to compare its original and current plan.
-4. Switch to **质量管理系统 · 示例** to see how the same user can have different roles in another system.
+4. Switch to **质量管理系统 · 示例** to verify that the initial super administrator (`admin`) retains access to every stage. Other accounts receive roles per system.
 
 [Compare revisions](docs/acceptance/screens/compare.png) · [Design editor](docs/acceptance/screens/design.png) · [Test report](docs/acceptance/screens/report.png) · [Schedule details](docs/acceptance/screens/gantt-detail.png)
 

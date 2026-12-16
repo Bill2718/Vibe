@@ -12,6 +12,17 @@ export const db = new pg.Pool(
     : { host: resolve(home, 'socket'), user: 'vibe', database: 'vibe', port: 56710 },
 )
 export const roles = z.enum(['admin', 'req', 'design', 'dev', 'test'])
+// Only the trusted account flag grants global access. A local admin role never does.
+export const effectiveRoles = `CASE WHEN u.root THEN ARRAY['${roles.options.join("','")}']::text[] ELSE m.roles END`
+export async function eligibleOwner(c: pg.PoolClient, sid: number, uid: number, role: string) {
+  const result = await c.query(
+    `SELECT 1 FROM users u WHERE u.id=$2 AND u.enabled AND
+      (u.root OR EXISTS (SELECT 1 FROM members WHERE sid=$1 AND uid=u.id AND $3=ANY(roles) FOR SHARE))
+      FOR SHARE OF u`,
+    [sid, uid, role],
+  )
+  return !!result.rowCount
+}
 export const id = z.coerce.number().int().positive()
 export const text = z.string().trim().min(1).max(180)
 export class Problem extends Error {
@@ -97,9 +108,12 @@ export async function authorize(
   const {
     rows: [s],
   } = await c.query(
-    `SELECT s.*,m.roles FROM systems s JOIN members m ON m.sid=s.id
-    JOIN users u ON u.id=m.uid WHERE s.id=$1 AND u.id=$2 AND u.enabled
-    ${write ? 'FOR UPDATE OF s FOR SHARE OF m,u' : ''}`,
+    `SELECT s.*,u.root,${effectiveRoles} AS roles FROM systems s JOIN users u ON u.id=$2
+    LEFT JOIN LATERAL (
+      SELECT roles FROM members WHERE sid=s.id AND uid=u.id ${write ? 'FOR SHARE' : ''}
+    ) m ON true
+    WHERE s.id=$1 AND u.enabled AND (u.root OR m.roles IS NOT NULL)
+    ${write ? 'FOR UPDATE OF s FOR SHARE OF u' : ''}`,
     [sid, uid],
   )
   check(s && (s.enabled || (role === 'admin' && s.roles.includes('admin'))), '系统不可用或没有访问权限', 403)

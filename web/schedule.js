@@ -145,7 +145,7 @@ function researchList() {
           status(t) +
           '<div class="tools">' +
           button('调研时间', 'timeline', '0:req:' + t.id) +
-          (can('req') && t.owner === s.user.id ? button('新建需求', 'edit', 'req:0:' + t.id) : '') +
+          (can('req') && (s.user.root || t.owner === s.user.id) ? button('新建需求', 'edit', 'req:0:' + t.id) : '') +
           '</div></div>',
       )
       .join('') +

@@ -15,7 +15,6 @@ const other = await api('systems', {
   name: '甘特空系统',
   description: '检查切换系统和调研隔离',
 })
-await api('systems/' + other.id + '/manage/member', { uid: 1, roles: ['admin', 'req'] })
 await api('systems/' + other.id + '/schedule', {
   kind: 'req',
   title: '尚未提交的调研',

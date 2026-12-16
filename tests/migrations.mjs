@@ -100,12 +100,50 @@ try {
   assert.equal(history[0].snapshot.owner, from.id)
   assert.equal(history[1].action, '需求移交')
 
-  // Make the successor the system's sole administrator, then leave the system
-  // as a business member. A platform account can no longer disable that admin.
+  // A legacy system may have no membership for the super administrator.
+  await db.query('DELETE FROM members WHERE sid=$1 AND uid=$2', [system.id, user.id])
+  const roles = ['admin', 'req', 'design', 'dev', 'test']
+  assert.deepEqual((await admin('me')).systems.find((s) => s.id === system.id).roles, roles)
+  const settings = await admin(base + 'settings')
+  assert.deepEqual(settings.users.find((u) => u.id === user.id).roles, roles)
+  const schedule = await admin(base + 'schedule')
+  assert.deepEqual(schedule.members.find((u) => u.id === user.id).roles, roles)
   await admin(manage + 'member', { uid: to.id, roles: ['req', 'admin'] })
-  // Existing self-removal rule is checked before the final-administrator rule.
-  await successor(manage + 'member', { uid: user.id, roles: ['req'] })
-  await admin('users/' + to.id, { name: '接替者', enabled: false }, 409)
+  await successor(manage + 'member', { uid: user.id, roles: ['req'] }, 403)
+  await successor(manage + 'member', { uid: user.id, roles: [] }, 403)
+  await successor('systems', { code: 'NO', name: '禁止越权', description: '' }, 403)
+  await successor(
+    base + 'records',
+    {
+      kind: 'design',
+      num,
+      base: 0,
+      parent: detail[0].id,
+      content: { business: '无设计权限', technical: '', ui: '', tasks: '', verify: '' },
+    },
+    403,
+  )
+  await admin(base + 'records', {
+    ...req,
+    num,
+    base: 2,
+    timing: { id: next.id, base: next.revision, started: today },
+  })
+  const [revision] = await admin(base + 'records')
+  assert.equal(revision.uid, user.id)
+  assert.equal(revision.maintainer, to.id)
+  assert.equal(revision.proposer, from.id)
+  assert.equal(revision.timing.owner, to.id)
+  assert.equal((await successor(base + 'records', { ...req, num, base: 3 })).version, 4)
+  await admin(manage + 'transfer', { from: to.id, to: user.id, reason: '管理员接管' })
+  await successor(base + 'records', { ...req, num, base: 4 }, 403)
+  await admin('users/' + to.id, { name: '接替者', enabled: false })
+  await admin(manage + 'enabled', { enabled: false })
+  await admin(base + 'records', undefined, 403)
+  await admin(manage + 'enabled', { enabled: true })
+  console.log(
+    'PASS super admin without membership, protected role, delegation, ownership, disabled system and local admin isolation',
+  )
   const audit = (
     await db.query('SELECT action,detail FROM management_audit WHERE sid=$1 ORDER BY id', [system.id])
   ).rows

@@ -180,9 +180,9 @@ try {
     .waitFor()
   await shot('system')
   await click('成员与角色')
-  await click('配置角色')
-  for (const role of labels) await form.getByLabel(role).check()
-  await save('保存')
+  await w.getByText('超级管理员 · 全部权限', { exact: true }).first().waitFor()
+  assert.equal(await btn('配置角色').count(), 0)
+  assert.deepEqual((await admin('me')).systems[0].roles, ['admin', 'req', 'design', 'dev', 'test'])
   await click('添加成员')
   for (const role of labels.slice(0, 2)) await form.getByLabel(role).check()
   await shot('roles')
@@ -480,10 +480,8 @@ try {
   await staff('systems/2/records', newReq, 403)
   await staff(post, { ...newReq, num: 1, base: 2 }, 403)
   await staff(sys + 'commits', undefined, 403)
-  await admin('systems/2/manage/member', { uid: 1, roles: ['admin', 'design', 'req'] })
   await admin('systems/2/records', newReq, 400)
   assert.equal((await p.request.get(shared.replace('/systems/1/', '/systems/2/'))).status(), 404)
-  await admin('systems/2/manage/member', { uid: 1, roles: ['admin', 'design'] })
   await admin(
     'systems/2/records',
     { kind: 'design', num: 1, base: 0, parent: r1.id, content: s1.content },

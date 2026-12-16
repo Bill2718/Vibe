@@ -97,7 +97,7 @@ s.expired = () => {
 }
 function shell() {
   const a = s.system
-  const roleNames = a?.roles.map((r) => roles[r]).join('、')
+  const roleNames = s.user.root ? '全部阶段权限' : a?.roles.map((r) => roles[r]).join('、')
   const identity =
     s.page === 'users'
       ? '<h1>账号管理</h1><p>平台账号与登录权限</p>'
@@ -112,7 +112,7 @@ function shell() {
  <div class="user">
  <details id="account">
  <summary aria-label="个人菜单"><span class="avatar">${esc(Array.from(s.user.name)[0])}</span><span class="username">${esc(s.user.name)}</span></summary>
- <div class="popover"><div class="who"><b>${esc(s.user.name)}</b><small>${esc(s.user.username)}${s.user.root ? ' · 平台管理员' : ''}</small>
+ <div class="popover"><div class="who"><b>${esc(s.user.name)}</b><small>${esc(s.user.username)}${s.user.root ? ' · 超级管理员' : ''}</small>
  ${a ? '<small>' + esc(a.name) + '<br>' + esc(roleNames) + '</small>' : ''}</div>
  ${s.user.root ? navButton(['users', '账号管理']) : ''}${button('修改密码', 'password')}${button('退出登录', 'logout')}</div>
  </details>${exit}</div></div></header>

@@ -1,6 +1,6 @@
 import type { Client, PoolClient } from 'pg'
 import { z } from 'zod'
-import { check, id } from './core.ts'
+import { check, eligibleOwner, id } from './core.ts'
 import { log } from './schedule.ts'
 
 export async function audit(
@@ -29,8 +29,8 @@ export async function preserveAdministrators(c: PoolClient, uid: number, sid?: n
     `SELECT s.code FROM members a JOIN systems s ON s.id=a.sid
      WHERE a.uid=$1 AND 'admin'=ANY(a.roles) AND ($2::int IS NULL OR a.sid=$2)
        AND NOT EXISTS (
-         SELECT 1 FROM members b JOIN users u ON u.id=b.uid
-         WHERE b.sid=a.sid AND b.uid<>$1 AND u.enabled AND 'admin'=ANY(b.roles)
+         SELECT 1 FROM users u LEFT JOIN members b ON u.id=b.uid AND b.sid=a.sid
+         WHERE u.id<>$1 AND u.enabled AND (u.root OR 'admin'=ANY(b.roles))
        )`,
     [uid, sid ?? null],
   )
@@ -46,12 +46,7 @@ export async function transferRequirements(c: PoolClient, sid: number, actor: nu
     })
     .parse(body)
   check(from !== to, '请选择其他需求人员', 400)
-  const member = await c.query(
-    `SELECT 1 FROM members m JOIN users u ON u.id=m.uid
-     WHERE m.sid=$1 AND m.uid=$2 AND u.enabled AND 'req'=ANY(m.roles) FOR SHARE OF m,u`,
-    [sid, to],
-  )
-  check(member.rowCount, '接替者须为本系统已启用的需求人员', 400)
+  check(await eligibleOwner(c, sid, to, 'req'), '接替者须为本系统已启用的需求人员', 400)
   const { rows } = await c.query(
     'UPDATE requirements SET maintainer=$3 WHERE sid=$1 AND maintainer=$2 RETURNING num',
     [sid, from, to],

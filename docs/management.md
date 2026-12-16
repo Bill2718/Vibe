@@ -20,7 +20,7 @@
 | POST | `logout` | 注销当前会话 |
 | POST | `password` | `current`、`next`，验证原密码，修改后使其他会话失效 |
 | GET | `me` | 返回 `user` 与有权访问的 `systems`，包含各系统角色 |
-| GET / POST | `users` | 平台管理员读取账号列表，或提交 `username`、`name`、`password` 创建账号 |
+| GET / POST | `users` | 超级管理员读取账号列表，或提交 `username`、`name`、`password` 创建账号 |
 | POST | `users/{id}` | `name`、`enabled` 和可选的新 `password`。停用或重置密码会清除该账号的会话 |
 | POST | `systems` | `code`、`name`、`description` 和可选的 `timing`。返回 `id`。编码唯一且创建后不可修改 |
 | GET | `systems/{sid}/settings` | 系统管理员读取仓库绑定和可配置的成员 |
@@ -42,6 +42,8 @@
 | `bind` | `source`、`branch` | 下载独立副本并登记 |
 | `sync` | `{}` | 检查当前副本，执行快进同步 |
 
+`users.root` 标识超级管理员，初始账号为 `admin`。服务端为其返回全部系统及五项有效角色，包括未显式分配成员的系统。`settings.users[].root` 标识该成员的角色是否固定。对超级管理员调用 `manage/member` 返回 403。超级管理员可修订其他维护人的需求和代填实际时间，保留原归属、提交者及修订记录。
+
 账号停用使既有会话失效。管理员必须保留自己的系统管理角色。角色 admin、req、design、dev、test 在系统内叠加。系统停用后管理员仍可启用，业务访问暂停。仅有需求角色的成员可阅读正式内容，开发记录会省略 content.git。系统管理员、设计、开发或测试人员可读已登记的提交详情。系统摘要提供当前分支及仓库头提交标识，仓库路径仅在系统管理设置中提供。
 
 验证、绑定和同步调用本地 Git。仅对 `github.com` 的 HTTPS 请求，命令级追加 GitHub CLI 凭据助手，沿用已有 Git 凭据优先级。仓库路径与凭据分离。验证失败按分支、认证、网络、证书或超时提示，原始错误不透传到浏览器。
@@ -54,7 +56,7 @@
 | POST `systems/{sid}/schedule` | 创建、更新、撤销、更正时间和新增轮次。kind 支持 init、req、design、dev、test。正式需求使用 num。调研省略 num 并在创建时传 title。初始化不传 num |
 | GET `systems/{sid}/schedule/history?id={slot}` | 返回该系统内该轮所有修订快照，按修订号倒序，含操作人、时间、动作和原因 |
 
-日期字段 ps、pe、started、finished 分别表示计划开始、计划完成、实际开始、实际完成。传 YYYY-MM-DD，省略表示不改，null 表示清空允许清空的日期。计划成对设置，初次计划存为 `initial_start`、initial_end、planned_on。实际日期不能晚于上海时区今天。负责人 owner 是本系统具有对应角色的用户 ID，需求由当前维护人负责，默认是原提出人。已指定负责人时，实际日期限负责人及对应角色，同系统管理员仅协调计划，初始化由系统管理员负责。
+日期字段 ps、pe、started、finished 分别表示计划开始、计划完成、实际开始、实际完成。传 YYYY-MM-DD，省略表示不改，null 表示清空允许清空的日期。计划成对设置，初次计划存为 `initial_start`、initial_end、planned_on。实际日期不能晚于上海时区今天。负责人 owner 是本系统具有对应角色的用户 ID，需求由当前维护人负责，默认是原提出人。除超级管理员外，已指定负责人时，实际日期由具有对应角色的负责人维护。系统管理员可协调计划并负责初始化。
 
 首次写入传 base 为 0。后续发送 id 和当前 revision 作为 base。action 默认为 save，可取 next、correct、cancel。新增轮次需上一轮已完成，传上一轮 id、revision 和新日期。仅当前轮可编辑。撤销限未开始、无实际日期、未关联成果的工作。调整计划、更改已记录的实际日期、更正和撤销须传 reason。版本冲突返回 409。原计划与旧快照不可覆盖。
 

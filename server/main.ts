@@ -14,6 +14,7 @@ import { fileURLToPath } from 'node:url'
 import { z } from 'zod'
 import {
   authorize,
+  effectiveRoles,
   check,
   db,
   id,
@@ -158,10 +159,11 @@ api.post('/logout', async (_req, res) => {
 api.get('/me', async (_req, res) => {
   const user = res.locals.user
   const { rows: systems } = await db.query(
-    `SELECT s.id,s.code,s.name,s.description,s.enabled,m.roles,
+    `SELECT s.id,s.code,s.name,s.description,s.enabled,${effectiveRoles} AS roles,
     (SELECT revision FROM system_changes WHERE sid=s.id) AS revision,
-    s.repo->>'branch' AS branch,s.repo->>'sha' AS sha FROM systems s JOIN members m ON s.id=m.sid
-    WHERE m.uid=$1 AND (s.enabled OR 'admin'=ANY(m.roles)) ORDER BY s.id`,
+    s.repo->>'branch' AS branch,s.repo->>'sha' AS sha FROM systems s
+    JOIN users u ON u.id=$1 AND u.enabled LEFT JOIN members m ON s.id=m.sid AND m.uid=u.id
+    WHERE u.root OR (m.uid IS NOT NULL AND (s.enabled OR 'admin'=ANY(m.roles))) ORDER BY s.id`,
     [user.id],
   )
   res.json({ user, systems })
@@ -257,7 +259,13 @@ api.post('/systems', async (req, res) => {
       await c.query('INSERT INTO members VALUES($1,$2,$3)', [s.id, res.locals.user.id, ['admin']])
       await audit(c, res.locals.user.id, s.id, 'system.create', { code })
       if (when)
-        await saveTime(c, s.id, res.locals.user.id, ['admin'], { ...when, kind: 'init', action: 'save' })
+        await saveTime(
+          c,
+          s.id,
+          res.locals.user.id,
+          { roles: roles.options, root: res.locals.user.root },
+          { ...when, kind: 'init', action: 'save' },
+        )
       return s
     }),
   )
@@ -268,7 +276,7 @@ api.get('/systems/:sid/settings', async (req, res) => {
     await transaction(async (c) => {
       const s = await authorize(c, res.locals.user.id, sid, 'admin')
       const { rows: users } = await c.query(
-        `SELECT u.id,u.name,u.username,u.enabled,m.roles FROM users u
+        `SELECT u.id,u.name,u.username,u.enabled,u.root,${effectiveRoles} AS roles FROM users u
       LEFT JOIN members m ON m.uid=u.id AND m.sid=$1 WHERE u.enabled OR m.uid IS NOT NULL ORDER BY u.id`,
         [sid],
       )
@@ -331,13 +339,10 @@ api.post('/systems/:sid/manage/:action', async (req, res) => {
         case 'member': {
           const uid = id.parse(req.body.uid),
             list = [...new Set(z.array(roles).parse(req.body.roles))]
+          const target = await c.query('SELECT root,enabled FROM users WHERE id=$1 FOR SHARE', [uid])
+          check(!target.rows[0]?.root, '超级管理员权限由平台统一授予，不能按系统修改或移除', 403)
           check(uid !== me || list.includes('admin'), '请保留自己的系统管理权限', 400)
-          check(
-            (await c.query('SELECT 1 FROM users WHERE id=$1 AND (enabled OR $2)', [uid, !list.length]))
-              .rowCount,
-            '用户不存在或已停用',
-            400,
-          )
+          check(target.rowCount && (target.rows[0].enabled || !list.length), '用户不存在或已停用', 400)
           const {
             rows: [previous],
           } = await c.query('SELECT roles FROM members WHERE sid=$1 AND uid=$2', [sid, uid])
