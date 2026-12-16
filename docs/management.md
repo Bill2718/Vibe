@@ -19,13 +19,12 @@
 | POST | `login` | `username`、`password`，成功后设置会话 |
 | POST | `logout` | 注销当前会话 |
 | POST | `password` | `current`、`next`，验证原密码，修改后使其他会话失效 |
-| GET | `me` | 返回 `user` 与有权访问的 `systems`，包含各系统角色 |
+| GET | `me` | 返回 `user`、`localGit` 与有权访问的 `systems`。每个系统包含有效角色及 `repo`，仓库对象为 `{source,branch,bindingId,updated}` 或 `null` |
 | GET / POST | `users` | 超级管理员读取账号列表，或提交 `username`、`name`、`password` 创建账号 |
 | POST | `users/{id}` | `name`、`enabled` 和可选的新 `password`。停用或重置密码会清除该账号的会话 |
 | POST | `systems` | `code`、`name`、`description` 和可选的 `timing`。返回 `id`。编码唯一且创建后不可修改 |
 | GET | `systems/{sid}/settings` | 系统管理员读取仓库绑定和可配置的成员 |
 | POST | `systems/{sid}/manage/{action}` | 见下表，需要该系统的管理角色 |
-| GET | `systems/{sid}/commits?q=` | 开发人员按说明查提交，或用完整的 40 位小写 SHA 查提交快照 |
 | GET / POST | `systems/{sid}/records` | 读取全部正式历史，或按角色追加[成果记录](#记录) |
 | POST | `systems/{sid}/uploads/{kind}?name=` | 文件名用 URL 编码。上传原始文件流，返回 `id`、`name`、`type` 和 `url` |
 | GET | `systems/{sid}/files/{id}` | 读取图片或下载附件，可加 `?download=1` 强制下载 |
@@ -38,15 +37,22 @@
 | `profile` | `name`、`description` | 修改系统档案 |
 | `enabled` | `enabled` | 启停系统 |
 | `member` | `uid`、`roles` | 保存完整角色集合，空数组表示移除 |
-| `probe` | `source`、`branch` | 验证来源和分支，返回解析后的来源、分支与 SHA |
-| `bind` | `source`、`branch` | 下载独立副本并登记 |
-| `sync` | `{}` | 检查当前副本，执行快进同步 |
+| `bind` | `source`、`branch` | 保存 HTTPS 仓库配置，相同配置重复保存沿用绑定，返回 `{source,branch,bindingId,updated}` |
 
 `users.root` 标识超级管理员，初始账号为 `admin`。服务端为其返回全部系统及五项有效角色，包括未显式分配成员的系统。`settings.users[].root` 标识该成员的角色是否固定。对超级管理员调用 `manage/member` 返回 403。超级管理员可修订其他维护人的需求和代填实际时间，保留原归属、提交者及修订记录。
 
-账号停用使既有会话失效。管理员必须保留自己的系统管理角色。角色 admin、req、design、dev、test 在系统内叠加。系统停用后管理员仍可启用，业务访问暂停。仅有需求角色的成员可阅读正式内容，开发记录会省略 content.git。系统管理员、设计、开发或测试人员可读已登记的提交详情。系统摘要提供当前分支及仓库头提交标识，仓库路径仅在系统管理设置中提供。
+账号停用使既有会话失效。管理员必须保留自己的系统管理角色。角色 admin、req、design、dev、test 在系统内叠加。系统停用后管理员仍可启用，业务访问暂停。仅有需求角色的成员可阅读正式内容，开发记录会省略 content.git。系统管理员、设计、开发或测试人员可读已登记的提交详情。系统摘要提供仓库配置和绑定标识。
 
-验证、绑定和同步调用本地 Git。仅对 `github.com` 的 HTTPS 请求，命令级追加 GitHub CLI 凭据助手，沿用已有 Git 凭据优先级。仓库路径与凭据分离。验证失败按分支、认证、网络、证书或超时提示，原始错误不透传到浏览器。
+### DSH 个人仓库操作
+
+`localGit` 表示当前入口可使用 DSH 本地操作。DSH 宿主处理 `POST systems/{sid}/local/{action}`，根据当前会话读取服务端角色和仓库配置。请求体包含 `bindingId`，用于确认所选的绑定仍有效。
+
+| `action` | 权限与响应 |
+| --- | --- |
+| `status`、`download`、`sync` | 系统成员使用，返回 `{path,sha,branch,updated,dirty}` ，无副本时 `status` 返回 `{}` |
+| `commits` | 开发人员使用，可选 `q` 搜索，返回 `[{sha,date,message}]` |
+
+Git 在当前用户的电脑上运行，远端认证使用个人 Git 凭据。仓库目录、工作区状态和可选提交列表由 DSH 直接返回给当前客户端。
 
 ## 阶段时间管理
 
@@ -86,7 +92,7 @@
 |---|---|---|
 | req | 无 | title、doc |
 | design | 需求版本 | doc |
-| dev | 方案版本 | changes、self、notes、sha。写入前校验提交属于当前仓库分支并固定提交信息 |
+| dev | 方案版本 | changes、self、notes、sha、bindingId 以及可选的 message（最长 500 字）。sha 需为完整的 40 或 64 位十六进制值。写入前校验 SHA 格式、权限和当前绑定，保存所登记的提交摘要 |
 | test | 开发记录 | doc、result。手动选择通过、未通过或未完成 |
 
 新文档的 `doc` 结构为 `{"type":"blocknote","version":1,"blocks":[...]}`。blocks 保存 BlockNote 原生块，包含富文本样式、嵌套、表格行列和列宽。server/blocknote.ts 校验块类型、标识唯一性、样式、HTTP(S) 链接和表格结构。单表最多 500 行、40 列，合并的单元格不能重叠或越界。文档提交沿用 512 KB 请求体上限。正文至少包含有效文字、表格数据或已上传的图片或附件。测试表格的列可修改，表格中填写的结论不自动推算 result。

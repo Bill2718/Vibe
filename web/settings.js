@@ -10,9 +10,8 @@ import {
   button,
   empty,
   field,
-  data,
   modal,
-  feedback,
+  notify,
   table,
   date,
 } from './ui.js'
@@ -21,19 +20,57 @@ const manage = (act, v) => api(route('manage/' + act), v)
 const line = (key, value) =>
   '<div class="line"><span>' + key + '</span><div>' + esc(value || '—') + '</div></div>'
 const title = (text, action = '') => '<div class="between"><h2>' + text + '</h2>' + action + '</div>'
+function showLocalCopy(container, copy) {
+  container.innerHTML = copy?.path
+    ? line('本机路径', copy.path) +
+      line('本地分支', copy.branch || '未切换到分支') +
+      line('当前提交', copy.sha) +
+      line('最近更新', date(copy.updated, true)) +
+      (copy.dirty ? '<p class="muted">本地有未提交的改动，提交或处理改动后即可同步。</p>' : '') +
+      '<div class="tools">' +
+      button('同步代码', 'localSync', '', 'primary') +
+      button('复制路径', 'copyLocalPath', '', 'soft') +
+      '</div>'
+    : '<p class="muted">此设备尚未下载仓库。下载时使用本机 Git 凭据。</p>' +
+      button('下载代码', 'localDownload', '', 'primary')
+  container.localPath = copy?.path
+}
+async function localCopy(action) {
+  const container = $('#local-copy')
+  const { bindingId } = s.system.repo
+  container.innerHTML =
+    '<p class="muted" role="status">' +
+    { status: '正在检查本地副本…', download: '正在下载代码…', sync: '正在同步代码…' }[action] +
+    '</p>'
+  try {
+    const copy = await api(route('local/' + action), { bindingId })
+    if (container.isConnected) showLocalCopy(container, copy)
+  } catch (error) {
+    if (!container.isConnected) return
+    container.innerHTML =
+      '<p class="error" role="alert">' +
+      esc(error.message) +
+      '</p>' +
+      button('重新检查', 'localStatus', '', 'soft') +
+      (action === 'download' ? button('下载代码', 'localDownload', '', 'primary') : '') +
+      (action === 'sync' ? button('同步代码', 'localSync', '', 'primary') : '')
+  }
+}
 export function settings() {
   const a = s.system,
     p = s.settings
   if (s.user.root) $('#adminTools').innerHTML = button('新建系统', 'newSystem', '', 'primary')
   const tabs = { profile: '系统档案', git: '代码仓库', members: '成员与角色' }
-  const tab = p ? s.tab || 'profile' : 'profile'
-  let html = p
-    ? '<div class="segment settings-tabs">' +
-      Object.entries(tabs)
-        .map(([k, v]) => button(v, 'tab', k, tab === k ? 'selected' : ''))
-        .join('') +
-      '</div>'
-    : ''
+  const tab = p || s.tab === 'git' ? s.tab || 'profile' : 'profile'
+  let html =
+    a.enabled || p
+      ? '<div class="segment settings-tabs">' +
+        Object.entries(tabs)
+          .filter(([key]) => p || key !== 'members')
+          .map(([k, v]) => button(v, 'tab', k, tab === k ? 'selected' : ''))
+          .join('') +
+        '</div>'
+      : ''
   if (tab === 'profile') {
     html +=
       (p ? '<div class="profile">' : '') +
@@ -56,8 +93,7 @@ export function settings() {
       html +=
         '<section class="block">' +
         title('代码仓库', button('管理仓库', 'tab', 'git')) +
-        line('当前分支', a.branch || '尚未绑定') +
-        line('当前提交', a.sha?.slice(0, 12)) +
+        line('当前分支', a.repo?.branch || '尚未绑定') +
         '</section>' +
         '<section class="block">' +
         title('系统成员', button('管理成员', 'tab', 'members')) +
@@ -67,33 +103,29 @@ export function settings() {
     }
   }
   if (tab === 'git') {
-    const r = p.repo
+    const r = a.repo
     html += r
       ? '<section class="block">' +
-        title('Git 仓库', a.enabled ? button('重新绑定', 'bind') : '') +
-        line('代码来源', r.source) +
+        title('Git 仓库', a.enabled && p ? button('重新绑定', 'bind') : '') +
+        line('仓库地址', r.source) +
         line('绑定分支', r.branch) +
-        line('服务端副本', r.path) +
-        line('当前提交', r.sha) +
-        line('最近同步', date(r.updated, true)) +
-        '</section>' +
-        (a.enabled ? button('同步代码', 'sync', '', 'primary') : '')
+        '</section><section class="block">' +
+        title('本地副本') +
+        (s.localGit && a.enabled
+          ? '<div id="local-copy"></div>'
+          : '<p class="muted">' +
+            (a.enabled
+              ? '请打开 DSH 桌面插件，使用本机 Git 凭据下载或同步代码。'
+              : '启用系统后可下载代码。') +
+            '</p>') +
+        '</section>'
       : empty(
           '尚未绑定仓库',
-          '从 HTTPS 仓库或授权的本地仓库下载独立副本。',
-          a.enabled ? button('绑定仓库', 'bind', '', 'primary') : '',
+          p?.legacyRepo
+            ? '旧仓库使用本地路径，请配置可供成员访问的 HTTPS 地址。'
+            : '由系统管理员配置仓库地址和分支。',
+          a.enabled && p ? button('绑定仓库', 'bind', '', 'primary') : '',
         )
-    if (p.repoTask && p.repoTask.state !== 'succeeded') {
-      html +=
-        '<section class="block">' +
-        line(
-          p.repoTask.action === 'bind' ? '最近绑定任务' : '最近同步任务',
-          p.repoTask.state === 'running'
-            ? '任务尚未结束。若服务已重启，可重新发起。'
-            : p.repoTask.message || '任务失败，可重新发起',
-        ) +
-        '</section>'
-    }
   }
   if (tab === 'members') {
     html +=
@@ -122,6 +154,7 @@ export function settings() {
       )
   }
   $('#workspace').innerHTML = '<div class="settings">' + html + '</div>'
+  if ($('#local-copy')) void localCopy('status')
 }
 export function accounts() {
   $('#adminTools').innerHTML = button('新建账号', 'user', '', 'primary')
@@ -296,56 +329,28 @@ export const settingsActions = {
     )
   },
   bind: () => {
-    const r = s.settings.repo
-    const f = modal(
+    const r = s.system.repo
+    return modal(
       r ? '重新绑定' : '绑定仓库',
-      field(
-        '仓库地址或本地绝对路径',
-        'source',
-        r?.source,
-        'required maxlength="1000" placeholder="https://… 或已授权的本地仓库"',
-      ) +
+      field('仓库地址', 'source', r?.source, 'required type="url" maxlength="1000" placeholder="https://…"') +
         field('分支', 'branch', r?.branch || 'main') +
-        '<p class="muted">将使用服务端 Git 凭据下载独立副本。可填写 HTTPS 地址，或服务端已授权的本地路径。</p><p id="probe"></p>',
-      '绑定并下载',
+        '<p class="muted">成员可在 DSH 桌面插件中使用自己的 Git 凭据下载。</p>',
+      '保存配置',
       async (v) => {
         await manage('bind', v)
-        return '仓库已下载'
+        return '仓库配置已保存'
       },
-      { cls: 'repo-dialog', pending: '下载中…', extra: button('验证连接', 'probe', '', 'soft') },
+      { cls: 'repo-dialog' },
     )
-    f.addEventListener('input', () => {
-      $('#probe', f).textContent = ''
-      $('.error', f).textContent = ''
-    })
   },
-  probe: async (_, btn) => {
-    const f = btn.form
-    if (!f.reportValidity()) return
-    const v = data(f)
-    $('.error', f).textContent = ''
-    const out = $('#probe', f)
-    out.textContent = '正在验证…'
-    try {
-      const r = await manage('probe', v)
-      if (f.isConnected && JSON.stringify(data(f)) === JSON.stringify(v))
-        out.textContent = '连接成功 · ' + r.branch + ' · ' + r.sha.slice(0, 12)
-    } catch (err) {
-      if (f.isConnected && JSON.stringify(data(f)) === JSON.stringify(v)) {
-        out.textContent = ''
-        feedback(err)
-      }
+  localStatus: () => localCopy('status'),
+  localDownload: () => localCopy('download'),
+  localSync: () => localCopy('sync'),
+  copyLocalPath: async () => {
+    const path = $('#local-copy')?.localPath
+    if (path) {
+      await navigator.clipboard.writeText(path)
+      notify('已复制本机路径')
     }
   },
-  sync: () =>
-    modal(
-      '同步代码',
-      '<p>获取 ' + esc(s.system.branch) + ' 最新提交。仅在本地副本干净且可以快进时更新。</p>',
-      '确认同步',
-      async () => {
-        await manage('sync', {})
-        return '代码已同步'
-      },
-      { pending: '同步中…' },
-    ),
 }

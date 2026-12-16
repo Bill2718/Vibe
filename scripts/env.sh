@@ -6,7 +6,7 @@ export VIBE_PORT="${VIBE_PORT:-4671}" VIBE_WEB_PORT="${VIBE_WEB_PORT:-4670}"
 export DSH_HOME="$VIBE_HOME/dsh"
 export PGHOST="$VIBE_HOME/socket" PGPORT=56710 PGDATABASE=vibe PGUSER=vibe
 unset PGSERVICE PGHOSTADDR PGOPTIONS
-mkdir -p "$VIBE_HOME" "$DSH_HOME" "$PGHOST" "$VIBE_HOME/sources"
+mkdir -p "$VIBE_HOME" "$DSH_HOME" "$PGHOST"
 chmod 700 "$VIBE_HOME" "$PGHOST"
 pgdir="$VIBE_HOME/postgres"
 start_db(){

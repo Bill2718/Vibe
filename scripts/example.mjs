@@ -1,8 +1,7 @@
 // Optional isolated walkthrough. Only populate an empty demo profile.
-import { execFileSync } from 'node:child_process'
-import { mkdirSync, writeFileSync } from 'node:fs'
+import { writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
-import { client, password, source, home } from './local-client.mjs'
+import { client, password, home } from './local-client.mjs'
 import assert from 'node:assert/strict'
 import { shift } from '../web/calendar.js'
 const now = new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia/Shanghai' })
@@ -19,21 +18,14 @@ assert.equal(home, resolve('.local/demo'))
 const api = client()
 await api('login', { username: 'admin', password })
 assert.equal((await api('me')).systems.length, 0, '演示环境已有数据，跳过初始化')
-mkdirSync(source, { recursive: true })
-const git = (...args) => execFileSync('git', args, { cwd: source, encoding: 'utf8' }).trim()
-git('init', '-q', '-b', 'main')
-function revision(value, message) {
-  writeFileSync(join(source, 'filters.json'), JSON.stringify(value, null, 2))
-  git('add', 'filters.json')
-  git('-c', 'user.name=Vibe Demo', '-c', 'user.email=demo@example.invalid', 'commit', '-qm', message)
-  return git('rev-parse', 'HEAD')
-}
-const first = revision({ default: 'open' }, '工单默认显示未完成')
-const second = revision({ default: 'open', retainOnRefresh: true }, '刷新后保留显式选择')
+const [first, second] = ['1'.repeat(40), '2'.repeat(40)]
+const bindings = new Map()
 async function system(code, name, description) {
   const { id } = await api('systems', { code, name, description, timing: period(-20, -18, -18) })
   const prefix = 'systems/' + id + '/'
-  await api(prefix + 'manage/bind', { source, branch: 'main' })
+  const source = 'https://example.invalid/vibe/' + code.toLowerCase() + '.git'
+  const { bindingId } = await api(prefix + 'manage/bind', { source, branch: 'main' })
+  bindings.set(prefix + 'records', bindingId)
   return prefix + 'records'
 }
 const eam = await system('EAM', '设备运维系统 · 示例', '管理设备维修工单、班组派工与维修记录。')
@@ -130,6 +122,8 @@ for (const [i, sha] of [first, second].entries()) {
     parent: solution.id,
     content: {
       sha,
+      bindingId: bindings.get(eam),
+      message: i ? '刷新后保留显式选择' : '工单默认显示未完成',
       changes: i ? '刷新时保留手动选择。' : '调整列表默认状态。',
       self: '已检查筛选配置。',
       notes: '示例记录，仅供界面体验。',

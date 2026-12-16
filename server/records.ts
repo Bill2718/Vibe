@@ -1,11 +1,11 @@
 import { fingerprint, receipt } from './receipts.ts'
 import { z } from 'zod'
-import { authorize, db, transaction, check, id, text } from './core.ts'
+import { authorize, transaction, check, id, text } from './core.ts'
 import { parseDocument } from './document.ts'
 import type { AttachmentRef } from './blocknote.ts'
 import { publishFiles } from './attachments.ts'
 import { timing, linkTime } from './schedule.ts'
-import { snapshot } from './git.ts'
+import { publicRepo } from './git.ts'
 
 const envelope = z.object({
   requestId: z.uuid().optional(),
@@ -35,7 +35,18 @@ const forms = {
     notes: body,
   }),
   design: z.object({ business: body.min(1), technical: body, ui: body, tasks: body, verify: body }),
-  dev: z.object({ changes: body.min(1), self: body, notes: body, sha: z.string().regex(/^[a-f0-9]{40}$/) }),
+  dev: z.object({
+    changes: body.min(1),
+    self: body,
+    notes: body,
+    sha: z
+      .string()
+      .trim()
+      .toLowerCase()
+      .regex(/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/),
+    bindingId: z.uuid(),
+    message: z.string().trim().max(500).optional(),
+  }),
   test: z.object({
     environment: body,
     cases: z.array(item),
@@ -48,27 +59,11 @@ export async function record(sid: number, uid: number, input: unknown) {
   const kind = e.kind
   const key = e.requestId
   const hash = key ? fingerprint(e) : undefined
-  if (key && kind === 'dev') {
-    // Replays must still work after a rebind or when the Git host is offline.
-    const found = await transaction(async (c) => {
-      await authorize(c, uid, sid, kind)
-      return receipt(c, sid, uid, key, hash)
-    })
-    if (found) return found
-  }
   const files: AttachmentRef[] = []
   const content: Record<string, unknown> =
     kind !== 'dev' && 'doc' in e.content
       ? { ...rich[kind].parse(e.content), doc: parseDocument(e.content.doc, files) }
       : forms[kind].parse(e.content)
-  let gitDir: string | undefined
-  if (kind === 'dev') {
-    const { repo } = await authorize(db, uid, sid, 'dev')
-    check(repo, '请先绑定 Git 仓库', 409)
-    content.git = await snapshot(repo, content.sha as string)
-    gitDir = repo.dir
-    delete content.sha
-  }
   return transaction(async (c) => {
     const system = await authorize(c, uid, sid, kind, true)
     // Authorization holds the system row lock until the receipt is committed.
@@ -120,7 +115,18 @@ export async function record(sid: number, uid: number, input: unknown) {
       )
     }
     if (kind === 'dev') {
-      check(system.repo?.dir === gitDir, '仓库已更新，请重新选择 Git 提交', 409)
+      const repo = publicRepo(system.repo)
+      check(repo && content.bindingId === repo.bindingId, '仓库绑定已更新，请刷新后重新选择提交', 409)
+      // Client supplied metadata is a declaration, not server-verified Git history.
+      content.git = {
+        sha: content.sha,
+        message: content.message || '',
+        branch: repo.branch,
+        repoId: repo.bindingId,
+      }
+      delete content.sha
+      delete content.message
+      delete content.bindingId
     }
     check(e.base === (latest?.version || 0), '此记录已有新版本，请保留修改内容，刷新后再提交', 409)
     const {

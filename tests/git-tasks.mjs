@@ -1,105 +1,114 @@
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { randomUUID } from 'node:crypto'
-import { access, mkdir, rm, writeFile } from 'node:fs/promises'
-import { existsSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { setTimeout as delay } from 'node:timers/promises'
-import pg from 'pg'
 import { client, home, password, source } from '../scripts/local-client.mjs'
 
-const admin = client()
+const admin = client(),
+  member = client()
 await admin('login', { username: 'admin', password })
-const { id } = await admin('systems', { name: 'Git 任务验收', code: 'GITQA', description: '隔离测试' })
+const { id: user } = await admin('users', { username: 'gitqa', name: 'Git QA', password })
+await member('login', { username: 'gitqa', password })
+const { id } = await admin('systems', { code: 'GITQA', name: 'Git 验收', description: '' })
 const system = 'systems/' + id + '/'
-const submit = (title) =>
-  admin(system + 'records', {
-    kind: 'req',
-    base: 0,
-    content: { title, background: '', goal: '', detail: '检查任务与提交并行', notes: '', cases: [] },
-  })
-await mkdir(source)
-const git = (...args) =>
-  execFileSync(process.env.VIBE_TEST_GIT, args, { cwd: source, encoding: 'utf8' }).trim()
-git('init', '-b', 'main')
-git('config', 'user.email', 'git-task@example.invalid')
-git('config', 'user.name', 'Git fixture')
-git('commit', '--allow-empty', '-m', 'first')
-const bound = await admin(system + 'manage/bind', { source, branch: 'main' })
-const abc = await submit('验证老提交')
-const design = await admin(system + 'records', {
+const remote = 'https://fixture.invalid/eam'
+const bind = (branch) => admin(system + 'manage/bind', { source: remote, branch })
+const local = (api, action, bindingId, status = 200) => api(system + 'local/' + action, { bindingId }, status)
+// Configuration succeeds before a remote repository is available.
+for (const branch of ['-bad', 'a..b', 'topic/.hidden', 'topic/abc.lock', 'a//b', 'HEAD']) {
+  await admin(system + 'manage/bind', { source: remote, branch }, 422)
+}
+const bound = await bind('main')
+assert.equal(bound.source, remote)
+assert.equal((await bind('main')).bindingId, bound.bindingId)
+assert.equal(bound.sha, undefined)
+assert.equal(existsSync(join(home, 'repos')), false)
+assert.equal((await admin('me')).localGit, true)
+await admin(system + 'commits', undefined, 404)
+await admin(system + 'manage/sync', {}, 404)
+await admin(system + 'manage/probe', { source: remote, branch: 'main' }, 404)
+const directOrigin = 'http://127.0.0.1:' + process.env.VIBE_PORT
+const headers = { Origin: directOrigin, 'X-Vibe': '1', 'Content-Type': 'application/json' }
+const directLogin = await fetch(directOrigin + '/vibe/api/login', {
+  method: 'POST',
+  headers,
+  body: JSON.stringify({ username: 'admin', password }),
+})
+assert.equal(directLogin.status, 200)
+const direct = await fetch(directOrigin + '/vibe/api/' + system + 'local/download', {
+  method: 'POST',
+  headers: { ...headers, Cookie: directLogin.headers.get('set-cookie').split(';')[0] },
+  body: JSON.stringify({ bindingId: bound.bindingId }),
+})
+assert.equal(direct.status, 404)
+assert.equal((await admin('me')).systems.find((row) => row.id === id).repo.bindingId, bound.bindingId)
+await local(member, 'status', bound.bindingId, 403)
+await member(system + 'manage/bind', { source: remote, branch: 'main' }, 403)
+await admin(system + 'manage/member', { uid: user, roles: ['req'] })
+assert.deepEqual(await local(member, 'status', bound.bindingId), {})
+mkdirSync(source, { recursive: true })
+const git = (...args) => execFileSync('git', args, { cwd: source, encoding: 'utf8' }).trim()
+git('init', '-q', '-b', 'main')
+function commit(value) {
+  writeFileSync(join(source, 'work.txt'), value)
+  git('add', 'work.txt')
+  git('-c', 'user.name=Tester', '-c', 'user.email=test@example.invalid', 'commit', '-qm', value)
+  return git('rev-parse', 'HEAD')
+}
+const first = commit('first')
+const ownerCopy = await local(admin, 'download', bound.bindingId)
+const memberCopy = await local(member, 'download', bound.bindingId)
+assert.equal(ownerCopy.sha, first)
+assert.notEqual(ownerCopy.path, memberCopy.path)
+assert.equal(readFileSync(join(memberCopy.path, 'work.txt'), 'utf8'), 'first')
+await local(member, 'commits', bound.bindingId, 403)
+assert.equal((await local(admin, 'commits', bound.bindingId))[0].sha, first)
+const second = commit('second')
+await admin(system + 'local/commits', { bindingId: bound.bindingId, q: second }, 422)
+writeFileSync(join(memberCopy.path, 'unsaved.txt'), 'local')
+await local(member, 'sync', bound.bindingId, 409)
+assert.equal(readFileSync(join(memberCopy.path, 'unsaved.txt'), 'utf8'), 'local')
+assert.equal((await local(admin, 'sync', bound.bindingId)).sha, second)
+assert.equal((await local(member, 'status', bound.bindingId)).sha, first)
+assert.equal((await local(admin, 'commits', bound.bindingId))[0].sha, second)
+git('branch', 'alternate')
+const records = system + 'records'
+const req = await admin(records, {
+  kind: 'req',
+  base: 0,
+  content: { title: '提交核对', background: '', goal: '', detail: '核对绑定', cases: [], notes: '' },
+})
+const design = await admin(records, {
   kind: 'design',
   base: 0,
-  num: abc.num,
-  parent: abc.id,
-  content: { business: '测试', technical: '', ui: '', tasks: '', verify: '' },
+  num: req.num,
+  parent: req.id,
+  content: { business: '提交核对', technical: '', ui: '', tasks: '', verify: '' },
 })
-
-git('commit', '--allow-empty', '-m', 'second')
-const gate = join(home, 'git-gate')
-await writeFile(gate, '')
-const pending = admin(system + 'manage/sync', {})
-let next
-try {
-  for (let i = 0; i < 90 && !existsSync(gate + '.ready'); i++) await delay(50)
-  assert.ok(existsSync(gate + '.ready'), 'sync reached the slow Git command')
-  const reserved = await admin(system + 'settings')
-  assert.equal(reserved.repoTask.state, 'running')
-  assert.equal(reserved.repo.sha, bound.sha)
-  await admin(system + 'manage/bind', { source, branch: 'main' }, 409)
-  const concurrent = await Promise.race([submit('仓库同步中提交需求'), delay(2500, null, { ref: false })])
-  assert.ok(concurrent?.id, 'same-system write finishes while Git is still blocked')
-  await admin(system + 'records', {
-    kind: 'dev',
-    num: abc.num,
-    base: 0,
-    parent: design.id,
-    content: { changes: '登记原有效提交', sha: bound.sha, self: '', notes: '' },
-  })
-} finally {
-  await rm(gate)
-  next = await pending
+const entry = {
+  kind: 'dev',
+  base: 0,
+  num: req.num,
+  parent: design.id,
+  content: { bindingId: bound.bindingId, sha: first, changes: '修改', self: '', notes: '' },
 }
-assert.equal(next.bindingId, bound.bindingId)
-assert.notEqual(next.path, bound.path)
-assert.equal(next.sha, git('rev-parse', 'HEAD'))
-await access(bound.path)
-const db = new pg.Client()
-await db.connect()
-try {
-  const abandoned = randomUUID()
-  const staging = join(home, 'repos', abandoned)
-  await mkdir(staging)
-  await db.query("INSERT INTO git_tasks(id,sid,uid,action,state) VALUES($1,$2,1,'sync','running')", [
-    abandoned,
-    id,
-  ])
-  const rebound = await admin(system + 'manage/bind', { source, branch: 'main' })
-  assert.notEqual(rebound.bindingId, bound.bindingId)
-  assert.equal(existsSync(staging), false)
-  const unchanged = await admin(system + 'manage/sync', {})
-  assert.equal(unchanged.path, rebound.path)
-  assert.equal(unchanged.bindingId, rebound.bindingId)
-  const {
-    rows: [task],
-  } = await db.query('SELECT state,message FROM git_tasks WHERE id=$1', [abandoned])
-  assert.match(task.message, /任务中断/)
-  assert.equal(task.state, 'failed')
-  const { rowCount } = await db.query('SELECT id FROM git_bindings WHERE sid=$1', [id])
-  assert.equal(rowCount, 2)
-  await admin(system + 'manage/bind', { source, branch: 'missing' }, 422)
-  let settings = await admin(system + 'settings')
-  assert.equal(settings.repoTask.state, 'failed')
-  assert.equal(settings.repo.dir, rebound.dir)
-  git('reset', '--hard', 'HEAD~1')
-  git('commit', '--allow-empty', '-m', 'diverged')
-  await admin(system + 'manage/sync', {}, 422)
-  settings = await admin(system + 'settings')
-  assert.equal(settings.repo.sha, rebound.sha)
-  assert.equal(settings.repoTask.state, 'failed')
-} finally {
-  await db.end()
-}
+await admin(records, { ...entry, content: { ...entry.content, sha: 'bad' } }, 400)
+const rebound = await bind('alternate')
+await admin(records, entry, 409)
+await admin(records, { ...entry, content: { ...entry.content, bindingId: rebound.bindingId } })
+const saved = (await admin(records))[0].content.git
+assert.equal(saved.branch, 'alternate')
+assert.equal(saved.repoId, rebound.bindingId)
+assert.equal(saved.sha, first)
+assert.equal(saved.path, undefined)
+console.log('PASS manual registration validates SHA and rejects stale binding')
+assert.notEqual(rebound.bindingId, bound.bindingId)
+await local(admin, 'status', bound.bindingId, 409)
+assert.deepEqual(await local(admin, 'status', rebound.bindingId), {})
+assert.equal((await local(admin, 'download', rebound.bindingId)).sha, second)
+await admin(system + 'manage/member', { uid: user, roles: [] })
+await local(member, 'status', rebound.bindingId, 403)
+assert.equal(existsSync(join(home, 'repos')), false)
 console.log(
-  'PASS Git task split, pending writes, exact snapshots, serialization, retry recovery and binding history',
+  'PASS Git configuration without server checkout, local download and sync, member isolation, dirty checkout preservation and rebind',
 )

@@ -11,7 +11,7 @@
   <a href="#development">Development</a>
 </p>
 
-Vibe is a self-hosted web application with an optional plugin for [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness). It connects requirements, designs, Git commits and test reports within each system. The Gantt view compares planned and actual dates across all requirements.
+Vibe is a self-hosted web application with an optional plugin for [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness). It connects requirements, designs, Git commits and test reports within each system. The Gantt view compares planned and actual dates across all requirements. Administrators configure repository URLs and branches. Members download their own copies through the desktop plugin using their local Git credentials.
 
 ![Gantt view showing planned and actual dates for four requirements](docs/acceptance/screens/gantt.png)
 
@@ -21,7 +21,7 @@ Vibe 0.4.0 has been tested locally on macOS. The interface and detailed guides a
 
 For the standalone browser UI run `npm ci` and `npm run start:web`, then open [Vibe](http://127.0.0.1:4671/vibe/). Sign in with the initial credentials in `.local/access.txt`. This mode does not require DSH or pnpm. See [deployment](docs/deployment.md) for Docker Compose and plugin configuration.
 
-For the DSH demo use Node.js `>=24.12 <25` with npm. Make sure `git`, `curl`, `dsh`, `pnpm`, `initdb`, `pg_ctl`, `psql` and `createdb` are on your path. See the [tested setup](docs/getting-started.md). From a short checkout path, run as a regular user.
+For the DSH demo use Node.js `>=24.12 <25` with npm. Install Git on each desktop that downloads code. Make sure `curl`, `dsh`, `pnpm`, `initdb`, `pg_ctl`, `psql` and `createdb` are on your path. See the [tested setup](docs/getting-started.md). From a short checkout path, run as a regular user.
 
 ```sh
 npm ci

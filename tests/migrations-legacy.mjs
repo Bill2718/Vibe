@@ -35,6 +35,34 @@ try {
   ])
   assert.equal((await c.query('SELECT parent FROM records WHERE id=3')).rows[0].parent, 1)
   assert.equal((await c.query('SELECT revision FROM record_times WHERE record=2')).rows[0].revision, 1)
+  const old = {
+    dir: randomUUID(),
+    source: 'https://example.invalid/demo.git',
+    branch: 'main',
+    sha: '1'.repeat(40),
+    updated: new Date().toISOString(),
+  }
+  await c.query('UPDATE systems SET repo=$1 WHERE id=1', [old])
+  await c.query("INSERT INTO systems(id,code,name,description,repo) VALUES (2,'OLD','旧绑定','',$1)", [
+    { ...old, dir: randomUUID(), source: '/old/repo' },
+  ])
+  await c.query(await sql('003-git.sql'))
+  await c.query(await sql('006-client-git.sql'))
+  const {
+    rows: [https, local],
+  } = await c.query('SELECT repo FROM systems ORDER BY id')
+  assert.deepEqual(https.repo, {
+    source: old.source,
+    branch: old.branch,
+    updated: old.updated,
+    bindingId: old.dir,
+  })
+  assert.deepEqual(local.repo, { legacy: true })
+  assert.equal(
+    (await c.query('SELECT initial_sha FROM git_bindings WHERE id=$1', [old.dir])).rows[0].initial_sha,
+    old.sha,
+  )
+  console.log('PASS Git migration retains historical SHA and drops server paths from active configuration')
   await assert.rejects(
     c.query(
       `INSERT INTO records(id,sid,num,kind,version,parent,uid,content) VALUES(4,1,1,'test',1,3,1,'{}')`,

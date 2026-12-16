@@ -42,7 +42,50 @@ try {
     await dialog.locator('[type=submit]').click()
     await p.locator('#system').getByRole('option', { name: title }).waitFor({ state: 'attached' })
     assert.equal((await p.request.get(standalone + '/vibe/api/me')).status(), 200)
-    console.log('PASS standalone browser sign-in and create system without DSH')
+    const me = await (await p.request.get(standalone + '/vibe/api/me')).json()
+    assert.equal(me.localGit, false)
+    const endpoint = standalone + '/vibe/api/systems/' + me.systems[0].id
+    const send = async (path, data) => {
+      const response = await p.request.post(endpoint + path, {
+        headers: { ...head, Origin: standalone },
+        data,
+      })
+      assert.equal(response.status(), 200)
+      return response.json()
+    }
+    const { bindingId } = await send('/manage/bind', {
+      source: 'https://example.invalid/team.git',
+      branch: 'main',
+    })
+    const r = await send('/records', {
+      kind: 'req',
+      base: 0,
+      content: { title: '浏览器登记', detail: '登记提交', notes: '', cases: [], goal: '', background: '' },
+    })
+    await send('/records', {
+      kind: 'design',
+      num: r.num,
+      base: 0,
+      parent: r.id,
+      content: { business: '手填', technical: '', ui: '', tasks: '', verify: '' },
+    })
+    await p.reload()
+    const click = (name) => p.getByRole('button', { name, exact: true }).first().click()
+    await click('系统管理')
+    await click('代码仓库')
+    await p.getByText(/请打开 DSH 桌面插件/).waitFor()
+    assert.equal(await p.getByRole('button', { name: '下载代码' }).count(), 0)
+    await click('代码开发')
+    await p.locator('table').getByRole('button', { name: '登记开发', exact: true }).first().click()
+    await dialog.locator('input[name=sha]').fill('a'.repeat(40))
+    await dialog.locator('[name=changes]').fill('浏览器登记验证')
+    await dialog.locator('[name=self]').fill('测试通过')
+    await dialog.locator('[type=submit]').click()
+    await dialog.waitFor({ state: 'hidden' })
+    const [row] = await (await p.request.get(endpoint + '/records')).json()
+    assert.equal(row.content.git.repoId, bindingId)
+    assert.equal(row.content.git.sha, 'a'.repeat(40))
+    console.log('PASS standalone browser sign-in, create system and manual SHA without local Git')
   } else {
     const context = p.context()
     await context.clearCookies()

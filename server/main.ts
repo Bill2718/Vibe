@@ -26,8 +26,7 @@ import {
   text,
   transaction,
 } from './core.ts'
-import { commits, directory, probe, snapshot } from './git.ts'
-import { gitTask } from './git-tasks.ts'
+import { bind, publicRepo } from './git.ts'
 import { record } from './records.ts'
 import { installAttachments, purgeUploads } from './attachments.ts'
 
@@ -125,6 +124,10 @@ api.post(
     res.cookie(cookie, token, { ...options, maxAge: 43200000 }).json({ ok: true })
   },
 )
+// Local paths and credentials belong exclusively to the DSH host.
+api.use('/systems/:sid/local', (_req, res) => {
+  res.status(404).json({ error: '请通过 DSH 桌面插件操作本机代码' })
+})
 api.use(async (req, res, next) => {
   const token =
     req.headers.cookie
@@ -156,17 +159,22 @@ api.post('/logout', async (_req, res) => {
   await db.query('DELETE FROM sessions WHERE token=$1', [res.locals.token])
   res.clearCookie(cookie, options).json({ ok: true })
 })
-api.get('/me', async (_req, res) => {
+api.get('/me', async (req, res) => {
   const user = res.locals.user
   const { rows: systems } = await db.query(
     `SELECT s.id,s.code,s.name,s.description,s.enabled,${effectiveRoles} AS roles,
     (SELECT revision FROM system_changes WHERE sid=s.id) AS revision,
-    s.repo->>'branch' AS branch,s.repo->>'sha' AS sha FROM systems s
+    s.repo FROM systems s
     JOIN users u ON u.id=$1 AND u.enabled LEFT JOIN members m ON s.id=m.sid AND m.uid=u.id
     WHERE u.root OR (m.uid IS NOT NULL AND (s.enabled OR 'admin'=ANY(m.roles))) ORDER BY s.id`,
     [user.id],
   )
-  res.json({ user, systems })
+  for (const system of systems) system.repo = publicRepo(system.repo)
+  res.json({
+    user,
+    systems,
+    localGit: req.get('x-vibe-local-git') === '1',
+  })
 })
 api.post('/password', async (req, res) => {
   const { current, next } = z.object({ current: z.string().max(128), next: secret }).parse(req.body)
@@ -285,17 +293,11 @@ api.get('/systems/:sid/settings', async (req, res) => {
          JOIN users u ON u.id=q.maintainer WHERE q.sid=$1 GROUP BY q.maintainer,u.name ORDER BY u.name`,
         [sid],
       )
-      const {
-        rows: [repoTask],
-      } = await c.query(
-        'SELECT action,state,message,started,finished FROM git_tasks WHERE sid=$1 ORDER BY started DESC LIMIT 1',
-        [sid],
-      )
       return {
         users,
-        repoTask,
         maintainers,
-        repo: s.repo ? { ...s.repo, path: directory(s.repo) } : null,
+        repo: publicRepo(s.repo),
+        legacyRepo: !!s.repo && !publicRepo(s.repo),
       }
     }),
   )
@@ -303,25 +305,14 @@ api.get('/systems/:sid/settings', async (req, res) => {
 api.post('/systems/:sid/manage/:action', async (req, res) => {
   const sid = id.parse(req.params.sid),
     me = res.locals.user.id
-  const action = req.params.action
-  if (action === 'probe') {
-    const system = await authorize(db, me, sid, 'admin')
-    check(system.enabled, '请先启用系统', 409)
-    const result = await probe(req.body)
-    const current = await authorize(db, me, sid, 'admin')
-    check(current.enabled, '请先启用系统', 409)
-    res.json(result)
-    return
-  }
-  if (action === 'bind' || action === 'sync') {
-    res.json(await gitTask(sid, me, action, req.body))
-    return
-  }
   res.json(
     await transaction(async (c) => {
       if (req.params.action === 'member') await lockAdministratorChanges(c)
       const s = await authorize(c, me, sid, 'admin', true)
       switch (req.params.action) {
+        case 'bind':
+          check(s.enabled, '请先启用系统', 409)
+          return bind(c, sid, me, publicRepo(s.repo), req.body)
         case 'profile': {
           const { name, description } = profile.parse(req.body)
           await c.query('UPDATE systems SET name=$1,description=$2 WHERE id=$3', [name, description, sid])
@@ -363,23 +354,6 @@ api.post('/systems/:sid/manage/:action', async (req, res) => {
       return { ok: true }
     }),
   )
-})
-api.get('/systems/:sid/commits', async (req, res) => {
-  const sid = id.parse(req.params.sid)
-  const uid = res.locals.user.id
-  const system = await authorize(db, uid, sid, 'dev')
-  check(system.repo, '请先由管理员绑定 Git 仓库', 409)
-  const filter = z
-    .string()
-    .trim()
-    .max(100)
-    .parse(req.query.q || '')
-  const results = /^[a-f0-9]{40}$/.test(filter)
-    ? [await snapshot(system.repo, filter)]
-    : await commits(system.repo, filter)
-  const current = await authorize(db, uid, sid, 'dev')
-  check(current.repo?.dir === system.repo.dir, '仓库已更新，请重新查询提交', 409)
-  res.json(results)
 })
 api.get('/systems/:sid/records', async (req, res) => {
   const sid = id.parse(req.params.sid)

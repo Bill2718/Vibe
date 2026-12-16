@@ -2,7 +2,7 @@
 
 [文档目录](README.md) · [项目首页](../README.md)
 
-只使用浏览器时，准备 Node、npm、PostgreSQL 工具、Git 和 curl，运行 `npm ci`、`npm run start:web`，访问 [独立 Web](http://127.0.0.1:4671/vibe/)。初始账号在 `.local/access.txt`，用 `npm stop` 停止。独立服务无需 DSH。已有业务数据请先按[迁移说明](migrations.md)备份。
+只使用浏览器时，准备 Node、npm、PostgreSQL 工具和 curl，运行 `npm ci`、`npm run start:web`，访问 [独立 Web](http://127.0.0.1:4671/vibe/)。初始账号在 `.local/access.txt`，用 `npm stop` 停止。独立服务无需 DSH。已有业务数据请先按[迁移说明](migrations.md)备份。
 
 下文介绍本机 DSH 示例和联合开发环境。服务器部署以及连接已有服务器见[部署指南](deployment.md)。
 
@@ -14,7 +14,8 @@
 | --- | --- | --- |
 | Node.js 和 npm | 安装依赖，直接运行 TypeScript 服务 | Node.js 24.14.1，项目约束 `>=24.12 <25` |
 | PostgreSQL | 启动脚本在本机创建独立数据目录 | 18，需有 `initdb`、`pg_ctl`、`psql`、`createdb` |
-| Git 和 curl | 下载仓库、检查服务 | Git 2.54 |
+| Git | 在 DSH 桌面插件中下载个人副本 | Git 2.54 |
+| curl | 检查服务 | 系统自带版本 |
 | [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) 和 pnpm | 加载 DSH Web 插件 | `@deepseek-ai/dsh@0.1.0-rc.7`、pnpm 10 |
 | 桌面浏览器 | 访问工作台 | Google Chrome，浏览器自动化也使用本机 Chrome |
 
@@ -22,7 +23,7 @@
 
 ```sh
 node --version
-for tool in npm git curl pnpm dsh initdb pg_ctl psql createdb; do
+for tool in npm curl pnpm dsh initdb pg_ctl psql createdb; do
   command -v "$tool" || echo "缺少 $tool"
 done
 ```
@@ -57,7 +58,7 @@ npm run demo
 | 切换到「甘特图」，点击 EAM-0002 的代码开发阶段 | 首次初始化当天显示逾期 2 天。可在右侧对照计划和实际时间 |
 | 切换到质量管理系统 | 超级管理员仍拥有系统管理、需求、设计、开发和测试权限 |
 
-示例由 [example.mjs](../scripts/example.mjs) 创建，包含两个真实的本地 Git 提交和模拟的业务报告。计划日期相对首次初始化日生成，之后不会每天重置。已有数据会保留，部分展示截图补录了更多阶段时间。
+示例由 [example.mjs](../scripts/example.mjs) 创建，包含模拟 Git 提交和业务报告，示例仓库地址用于展示配置。计划日期相对首次初始化日生成，之后不会每天重置。已有数据会保留，部分展示截图补录了更多阶段时间。
 
 ## 4. 停止示例，建立自己的系统
 

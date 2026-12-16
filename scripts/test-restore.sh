@@ -12,7 +12,7 @@ cleanup(){
 }
 trap cleanup EXIT
 pg_dump -Fc --no-owner -f "$target/database.dump"
-cp -R "$src/attachments" "$src/repos" "$src/sources" "$src/access.txt" "$target/"
+cp -R "$src/attachments" "$src/access.txt" "$target/"
 inventory() {
   psql -X -At -v ON_ERROR_STOP=1 -c "
     SELECT tbl, count(*), md5(string_agg(payload,'' ORDER BY payload))

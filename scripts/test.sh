@@ -4,6 +4,7 @@ cd "$(dirname "$0")/.."
 mkdir -p .local
 VIBE_HOME=$(mktemp -d "$PWD/.local/run.XXXXXX")
 export VIBE_HOME VIBE_PORT=${VIBE_TEST_PORT:-4681} VIBE_WEB_PORT=${VIBE_TEST_WEB_PORT:-4680}
+export VIBE_LOCAL_GIT=1 VIBE_GIT_HOME="$VIBE_HOME/client" VIBE_GIT_FIXTURES="$VIBE_HOME/sources"
 unset VIBE_DATABASE_URL VIBE_BIND VIBE_SERVER_URL VIBE_PUBLIC_ORIGIN
 cleanup(){
   bash scripts/stop.sh

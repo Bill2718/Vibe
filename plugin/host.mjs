@@ -1,3 +1,4 @@
+import { handleGit } from './local-git.mjs'
 import { createHash } from 'node:crypto'
 import { homedir } from 'node:os'
 import { request as http } from 'node:http'
@@ -65,6 +66,22 @@ export async function apply(ctx) {
         if (!read) headers.origin = target.origin
         const session = key ? sessions.get(key) : browserCookie
         if (session) headers.cookie = session
+        const local = desktop ? !!key : process.env.VIBE_LOCAL_GIT === '1' && !!process.env.VIBE_GIT_HOME
+        if (local) headers['x-vibe-local-git'] = '1'
+        const match = /^\/vibe\/api\/systems\/([1-9]\d*)\/local\/(status|download|sync|commits)$/.exec(
+          req.url,
+        )
+        if (match && local) {
+          return handleGit(req, res, {
+            target,
+            session,
+            user: headers['x-vibe-user'],
+            sid: Number(match[1]),
+            action: match[2],
+            home: desktop ? join(process.cwd(), '.vibe') : process.env.VIBE_GIT_HOME,
+            fixtures: desktop ? undefined : process.env.VIBE_GIT_FIXTURES,
+          })
+        }
         const upstream = connect(
           {
             protocol: target.protocol,

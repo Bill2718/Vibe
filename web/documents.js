@@ -381,7 +381,7 @@ function readDoc(k, c) {
   }
   const body = []
   for (const [key, name, type] of forms.dev.fields) {
-    const value = type === 'git' && c.git ? [c.git.branch, c.git.sha, c.git.message].join(' · ') : c[key]
+    const value = type === 'git' && c.git ? [c.git.branch, c.git.sha, c.git.message].filter(Boolean).join(' · ') : c[key]
     if (value) body.push(section(body.length, name, '<p>' + esc(value) + '</p>'))
   }
   return '<article>' + body.join('') + '</article>'
@@ -607,7 +607,15 @@ function back() {
 
 function collect(form, k) {
   const v = data(form)
-  if (k === 'dev') return Object.fromEntries(forms.dev.fields.map(([key]) => [key, v[key]]))
+  if (k === 'dev') {
+    const message = form.localCommits?.find((commit) => commit.sha === v.sha)?.message?.slice(0, 500)
+    return {
+      ...Object.fromEntries(forms.dev.fields.map(([key]) => [key, v[key]])),
+      sha: v.sha.trim(),
+      bindingId: form.bindingId,
+      ...(message ? { message } : {}),
+    }
+  }
   return {
     doc: form.editor.read(),
     ...(k === 'req' ? { title: v.title.trim() } : k === 'test' ? { result: v.result } : {}),
@@ -616,10 +624,17 @@ function collect(form, k) {
 function devInputs() {
   return forms.dev.fields
     .map(([name, label, type]) => {
+      if (type === 'git' && !s.localGit)
+        return field(
+          'Git 提交',
+          'sha',
+          '',
+          'required pattern="[0-9a-fA-F]{40}|[0-9a-fA-F]{64}" maxlength="64" placeholder="输入完整提交哈希"',
+        ) + '<p class="muted">在 DSH 桌面插件中可从本地副本选择提交。</p>'
       if (type === 'git')
         return (
           '<label>Git 提交<span aria-hidden="true" class="required">*</span> · ' +
-          esc(s.system.branch) +
+          esc(s.system.repo.branch) +
           '<select name="sha" required><option value="">正在读取…</option></select></label><div class="tools"><input name="keyword" placeholder="提交说明或完整提交哈希" aria-label="查询提交">' +
           button('查询提交', 'commits', '', 'soft') +
           '</div>'
@@ -637,7 +652,7 @@ function devInputs() {
 async function edit(key) {
   const [k, n, researchId] = key.split(':'),
     num = Number(n)
-  if (k === 'dev' && !s.system.branch) throw new Error('请先在系统管理中绑定 Git 仓库')
+  if (k === 'dev' && !s.system.repo) throw new Error('请先在系统管理中绑定 Git 仓库')
   const history = await loadHistory(num)
   const spec = forms[k],
     last = latest(num, k)
@@ -834,7 +849,8 @@ async function edit(key) {
     }
     await update()
   }
-  if (k === 'dev') {
+  if (k === 'dev') f.bindingId = s.system.repo.bindingId
+  if (k === 'dev' && s.localGit) {
     $('[name=keyword]', f).onkeydown = (e) => {
       if (e.key === 'Enter') {
         e.preventDefault()
@@ -847,15 +863,20 @@ async function edit(key) {
 async function lookup(f) {
   const sel = $('[name=sha]', f)
   const q = $('[name=keyword]', f).value
+  const search = (f.commitSearch || 0) + 1
+  f.commitSearch = search
   sel.innerHTML = option('', '正在读取…')
   $('.error', f).textContent = ''
   try {
-    const rows = await api(route('commits?q=' + encodeURIComponent(q)))
+    const rows = await api(route('local/commits'), { bindingId: f.bindingId, q })
+    if (!f.isConnected || f.commitSearch !== search) return
+    f.localCommits = rows
     sel.innerHTML =
       option('', rows.length ? '选择提交' : '没有匹配的提交') +
       rows.map((x) => option(x.sha, x.sha.slice(0, 10) + ' · ' + x.message)).join('')
   } catch (e) {
-    sel.innerHTML = option('', '无法获取提交')
+    if (!f.isConnected || f.commitSearch !== search) return
+    sel.innerHTML = option('', '无法获取提交，请检查本地副本')
     throw e
   }
 }

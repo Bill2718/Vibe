@@ -84,7 +84,11 @@ try {
   const prefix = 'systems/' + sys.id + '/'
   const load = () => api(prefix + 'schedule')
   const change = (v) => api(prefix + 'schedule', v)
-  await api(prefix + 'manage/bind', { source, branch: 'main' })
+  const { bindingId } = await api(prefix + 'manage/bind', {
+    source: 'https://fixture.invalid/' + code,
+    branch: 'main',
+  })
+  await api(prefix + 'local/download', { bindingId })
   await p.reload()
   await outcome('系统管理')
   await p.locator('.profile [data-action=timeline]').click()

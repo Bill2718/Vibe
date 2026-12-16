@@ -200,15 +200,11 @@ try {
   await click('代码仓库')
   await shot('git')
   await click('绑定仓库')
-  await fill('source', source)
-  await fill('branch', 'missing-branch')
-  await click('验证连接')
-  await form.getByText(/未找到该分支/).waitFor()
+  await fill('source', 'https://fixture.invalid/eam')
   await fill('branch', 'main')
-  await click('验证连接')
-  await form.getByText(/连接成功/).waitFor()
   await shot('bind')
-  await save('绑定并下载')
+  await save('保存配置')
+  await click('下载代码')
   await w.getByText(sha1).waitFor()
   await shot('repository')
   console.log('PASS DSH login, user, multiple roles, real clone')
@@ -433,7 +429,6 @@ try {
   const sha2 = commit('保留显式筛选值', 'open or explicit')
   await click('代码仓库')
   await click('同步代码')
-  await save('确认同步')
   await w.getByText(sha2).waitFor()
   await nav('代码开发')
   await dev(sha2, '保留路由中的筛选条件')
@@ -479,7 +474,6 @@ try {
   const newReq = { kind: 'req', base: 0, content: r1.content }
   await staff('systems/2/records', newReq, 403)
   await staff(post, { ...newReq, num: 1, base: 2 }, 403)
-  await staff(sys + 'commits', undefined, 403)
   await admin('systems/2/records', newReq, 400)
   assert.equal((await p.request.get(shared.replace('/systems/1/', '/systems/2/'))).status(), 404)
   await admin(
@@ -621,6 +615,9 @@ try {
   await click('返回列表', reader)
   await nav('系统管理')
   assert.equal(await btn('成员与角色').count(), 0)
+  await click('代码仓库')
+  await btn('下载代码').waitFor()
+  assert.equal(await btn('重新绑定').count(), 0)
   const denied = await p.request.post(origin + '/vibe/api/systems/1/uploads/test?name=case.csv', {
     data: csv,
     headers: { origin, 'x-vibe': '1', 'content-type': 'application/octet-stream' },
@@ -659,25 +656,16 @@ try {
   assert.deepEqual(await staff('systems/2/records'), [])
   assert.equal((await admin(post)).find((x) => x.id === t2.id).content.result, '通过')
   await admin(
-    sys + 'manage/probe',
+    sys + 'manage/bind',
     { source: 'https://lee:token@example.invalid/project.git', branch: 'main' },
     422,
   )
-  await admin(sys + 'manage/probe', { source: '/tmp', branch: 'main' }, 422)
-  await admin(
-    post,
-    {
-      kind: 'dev',
-      num: 1,
-      base: 2,
-      parent: s2.id,
-      content: { changes: 'error', sha: '0'.repeat(40), self: '', notes: '' },
-    },
-    422,
-  )
+  await admin(sys + 'manage/bind', { source: '/tmp', branch: 'main' }, 422)
   const repo = (await admin(sys + 'settings')).repo
-  writeFileSync(join(repo.path, 'unsaved.txt'), 'local changes')
-  await admin(sys + 'manage/sync', {}, 409)
+  const bindingId = repo.bindingId
+  const local = await admin(sys + 'local/status', { bindingId })
+  writeFileSync(join(local.path, 'unsaved.txt'), 'local changes')
+  await admin(sys + 'local/sync', { bindingId }, 409)
   await click('返回 DSH')
   await p.locator('#vibe-surface').waitFor({ state: 'detached' })
   await p.getByRole('button', { name: 'Vibe 工作台' }).click()

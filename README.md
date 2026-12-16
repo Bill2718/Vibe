@@ -22,7 +22,7 @@ Vibe 是可独立部署的研发管理系统。浏览器和 [DeepSeek Harness](h
 
 ## 快速开始
 
-**独立 Web** 需要 Node.js 24.12 至 24.x、npm、PostgreSQL 命令行工具、Git 和 curl。项目根目录执行以下命令。
+**独立 Web** 需要 Node.js 24.12 至 24.x、npm、PostgreSQL 命令行工具和 curl。项目根目录执行以下命令。
 
 ```sh
 npm ci
@@ -47,7 +47,7 @@ npm run demo
 | 体验两套示例系统 | `npm run demo` | [Web](http://127.0.0.1:4691/vibe/) · [DSH](http://127.0.0.1:4690/?vibe=1) | `npm run demo:stop` |
 | 建立自己的系统 | `npm start` | [Web](http://127.0.0.1:4671/vibe/) · [DSH](http://127.0.0.1:4670/?vibe=1) | `npm stop` |
 
-两个环境分别保存账号、数据库、附件和仓库副本。空白环境的初始账号在 `.local/access.txt`。停止服务会保留数据。
+两个环境分别保存账号、数据库和附件。DSH 使用本机 Git 下载个人副本。空白环境的初始账号在 `.local/access.txt`。停止服务会保留数据。
 
 > [!NOTE]
 > Vibe 0.4.0 面向桌面浏览器和 DSH，手动登记无需模型密钥。开发人员登记真实提交，测试人员记录执行结果。
@@ -60,7 +60,7 @@ npm run demo
 
 | 阶段 | 可以做什么 | 实际界面 |
 | --- | --- | --- |
-| 系统初始化 | 建立系统，分配多角色，验证 Git 分支并下载独立副本 | [成员与角色](docs/acceptance/screens/roles.png) |
+| 系统初始化 | 建立系统，分配多角色并配置仓库与分支。成员在 DSH 下载个人副本 | [成员与角色](docs/acceptance/screens/roles.png) |
 | 需求分析 | 用 BlockNote 编写需求，粘贴截图，按章节对比版本 | [需求对比](docs/acceptance/screens/compare.png) |
 | 方案设计 | 对照选定需求版本维护同号方案，保留每次修订 | [双栏编辑](docs/acceptance/screens/design.png) |
 | 代码开发 | 关联方案版本、Git 提交和自测说明 | [登记开发](docs/acceptance/screens/dev-form.png) |

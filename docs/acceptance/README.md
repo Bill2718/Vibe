@@ -1,3 +1,5 @@
+[查看 DSH 个人 Git 副本验收](client-git.md)
+
 [查看 V0.4 双入口管理版验收](management-0.4.md)
 
 # Vibe 管理工作台 V0.3 · 阶段时间管理与甘特图验收
