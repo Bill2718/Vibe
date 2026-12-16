@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 36 32">
+  <defs>
+    <linearGradient id="fold" x2=".9" y2=".8">
+      <stop stop-color="#60d957"/><stop offset="1" stop-color="#11a667"/>
+    </linearGradient>
+    <linearGradient id="edge" x2=".1" y2="1">
+      <stop stop-color="#10b378"/><stop offset="1" stop-color="#057342"/>
+    </linearGradient>
+  </defs>
+  <path fill="url(#fold)" d="M1 3h7.8q2 0 3 2l11 24h-7q-2.8 0-4-2.6z"/>
+  <path fill="url(#edge)" d="M15.5 29 25.2 5q.8-2 3-2H35L24.3 26q-1.2 3-4.6 3z"/>
+</svg>

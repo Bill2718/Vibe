@@ -1,0 +1,14 @@
+.local/
+node_modules/
+.DS_Store
+test-results/
+playwright-report/
+.env*
+*.log
+
+web/editor.bundle.js
+web/editor.bundle.css
+web/editor-chunks/
+
+# Local delivery archives and walkthrough captures
+/output/

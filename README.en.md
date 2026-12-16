@@ -1,0 +1,51 @@
+<h1 align="center"><img src="web/vibe.svg" width="39" alt=""> Vibe</h1>
+
+<p align="center"><strong>Trace a test result back to the commit, design and requirement it covered.</strong></p>
+
+<p align="center"><a href="README.md">简体中文</a> · English</p>
+
+<p align="center">
+  <a href="#quick-start">Quick start</a> ·
+  <a href="#explore-the-demo">Demo</a> ·
+  <a href="docs/README.md">Documentation (中文)</a> ·
+  <a href="#development">Development</a>
+</p>
+
+Vibe is a desktop web plugin for [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness). It connects requirements, designs, Git commits and test reports within each system. The Gantt view compares planned and actual dates across all requirements.
+
+![Gantt view showing planned and actual dates for four requirements](docs/acceptance/screens/gantt.png)
+
+## Quick start
+
+Vibe 0.3.0 has been tested locally on macOS. The interface and detailed guides are in Simplified Chinese. The management workflow runs without model credentials.
+
+Use Node.js `>=24.12 <25` with npm. Make sure `git`, `curl`, `dsh`, `pnpm`, `initdb`, `pg_ctl`, `psql` and `createdb` are on your path. See the [tested setup](docs/getting-started.md). From a short checkout path, run as a regular user.
+
+```sh
+npm ci
+npm run demo
+```
+
+Open the [demo](http://127.0.0.1:4690/vibe/) or [launch through DSH](http://127.0.0.1:4690/?vibe=1). Sign in with the initial credentials in `.local/demo/access.txt`. Run `npm run demo:stop` to stop the demo without deleting data.
+
+Use `npm start` and `npm stop` for a [separate blank instance](http://127.0.0.1:4670/vibe/). Its initial credentials are in `.local/access.txt`. Keep `.local/` private. Both instances are intended for local use.
+
+## Explore the demo
+
+1. Select **设备运维系统 · 示例** and open **需求管理**. In **成果**, find EAM-0001. Select **通过** to compare the successful retest with the original failure.
+2. Follow the linked development record to the Git commit and design revision. Updating a requirement preserves the versions referenced by earlier work.
+3. Switch to **排期** to maintain dates or **甘特图** for a read-only overview. Blue bars show the plan, green shows actual work and orange marks time beyond the deadline. Select a stage to compare its original and current plan.
+4. Switch to **质量管理系统 · 示例** to see how the same user can have different roles in another system.
+
+[Compare revisions](docs/acceptance/screens/compare.png) · [Design editor](docs/acceptance/screens/design.png) · [Test report](docs/acceptance/screens/report.png) · [Schedule details](docs/acceptance/screens/gantt-detail.png)
+
+## Development
+
+```sh
+npm run check
+npm test
+```
+
+The test suite needs Google Chrome and available ports 4680 and 4681. It creates a temporary PostgreSQL instance, exercises the plugin through DSH and verifies persistence across restarts. Rebuild the BlockNote bundle with `npm run build:editor` after changing `editor/`.
+
+[Architecture](docs/architecture.md) · [Management API](docs/management.md) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md)

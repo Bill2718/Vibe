@@ -1,0 +1,48 @@
+{
+  "name": "vibe-workbench",
+  "version": "0.3.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24.12 <25"
+  },
+  "scripts": {
+    "check": "tsc --noEmit && node --check plugin/client.js && node --check plugin/host.mjs && node --check web/app.js && node --check web/documents.js && node --check web/settings.js && node --check web/ui.js && node --check web/forms.js && node --check editor/index.js && node --check editor/templates.js && node --check editor/legacy.js && node --check editor/uploads.js && node --check web/schedule.js && node --check web/time-fields.js && node --check web/calendar.js && node --check web/timeline.js && node --check web/gantt.js && node --check web/gantt-scale.js",
+    "start": "bash scripts/start.sh",
+    "stop": "bash scripts/stop.sh",
+    "test": "npm run build:editor && node tests/document.mjs && node tests/calendar.mjs && node tests/gantt.mjs && bash scripts/test.sh",
+    "demo": "bash scripts/demo.sh",
+    "demo:stop": "bash scripts/demo.sh stop",
+    "build:editor": "esbuild editor/index.js --bundle --format=esm --splitting --minify --outdir=web --entry-names=editor.bundle --chunk-names=editor-chunks/[name]-[hash] --log-level=warning",
+    "prepare": "npm run build:editor"
+  },
+  "dependencies": {
+    "@blocknote/core": "0.58.0",
+    "@blocknote/mantine": "0.58.0",
+    "@blocknote/react": "0.58.0",
+    "@floating-ui/dom": "1.8.0",
+    "@mantine/core": "8.3.18",
+    "@mantine/hooks": "8.3.18",
+    "@tiptap/core": "3.35.2",
+    "@tiptap/extension-highlight": "3.35.2",
+    "@tiptap/extension-list": "3.35.2",
+    "@tiptap/extension-table": "3.35.2",
+    "@tiptap/extensions": "3.35.2",
+    "@tiptap/pm": "3.35.2",
+    "@tiptap/starter-kit": "3.35.2",
+    "esbuild": "0.28.2",
+    "express": "5.3.0",
+    "express-rate-limit": "8.7.5",
+    "pg": "8.23.1",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.65.2",
+    "@types/express": "5.0.6",
+    "@types/node": "24.19.4",
+    "@types/pg": "8.23.1",
+    "typescript": "6.0.3"
+  }
+}

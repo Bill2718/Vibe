@@ -1,0 +1,165 @@
+# 管理 API 与版本约定
+
+[文档目录](README.md) · [架构与数据模型](architecture.md) · [请求封装](../web/ui.js) · [路由入口](../server/main.ts)
+
+## 请求约定
+
+使用当前 DSH Web 入口的 `/vibe/api` 前缀。下表以 `{sid}` 表示系统的数值 ID，可从 `GET me` 返回的 `systems` 取得。请求中的系统编号、角色、记录归属由服务端重新验证。
+
+- `GET health` 和 `POST login` 无需会话。其余接口使用登录返回的 HttpOnly Cookie，服务端会话有效期为 12 小时。
+- 写操作使用同源 POST，发送 `X-Vibe: 1`。浏览器同时携带 `X-Vibe-User`，值为当前账号 ID，用于发现其他标签页切换登录的情况。
+- 除二进制上传外，POST 使用 `application/json`，无参数时发送 `{}`。JSON 请求体限制 512 KB。原始文件流见[图片与附件](#图片与附件)。
+- 接口只用于本机工作台。可参考[本地测试客户端](../scripts/local-client.mjs)和[示例初始化](../scripts/example.mjs)。请勿在共享脚本中保存登录信息。
+
+## 接口
+
+| 方法 | 相对路径 | 请求与行为 |
+| --- | --- | --- |
+| GET | `health` | 检查数据库连接，成功返回 `{"ok":true}` |
+| POST | `login` | `username`、`password`，成功后设置会话 |
+| POST | `logout` | 注销当前会话 |
+| POST | `password` | `current`、`next`，验证原密码，修改后使其他会话失效 |
+| GET | `me` | 返回 `user` 与有权访问的 `systems`，包含各系统角色 |
+| GET / POST | `users` | 平台管理员读取账号列表，或提交 `username`、`name`、`password` 创建账号 |
+| POST | `users/{id}` | `name`、`enabled` 和可选的新 `password`。停用或重置密码会清除该账号的会话 |
+| POST | `systems` | `code`、`name`、`description` 和可选的 `timing`。返回 `id`。编码唯一且创建后不可修改 |
+| GET | `systems/{sid}/settings` | 系统管理员读取仓库绑定和可配置的成员 |
+| POST | `systems/{sid}/manage/{action}` | 见下表，需要该系统的管理角色 |
+| GET | `systems/{sid}/commits?q=` | 开发人员按说明查提交，或用完整的 40 位小写 SHA 查提交快照 |
+| GET / POST | `systems/{sid}/records` | 读取全部正式历史，或按角色追加[成果记录](#记录) |
+| POST | `systems/{sid}/uploads/{kind}?name=` | 文件名用 URL 编码。上传原始文件流，返回 `id`、`name`、`type` 和 `url` |
+| GET | `systems/{sid}/files/{id}` | 读取图片或下载附件，可加 `?download=1` 强制下载 |
+| POST | `systems/{sid}/discard` | `ids` 数组，清理本人在该系统上传且未被正式记录引用的文件 |
+
+### 系统管理动作
+
+| `action` | 请求体字段 | 行为 |
+| --- | --- | --- |
+| `profile` | `name`、`description` | 修改系统档案 |
+| `enabled` | `enabled` | 启停系统 |
+| `member` | `uid`、`roles` | 保存完整角色集合，空数组表示移除 |
+| `probe` | `source`、`branch` | 验证来源和分支，返回解析后的来源、分支与 SHA |
+| `bind` | `source`、`branch` | 下载独立副本并登记 |
+| `sync` | `{}` | 检查当前副本，执行快进同步 |
+
+账号停用使既有会话失效。管理员必须保留自己的系统管理角色。角色 admin、req、design、dev、test 在系统内叠加。系统停用后管理员仍可启用，业务访问暂停。仅有需求角色的成员可阅读正式内容，开发记录会省略 content.git。系统管理员、设计、开发或测试人员可读已登记的提交详情。系统摘要提供当前分支及仓库头提交标识，仓库路径仅在系统管理设置中提供。
+
+验证、绑定和同步调用本地 Git。仅对 `github.com` 的 HTTPS 请求，命令级追加 GitHub CLI 凭据助手，沿用已有 Git 凭据优先级。仓库路径与凭据分离。验证失败按分支、认证、网络、证书或超时提示，原始错误不透传到浏览器。
+
+## 阶段时间管理
+
+| 方法和相对路径 | 约定 |
+|---|---|
+| GET `systems/{sid}/schedule` | 一致性读取业务日期 today、排期 times、可指派成员 members、精简成果 records。成果摘要含版本、提交人、上游 ID、关联轮次 ID 和时间修订号，不含正文、附件数据或 Git 内容 |
+| POST `systems/{sid}/schedule` | 创建、更新、撤销、更正时间和新增轮次。kind 支持 init、req、design、dev、test。正式需求使用 num。调研省略 num 并在创建时传 title。初始化不传 num |
+| GET `systems/{sid}/schedule/history?id={slot}` | 返回该系统内该轮所有修订快照，按修订号倒序，含操作人、时间、动作和原因 |
+
+日期字段 ps、pe、started、finished 分别表示计划开始、计划完成、实际开始、实际完成。传 YYYY-MM-DD，省略表示不改，null 表示清空允许清空的日期。计划成对设置，初次计划存为 `initial_start`、initial_end、planned_on。实际日期不能晚于上海时区今天。负责人 owner 是本系统具有对应角色的用户 ID，需求固定为提出人。已指定负责人时，实际日期限负责人及对应角色，同系统管理员仅协调计划，初始化由系统管理员负责。
+
+首次写入传 base 为 0。后续发送 id 和当前 revision 作为 base。action 默认为 save，可取 next、correct、cancel。新增轮次需上一轮已完成，传上一轮 id、revision 和新日期。仅当前轮可编辑。撤销限未开始、无实际日期、未关联成果的工作。调整计划、更改已记录的实际日期、更正和撤销须传 reason。版本冲突返回 409。原计划与旧快照不可覆盖。
+
+新建系统和提交成果的请求可额外传 `timing` 对象，包含时间修订号 base、时间字段，可选 id、owner、reason。阶段、所属系统和需求编号由外层提交确定。首次需求引用既有调研时，传该调研的 id、base。时间、编号、成果、附件引用在同一事务中落库。省略 timing 仍可提交，若有对应排期自动关联当前修订。读取正式记录时 timing 为提交时的快照，未关联则为 null。
+
+`stage_times` 保存每一轮和首次计划，time_history 追加修订快照，record_times 关联成果和快照。初始化按系统管理，调研可先于需求。升级时自动建表和索引，无回填。页面按需查询历史，排期与甘特图视图无需下载所有文档。成果视图仍使用完整记录列表。
+
+「需求管理 → 甘特图」仅读取本系统的 schedule 快照。按正式需求编号关联四个阶段，排除已撤销轮次和未绑定编号的调研。初始化单列。当前轮取每个阶段最近的有效轮次，偏差相对该轮当前计划计算，首次计划单独展示。业务日期使用响应中的 today。筛选、缩放、折叠、查看历史轮次和明细均在本地完成，不调用排期写入接口。
+
+## 图片与附件
+
+- 需求、方案和测试分别校验 req、design、test 角色。单文件上限 100 MB（104,857,600 字节），超限返回 413，空文件返回 400。文档 JSON 中的 image 和 file 块只保存文件名、同源相对 URL、说明等属性，文件流独立于 512 KB 正文请求。
+- 服务按实际字节计数，使用随机 UUID 写入当前实例的 VIBE_HOME/attachments。文件名不参与构造存储路径。PostgreSQL 的 attachments 记录所属系统、角色阶段、上传者、原文件名、大小、类型与首次引用记录。备份和恢复须同步处理数据库和附件目录。
+- 新文件在首次提交前仅上传者可读，提交时校验系统、阶段、作者、有效期和文件类型，记录和首次引用在同一事务内生效。提交后按系统成员权限读取，后续版本可以复用同系统已公开给成员的文件。修改时移除附件不影响历史版本。每次请求均核验当前账号及成员资格。
+- 退出编辑会清理本次尚未引用的文件，遗留的临时文件 24 小时后不可访问，服务启动和每小时清理过期记录。服务启动还会清理超过一天、没有数据库记录的残留文件。
+- 仅按文件头识别 PNG、JPEG、GIF、WebP 用于内联显示，其他类型一律按二进制附件下载。下载使用原文件名。当前未接入恶意文件扫描或外部存储服务。
+
+## 记录
+
+每条正式记录由系统、需求序号、类型和版本号唯一确定。输入包括 kind、num、base、parent 和 content。新建需求省略 num，base 为 0。其他阶段的 parent 精确指向同系统同号上游行。方案编号沿用需求号，在同一需求下只有一组方案修订。开发和测试的版本号表示登记次数。
+
+| kind | 对应上游 | content 的主要字段 |
+|---|---|---|
+| req | 无 | title、doc |
+| design | 需求版本 | doc |
+| dev | 方案版本 | changes、self、notes、sha。写入前校验提交属于当前仓库分支并固定提交信息 |
+| test | 开发记录 | doc、result。手动选择通过、未通过或未完成 |
+
+新文档的 `doc` 结构为 `{"type":"blocknote","version":1,"blocks":[...]}`。blocks 保存 BlockNote 原生块，包含富文本样式、嵌套、表格行列和列宽。server/blocknote.ts 校验块类型、标识唯一性、样式、HTTP(S) 链接和表格结构。单表最多 500 行、40 列，合并的单元格不能重叠或越界。文档提交沿用 512 KB 请求体上限。正文至少包含有效文字、表格数据或已上传的图片或附件。测试表格的列可修改，表格中填写的结论不自动推算 result。
+
+旧版 `type: "doc"` 文档仍由 `server/legacy-schema.ts` 和 `server/document.ts` 校验。未含 doc 的既有请求仍兼容旧结构。需求可传 title、background、goal、detail、sections、cases、notes，方案可传 business、technical、ui、tasks、verify，测试可传 environment、cases、issues、result。旧数据读取时按原字段转成文档视图，不批量回写。修改时生成新版本。
+
+服务按系统加事务锁，再检查本类型最新版本与 base 一致后写入，防止两人同时创建两份方案或覆盖同一修订。上游产生新版不会阻止使用历史版本。既有记录不可原地修改。看板从正式记录计算各列，无需求流程状态字段。当前版本按系统一次读取全部正式文档，适合本地小规模验收，大数据量性能待评估。
+
+## 请求示例
+
+以下是独立示例。写入会创建正式数据，请在隔离实例验证。`id` 是全局记录主键，`num` 是系统内需求序号，`parent` 取具体上游记录的 `id`。`base` 是正在编辑的本阶段最新版本号，不能传上游版本号。
+
+### 新建一条需求
+
+`POST systems/{sid}/records`，当前账号需有 `req` 角色。
+
+```json
+{
+  "kind": "req",
+  "base": 0,
+  "content": {
+    "title": "导出班组维修记录",
+    "doc": {
+      "type": "blocknote",
+      "version": 1,
+      "blocks": [
+        {
+          "type": "paragraph",
+          "content": [{ "type": "text", "text": "导出当前筛选范围内的维修记录。", "styles": {} }]
+        }
+      ]
+    }
+  }
+}
+```
+
+成功返回 `id`、`num`、`version`。例如 `{"id":41,"num":7,"version":1}`。假设这条记录是需求 7 的首版，下一次修订需求使用 `num: 7` 和 `base: 1`。为它首次提交方案则使用 `kind: "design"`、`num: 7`、`base: 0`、`parent: 41` 和方案正文。
+
+### 给方案排期
+
+`POST systems/{sid}/schedule`，以系统内已存在的需求 7 为例。授权人员可在方案正文提交前设置日期。
+
+```json
+{
+  "kind": "design",
+  "num": 7,
+  "base": 0,
+  "ps": "2027-01-04",
+  "pe": "2027-01-08"
+}
+```
+
+响应是当前轮次快照。假设返回 `id: 12`、`revision: 1`，随后调整同一轮的结束日期，仍向同一路径提交。
+
+```json
+{
+  "kind": "design",
+  "num": 7,
+  "id": 12,
+  "base": 1,
+  "pe": "2027-01-09",
+  "reason": "增加一次班组评审"
+}
+```
+
+这里的 `base` 取排期的 `revision`。读取 `GET systems/{sid}/schedule/history?id=12` 可查两次修订。首次计划完成日仍为 1 月 8 日。
+
+## 错误处理
+
+错误响应使用 JSON 字段 `error`。写入失败时先保留当前输入，再按原因处理。
+
+| HTTP | 处理 |
+| --- | --- |
+| 400 | 校验字段、日期顺序、调整原因、正文结构和附件引用 |
+| 401 | 核对登录信息或重新登录 |
+| 403 | 核对来源、系统状态、成员角色和负责人 |
+| 404 | 核对资源标识，检查临时附件是否过期 |
+| 409 | 读取错误信息。若账号、成果版本或排期修订已变化，刷新后核对。若本地副本状态变化，先检查仓库 |
+| 413 | 检查 JSON 请求体或单文件大小 |
+| 422 | 按提示检查仓库来源、分支、网络或凭据 |
+| 429 | 登录失败次数过多，稍后重试 |
+| 500 | 查看对应实例的管理服务日志 |

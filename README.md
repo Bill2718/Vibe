@@ -1,0 +1,69 @@
+<h1 align="center"><img src="web/vibe.svg" width="39" alt=""> Vibe</h1>
+
+<p align="center"><strong>把需求版本、设计方案、Git 提交和测试结果放在同一条时间线上。</strong></p>
+
+<p align="center">
+  简体中文 · <a href="README.en.md">English</a>
+</p>
+
+<p align="center">
+  <a href="#快速开始">快速开始</a> ·
+  <a href="#跟踪一条需求">功能导览</a> ·
+  <a href="docs/README.md">文档</a> ·
+  <a href="docs/architecture.md">架构</a> ·
+  <a href="CONTRIBUTING.md">参与开发</a>
+</p>
+
+Vibe 是运行在 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) Web 中的研发管理插件。打开一条需求，可以查到测试通过的是哪次开发、使用了哪版方案，以及当时约定的交付日期。切换到甘特图，可以对照整个系统的计划和实际进度。
+
+![设备运维系统甘特图，按需求展开分析、设计、开发和测试四个阶段](docs/acceptance/screens/gantt.png)
+
+<p align="center"><a href="docs/acceptance/screens/gantt-detail.png">查看改期前后</a> · <a href="docs/acceptance/screens/gantt-week.png">按周总览</a> · <a href="docs/acceptance/README.md">更多实测截图</a></p>
+
+## 快速开始
+
+已在 macOS 验证。需要 Node.js 24.12 至 24.x、npm、PostgreSQL 命令行工具、Git、pnpm、DSH 和 curl。首次安装请先看[环境准备](docs/getting-started.md)。
+
+在项目根目录执行以下命令启动示例。
+
+```sh
+npm ci
+npm run demo
+```
+
+打开 [示例工作台](http://127.0.0.1:4690/vibe/)，用本机 `.local/demo/access.txt` 中的初始账号登录。选择 **设备运维系统 · 示例 → 需求管理 → 甘特图**，点击一条时间条查看计划、实际和偏差。
+
+| 用途 | 启动 | 访问 | 停止 |
+| --- | --- | --- | --- |
+| 体验两套示例系统 | `npm run demo` | [4690](http://127.0.0.1:4690/vibe/) | `npm run demo:stop` |
+| 建立自己的系统 | `npm start` | [4670](http://127.0.0.1:4670/vibe/) | `npm stop` |
+
+两个环境分别保存账号、数据库、附件和仓库副本。空白环境的初始账号在 `.local/access.txt`。停止服务会保留数据。
+
+> [!NOTE]
+> Vibe 0.3.0 面向本机桌面浏览器，手动登记无需模型密钥。开发人员登记真实提交，测试人员记录执行结果。本文介绍手动管理流程，不涉及自动开发、执行测试或配置 Skills。
+
+## 跟踪一条需求
+
+示例中的 **EAM-0001** 要求工单列表默认只显示未完成工单。第一轮测试发现刷新后丢失了筛选条件。开发人员提交修复后，第二轮测试通过。点击看板上的「通过」，仍可回看第一次的失败记录。
+
+| 阶段 | 可以做什么 | 实际界面 |
+| --- | --- | --- |
+| 系统初始化 | 建立系统，分配多角色，验证 Git 分支并下载独立副本 | [成员与角色](docs/acceptance/screens/roles.png) |
+| 需求分析 | 用 BlockNote 编写需求，粘贴截图，按章节对比版本 | [需求对比](docs/acceptance/screens/compare.png) |
+| 方案设计 | 对照选定需求版本维护同号方案，保留每次修订 | [双栏编辑](docs/acceptance/screens/design.png) |
+| 代码开发 | 关联方案版本、Git 提交和自测说明 | [登记开发](docs/acceptance/screens/dev-form.png) |
+| 系统测试 | 编辑测试项表格，保存每轮报告和结论 | [测试报告](docs/acceptance/screens/report.png) |
+
+**需求变化时**，提出人可以直接提交新版本。看板提示哪些下游成果仍基于旧版，已有方案、提交和测试报告保持原样。各阶段人员自行决定何时更新。
+
+## 文档
+
+| 想做的事 | 从这里开始 |
+| --- | --- |
+| 第一次上手 | [安装与示例](docs/getting-started.md) · [系统、角色与 Git](docs/guide/administration.md) |
+| 使用工作台 | [版本与交付](docs/guide/workflow.md) · [富文本和附件](docs/guide/editor.md) · [排期与甘特图](docs/guide/scheduling.md) |
+| 阅读或修改代码 | [系统架构](docs/architecture.md) · [管理 API](docs/management.md) · [开发与测试](CONTRIBUTING.md) |
+| 维护本机实例 | [配置与故障排查](docs/operations.md) · [数据与安全](SECURITY.md) |
+
+[完整文档目录](docs/README.md) · [测试结果与截图](docs/acceptance/README.md)

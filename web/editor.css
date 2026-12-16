@@ -1,0 +1,452 @@
+/* The same document surface is used for composing, reviewing, and reading revisions. */
+.rich:not(.wide) {
+  width: min(920px, 94vw);
+}
+.rich:not(.wide) .body {
+  padding: 20px 48px 30px;
+  min-height: min(680px, calc(92dvh - 140px));
+}
+.rich.wide {
+  width: min(1440px, 96vw);
+}
+.rich .split {
+  grid-template-columns: minmax(300px, 32%) minmax(0, 1fr);
+}
+.rich .folded {
+  grid-template-columns: 100%;
+}
+.folded #source {
+  display: none;
+}
+.rich .folded #inputs {
+  width: min(100%, 960px);
+  margin: auto;
+}
+.rich #inputs,
+.rich .body {
+  scroll-padding-top: 100px;
+}
+.rich #inputs > .meta {
+  font-size: 12.5px;
+  color: var(--muted);
+}
+.rich #inputs input[name='title'] {
+  padding: 0;
+  font-size: 23px;
+  font-weight: 610;
+  line-height: 1.4;
+  border: 0;
+  box-shadow: none;
+  margin: 9px 0 15px;
+}
+.rich #inputs input[name='title']::placeholder {
+  color: #879390;
+  font-weight: 520;
+}
+.rich .basis-input {
+  display: flex;
+  gap: 24px;
+  flex-wrap: wrap;
+  margin-top: 12px;
+}
+.rich .basis-input label {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-weight: 500;
+  font-size: 13px;
+}
+.rich .basis-input select {
+  margin: 0;
+  padding: 5px 10px;
+  width: auto;
+  max-width: 260px;
+  font-size: 13px;
+}
+.rich .slash-tip {
+  order: -1;
+  margin-left: 6px;
+}
+.rich:has(#preview:not([hidden])) .slash-tip {
+  display: none;
+}
+.rich #preview {
+  max-width: 930px;
+}
+.rich .error:not(:empty) {
+  color: var(--danger);
+}
+#notebook {
+  position: relative;
+}
+.prose {
+  font-size: 14px;
+  line-height: 1.8;
+  color: #33413e;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  counter-reset: chapter;
+  min-width: 0;
+}
+.prose :is(h2, h3),
+#source .prose :is(h2, h3) {
+  margin: 20px 0 5px;
+  color: #23312d;
+  line-height: 1.55;
+  font-size: 16px;
+  font-weight: 610;
+}
+.prose h2:before {
+  counter-increment: chapter;
+  content: counter(chapter, decimal-leading-zero);
+  color: var(--accent);
+  margin-right: 12px;
+  font-size: 13px;
+  letter-spacing: 0.4px;
+  font-weight: 560;
+  user-select: none;
+}
+.prose h3,
+#source .prose h3 {
+  font-size: 14px;
+  margin-top: 13px;
+}
+.prose > p {
+  min-height: 1.8em;
+  margin: 3px 0;
+}
+.prose :is(ul, ol) {
+  margin: 5px 0;
+  padding-left: 24px;
+}
+.prose li {
+  margin: 2px 0;
+}
+.prose li::marker {
+  color: var(--accent);
+}
+.prose li p {
+  margin: 0;
+}
+.prose li[data-checked] {
+  display: flex;
+  align-items: baseline;
+}
+.prose [data-checked='true'] > p {
+  text-decoration: line-through;
+  color: var(--muted);
+}
+.prose blockquote {
+  margin: 12px 0;
+  padding: 9px 16px;
+  background: #eff8f3;
+  border-left: 3px solid #53ae7f;
+  border-radius: 0 5px 5px 0;
+}
+.prose a {
+  color: #087747;
+  text-underline-offset: 3px;
+}
+.prose mark {
+  background: #fff0ab;
+  border-radius: 2px;
+}
+.prose hr {
+  border: 0;
+  border-top: 1px solid #d4e0db;
+  margin: 18px 0;
+}
+.prose code {
+  font:
+    13px/1.65 Menlo,
+    monospace;
+  padding: 2px 4px;
+  background: #f1f4f3;
+  border-radius: 4px;
+}
+.prose pre {
+  background: #f1f4f3;
+  white-space: pre-wrap;
+  padding: 12px 16px;
+  border-radius: 6px;
+}
+.prose .tableWrapper {
+  overflow-x: auto;
+  margin: 10px 0 13px;
+  border: 1px solid #dbe5e0;
+  border-radius: 6px;
+  white-space: normal;
+}
+.prose table {
+  table-layout: fixed;
+  border-spacing: 0;
+  border-collapse: separate;
+  min-width: 100%;
+}
+.prose :is(td, th) {
+  position: relative;
+  min-width: 60px;
+  height: 38px;
+  padding: 8px 12px;
+  vertical-align: top;
+  border: 0;
+  border-bottom: 1px solid #e2e9e6;
+  white-space: pre-wrap;
+  font-size: 13px;
+  line-height: 1.6;
+}
+.prose th {
+  background: #f0f6f3;
+  color: #35594c;
+  font-weight: 550;
+  height: 35px;
+}
+.prose tr:last-child > * {
+  border-bottom: none;
+}
+.prose tr > * + * {
+  border-left: 1px solid #e2e9e6;
+}
+#source .prose {
+  font-size: 13.5px;
+}
+#source .prose h2 {
+  font-size: 14px;
+}
+#source .prose th,
+#source .prose td {
+  padding: 7px;
+  background: white;
+  font-size: 12px;
+}
+#source .prose th {
+  background: #ebf3ee;
+}
+.diff-body {
+  border-bottom: 1px solid var(--line);
+  height: 100%;
+  padding: 18px 0;
+}
+.diff-body .prose > :first-child {
+  margin-top: 0;
+}
+.diff-body h2:before {
+  display: none;
+}
+.changed .diff-body {
+  background: #fffbf3;
+}
+.new.changed .diff-body {
+  background: #f4fcf6;
+}
+.diff-body .prose :is(th, td) {
+  padding: 7px;
+}
+@media (max-width: 1160px) {
+  .rich .split > div {
+    padding-inline: 18px;
+  }
+}
+@media (max-height: 800px) {
+  .prose :is(h2, h3) {
+    margin-top: 14px;
+  }
+  .rich:not(.wide) .body {
+    padding-block: 15px;
+  }
+}
+/* BlockNote's localized controls are rendered inside the dialog top layer. */
+.bn-root.bn-mantine {
+  --bn-font-family: -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Microsoft YaHei', sans-serif;
+  --bn-colors-editor-text: #283734;
+  --bn-background-color-hovered: #ecf6f0;
+  --bn-suggestion-menu-item-hover-background: #eaf6ee;
+  --bn-suggestion-menu-icon-background: #f0f6f3;
+  --bn-suggestion-menu-icon-color: #18633f;
+  --bn-text-color-menu: #2a3935;
+  --bn-ui-base-z-index: 12;
+}
+.bn-floating .bn-suggestion-menu {
+  max-height: min(40vh, 320px);
+  overflow-y: auto;
+}
+.bn-floating .bn-suggestion-menu-item {
+  height: 48px;
+}
+.bn-floating .bn-suggestion-menu-item * {
+  font-family: inherit;
+}
+.rich:not(.wide) .body {
+  padding-inline: 64px 42px;
+}
+.rich.wide #inputs {
+  padding-inline: 66px 35px;
+}
+#notebook {
+  margin: 12px -25px 0 -60px;
+}
+#notebook .bn-editor {
+  font-size: 14px;
+  padding: 0 25px 34px 60px;
+  line-height: 1.65;
+  counter-reset: chapter;
+  min-height: 380px;
+}
+#notebook .bn-block-content[data-content-type='heading'] {
+  font-size: 19px;
+  line-height: 1.55;
+  margin-top: 7px;
+  font-weight: 600;
+}
+#notebook .bn-block-content[data-level='2'] {
+  font-size: 16px;
+}
+#notebook .bn-block-content[data-level='3'] {
+  font-size: 14px;
+}
+#notebook .bn-block-content h2:before {
+  counter-increment: chapter;
+  content: counter(chapter, decimal-leading-zero);
+  margin-right: 12px;
+  font-size: 13px;
+  color: var(--accent);
+  font-weight: 550;
+  user-select: none;
+}
+#notebook .bn-block-content[data-content-type='paragraph'] {
+  min-height: 30px;
+}
+#notebook [data-content-type='table'] :is(th, td) {
+  font-size: 13px;
+  height: 40px;
+  padding: 8px 10px;
+  border-color: #dbe5e0;
+}
+#notebook [data-content-type='table'] th:not([data-background-color]) {
+  background-color: #f0f6f3;
+  color: #35594c;
+  font-weight: 560;
+}
+#notebook [data-content-type='table'] td:not([data-background-color]):hover {
+  background-color: #f6faf8;
+}
+#notebook .bn-editor [data-content-type='table'] {
+  padding-block: 10px;
+}
+#notebook [data-content-type='checkListItem'] input {
+  accent-color: var(--accent);
+}
+.rich .meta {
+  padding-bottom: 4px;
+}
+.rich:not(.wide) #inputs input[name='title'] {
+  padding-bottom: 13px;
+  border-radius: 0;
+  border-bottom: 1px solid var(--line);
+}
+.rich .basis-input select {
+  max-width: 295px;
+}
+.prose > h1,
+#reader .prose h1,
+#preview .prose h1 {
+  margin: 20px 0 8px;
+  font-size: 19px;
+}
+.prose li:has(> input[type='checkbox']) {
+  list-style: none;
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+}
+#notebook [data-content-type='table'] table {
+  min-width: 100% !important;
+}
+#notebook .bn-block-outer:first-child > .bn-block > [data-content-type='heading'] {
+  margin-top: 0;
+}
+#notebook [data-content-type='paragraph']:not(.is-empty) > p:has(br:only-child)::before {
+  content: '输入正文，或按 / 插入内容';
+  float: left;
+  height: 0;
+  color: #84918e;
+  pointer-events: none;
+  font-size: 13px;
+}
+#notebook .bn-editor:focus [data-content-type='paragraph'] > p:has(br:only-child)::before {
+  content: none;
+}
+#notebook .bn-block-outer:has([data-content-type='table']) + .bn-block-outer:last-child p::before {
+  content: none;
+}
+
+.rich .add-files {
+  order: -1;
+  color: var(--accent);
+  background: #edf7f1;
+}
+.rich .add-files:hover {
+  background: #e0f1e7;
+}
+.rich:has(#preview:not([hidden])) .add-files,
+.rich footer:has(.error:not(:empty)) .slash-tip {
+  display: none;
+}
+.bn-floating .local-upload {
+  display: grid;
+  gap: 8px;
+  padding: 14px;
+  width: 330px;
+  text-align: center;
+}
+.local-upload small {
+  font-size: 12px;
+  color: var(--muted);
+}
+#notebook .bn-visual-media,
+.prose .document-image img {
+  max-width: 100%;
+  height: auto;
+  border-radius: 8px;
+  box-shadow: 0 0 0 1px #1a503518;
+}
+.prose .document-image {
+  display: block;
+  width: fit-content;
+  max-width: 100%;
+  margin: 12px 0;
+  cursor: zoom-in;
+  line-height: 0;
+}
+.prose figure {
+  margin: 12px 0;
+}
+.prose figcaption {
+  font-size: 13px;
+  color: var(--muted);
+}
+.prose .document-file {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  max-width: 100%;
+  padding: 10px 14px;
+  border: 1px solid #d7e7df;
+  background: #f6faf8;
+  border-radius: 8px;
+  color: #265641;
+  font-weight: 500;
+  text-decoration: none;
+  margin: 10px 0;
+  white-space: normal;
+}
+.prose .document-file:after {
+  content: '下载';
+  margin-left: auto;
+  color: var(--accent);
+  font-size: 13px;
+  flex: none;
+}
+.prose .document-file:hover {
+  background: #edf7f1;
+}

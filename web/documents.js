@@ -1,0 +1,756 @@
+import { applyReadStyles, mountEditor, template, renderDoc, compareDocs } from './editor.bundle.js'
+import {
+  $,
+  all,
+  esc,
+  state as s,
+  api,
+  can,
+  route,
+  option,
+  button,
+  empty,
+  field,
+  data,
+  menus,
+  modal,
+  dlg,
+  table,
+  date,
+  feedback,
+} from './ui.js'
+import {
+  current,
+  timeLine,
+  summaryButton,
+  recordTime,
+  inlineTime,
+  readChange,
+  wireInline,
+  previewTime,
+} from './time-fields.js'
+import { forms } from './forms.js'
+
+const record = (id) => s.byId?.get(Number(id))
+const revisions = (num, kind) => s.records.filter((r) => r.kind === kind && r.num === num)
+const latest = (num, kind) => revisions(num, kind)[0]
+const upstream = (r, kind) => (!r || r.kind === kind ? r : upstream(record(r.parent), kind))
+const number = (num) => s.system.code + '-' + String(num).padStart(4, '0')
+const tag = (r) => (['dev', 'test'].includes(r.kind) ? '第 ' + r.version + ' 次' : 'V' + r.version)
+const link = (r, label) => (r ? button(label || tag(r), 'detail', r.id) : '<span class="dash">—</span>')
+const newButton = (num, kind) => button(forms[kind].action, 'edit', kind + ':' + num)
+const title = (num) => latest(num, 'req').content.title
+const badge = (result) =>
+  '<span class="result ' +
+  ({ 通过: 'ok', 未通过: 'bad', 未完成: 'hold' }[result] || '') +
+  '">' +
+  esc(result) +
+  '</span>'
+
+const opts = (rows, value, caption = (r) => tag(r) + ' · ' + r.author + ' · ' + date(r.created)) =>
+  rows.map((r) => option(r.id, caption(r), value)).join('')
+function chain(r) {
+  const nodes = []
+  while (r) {
+    nodes.unshift(link(r, forms[r.kind].short + ' ' + tag(r)))
+    r = record(r.parent)
+  }
+  return nodes.join('<span class="arrow"> / </span>')
+}
+function eligible(k) {
+  const all = new Map()
+  for (const r of s.records) {
+    if (!all.has(r.num)) all.set(r.num, { num: r.num, rows: [] })
+    const g = all.get(r.num)
+    g[r.kind] ??= r
+    g.rows.push(r)
+  }
+  return [...all.values()].filter((g) => k === 'req' || g[forms[k].parent])
+}
+// Counts describe existing records, never an inferred lifecycle or approval state.
+const summaries = {
+  req: [
+    ['需求总数', () => true],
+    ['已有方案', (g) => g.design],
+    ['已有开发记录', (g) => g.dev],
+    ['已有测试报告', (g) => g.test],
+  ],
+  design: [
+    ['全部需求', () => true],
+    ['尚无方案', (g) => !g.design],
+    ['已有方案', (g) => g.design],
+    ['需求有新版', (g) => g.design && g.design.parent !== g.req.id],
+  ],
+  dev: [
+    ['全部方案', () => true],
+    ['尚无开发记录', (g) => !g.dev],
+    ['已有开发记录', (g) => g.dev],
+    ['方案有新版', (g) => g.dev && g.dev.parent !== g.design.id],
+  ],
+  test: [
+    ['已有开发记录', () => true],
+    ['尚无测试报告', (g) => !g.test],
+    ['最近测试通过', (g) => g.test?.content.result === '通过'],
+    ['最近测试未通过', (g) => g.test?.content.result === '未通过'],
+  ],
+}
+function overview(rows, k, selected) {
+  return (
+    '<div class="overview" role="group" aria-label="按成果筛选">' +
+    summaries[k]
+      .map(([label, matches], i) => {
+        const count = rows.filter(matches).length
+        return (
+          '<button type="button" data-action="scope" data-id="' +
+          i +
+          '" aria-pressed="' +
+          (i === selected) +
+          '"><b>' +
+          count +
+          '</b><span>' +
+          label +
+          '</span></button>'
+        )
+      })
+      .join('') +
+    '</div>'
+  )
+}
+function rangeLabel(f) {
+  if (f.from && f.to) return f.from + ' 至 ' + f.to
+  if (f.from) return f.from + ' 起'
+  if (f.to) return '截至 ' + f.to
+  return '日期范围'
+}
+// Compare the immutable parent chain with the latest records for the same requirement.
+function differs(item, group) {
+  for (let p = record(item?.parent); p; p = record(p.parent)) {
+    if (p.id !== group[p.kind]?.id) return true
+  }
+  return false
+}
+function testColumns(group) {
+  const { test, design, dev } = group
+  if (!test) return [link(), link()]
+  const plan = upstream(test, 'design'),
+    basis = record(plan.parent)
+  const old = differs(test, group)
+  const desc = ['需求 ' + tag(basis)]
+  if (plan.id !== design.id) desc.push('方案 ' + tag(plan))
+  if (test.parent !== dev.id) desc.push('开发 ' + record(test.parent).version)
+  return [
+    `<button type="button" class="link evidence${old ? ' earlier' : ''}" data-action="detail" data-id="${test.id}">${badge(test.content.result)}</button>`,
+    button(desc.join(' · '), 'detail', test.id, old ? 'outdated' : 'basis'),
+  ]
+}
+const headings = {
+  req: [
+    '需求编号',
+    '需求名称',
+    '提出人',
+    '需求版本',
+    '方案版本',
+    '开发记录',
+    '最近测试',
+    '测试依据',
+    '需求更新时间',
+    '时间进度',
+  ],
+  design: ['需求编号', '需求名称', '最新需求', '方案版本', '依据需求', '设计人', '需求更新时间', '操作'],
+  dev: ['需求编号', '需求名称', '最新方案', '开发记录', '依据方案', '开发人', '需求更新时间', '操作'],
+  test: ['需求编号', '需求名称', '开发记录', '最近测试', '测试依据', '测试次数', '测试人', '操作'],
+}
+function row(g, k) {
+  const { num, req, design, dev, test } = g
+  const columns = [
+    button(number(num), 'detail', req.id, 'code'),
+    button(req.content.title, 'detail', req.id, 'rowtitle'),
+  ]
+  const updated = '<time>' + date(req.created, true) + '</time>'
+  const code = dev ? link(dev, dev.version + ' 次') : link()
+  const ref = (r, parent) =>
+    r
+      ? button(tag(record(r.parent)), 'detail', r.parent, r.parent === parent.id ? 'link' : 'outdated')
+      : link()
+  if (k === 'req') {
+    const revision = (r) =>
+      r && r.parent !== g[forms[r.kind].parent].id && !differs(test, g) ? 'outdated' : 'link'
+    const downstream = design ? button(tag(design), 'detail', design.id, revision(design)) : link()
+    return [
+      ...columns,
+      esc(req.author),
+      link(req),
+      downstream,
+      dev ? button(dev.version + ' 次', 'detail', dev.id, revision(dev)) : code,
+      ...testColumns(g),
+      updated,
+      summaryButton(num, k),
+    ]
+  }
+  const edit = k === 'design' && design ? button('编辑方案', 'edit', 'design:' + num) : newButton(num, k)
+  const action = can(k) ? edit : link(g[k], '查看')
+  if (k === 'design')
+    return [
+      ...columns,
+      link(req),
+      link(design),
+      ref(design, req),
+      esc(design?.author || '—'),
+      updated,
+      action,
+    ]
+  if (k === 'dev')
+    return [...columns, link(design), code, ref(dev, design), esc(dev?.author || '—'), updated, action]
+  return [
+    ...columns,
+    code,
+    ...testColumns(g),
+    link(test, test?.version + ' 次'),
+    esc(test?.author || '—'),
+    action,
+  ]
+}
+function countSummary(list, f) {
+  const filtered = f.view !== 'all' || f.q.trim() || f.from || f.to || f.author || f.scope
+  const old = list.filter((g) => g.test && upstream(g.test, 'req').id !== g.req.id)
+  let warning = ''
+  if (old.length) {
+    const { test, req } = old[0]
+    const action = old.length === 1 ? button('查看差异', 'diff', req.id + ':' + upstream(test, 'req').id) : ''
+    warning = `<span class="warning">${old.length} 条需求的最近测试基于旧版需求 ${action}</span>`
+  }
+  return `<div class="summary"><div class="filter-info"><span role="status">共 <b>${list.length}</b> 条记录${f.from || f.to ? '　·　需求更新于 ' + esc(rangeLabel(f)) : ''}</span>
+ ${filtered ? button('清除筛选', 'clear') : ''}</div>${warning}</div>`
+}
+export function board() {
+  s.byId = new Map(s.records.map((r) => [r.id, r]))
+  const k = s.page,
+    rows = eligible(k)
+  const f = (s.filter ??= { view: 'all', q: '', from: '', to: '', author: '', scope: 0 })
+  const names = new Map(rows.map((g) => [g.req.uid, g.req.author]))
+  const tools =
+    k === 'req'
+      ? button('新建需求', 'edit', 'req:0', 'primary')
+      : button(forms[k].action, 'choose', k, 'primary')
+  const available = can(k) && (k === 'req' || rows.some((g) => k !== 'design' || !g.design))
+  $('#metrics').innerHTML = overview(rows, k, f.scope)
+  const scoped = rows.filter(summaries[k][f.scope][1])
+  const views = {
+    all: [{ req: '全部需求', design: '全部需求', dev: '全部方案', test: '全部记录' }[k], () => true],
+    mine: ['与我有关', (g) => g.rows.some((t) => t.uid === s.user.id)],
+    changed: [
+      '版本有差异',
+      (g) => (k === 'req' ? [g.design, g.dev, g.test].some((r) => differs(r, g)) : differs(g[k], g)),
+    ],
+  }
+  const tabs = Object.entries(views)
+    .map(
+      ([id, [name, match]]) =>
+        `<button type="button" data-action="mine" data-id="${id}" aria-pressed="${id === f.view}" class="${id === f.view ? 'selected' : ''}">${name}<span aria-hidden="true">${scoped.filter(match).length}</span></button>`,
+    )
+    .join('')
+  $('#workspace').innerHTML = `<section class="panel">
+ <div class="filters"><div class="segment">${tabs}</div>
+ <div class="tools" id="tools">
+ <div class="search"><input type="search" id="query" aria-label="搜索" placeholder="搜索编号、标题或提出人" value="${esc(f.q)}"></div>
+ <select id="author" aria-label="提出人"><option value="">提出人</option>${[...names].map(([id, name]) => option(id, name, f.author)).join('')}</select>
+ <button type="button" title="日期范围" aria-label="日期范围" class="soft calendar ${f.from || f.to ? 'accent' : ''}" data-action="dates"></button>
+ ${available ? tools : ''}</div></div><div id="grid"></div></section>`
+  const update = () => {
+    const q = f.q.trim().toLowerCase()
+    const list = scoped.filter((g) => {
+      const r = g.req
+      return (
+        views[f.view][1](g) &&
+        (!f.author || String(r.uid) === f.author) &&
+        (!f.from || date(r.created) >= f.from) &&
+        (!f.to || date(r.created) <= f.to) &&
+        [number(g.num), r.content.title, r.author].some((v) => v.toLowerCase().includes(q))
+      )
+    })
+    const blank = rows.length
+      ? empty('没有匹配的记录', '调整关键词或筛选条件后再试。', button('清除筛选', 'clear'))
+      : empty(
+          { req: '暂无需求', design: '暂无需求', dev: '暂无设计方案', test: '暂无开发记录' }[k],
+          {
+            req: can(k) ? '点击右上角「新建需求」，登记本系统的第一条需求。' : '已提交的需求会显示在这里。',
+            design: '提交需求后，即可在这里创建方案。',
+            dev: '提交方案后，即可在这里登记开发记录。',
+            test: '登记开发记录后，即可在这里填写测试报告。',
+          }[k],
+        )
+    $('#grid').innerHTML = list.length
+      ? table(
+          headings[k],
+          list.map((g) => row(g, k)),
+          'board ' + k,
+        ) + countSummary(list, f)
+      : blank
+  }
+  $('#query').oninput = (e) => {
+    f.q = e.target.value
+    update()
+  }
+  $('#author').onchange = (e) => {
+    f.author = e.target.value
+    update()
+  }
+  update()
+}
+
+function section(i, label, html) {
+  return `<section class="docsection"><h3><span aria-hidden="true">${String(i + 1).padStart(2, '0')}</span>${esc(label)}</h3>${html}</section>`
+}
+function readDoc(k, c) {
+  if (k !== 'dev') {
+    const verdict = k === 'test' ? '<div class="verdict">测试结论 ' + badge(c.result) + '</div>' : ''
+    return verdict + renderDoc(template(k, c))
+  }
+  const body = []
+  for (const [key, name, type] of forms.dev.fields) {
+    const value = type === 'git' && c.git ? [c.git.branch, c.git.sha, c.git.message].join(' · ') : c[key]
+    if (value) body.push(section(body.length, name, '<p>' + esc(value) + '</p>'))
+  }
+  return '<article>' + body.join('') + '</article>'
+}
+function paper(r) {
+  const { num, kind: k, content: c } = r
+  const req = upstream(r, 'req')
+  const info = [
+    ['所属系统', s.system.name],
+    [forms[k].edit ? forms[k].short + '版本' : '记录序号', tag(r)],
+    [k === 'req' ? '提出人' : '提交人', r.author],
+    ['提交时间', date(r.created, true)],
+  ]
+  return `<article class="panel paper">
+ <div class="letterhead between">${forms[k].name}<span class="code">${esc(number(num))}</span></div>
+ <h1>${esc(c.title || req.content.title)}</h1>
+ <div class="dmeta">${info.map(([key, v]) => '<div><small>' + key + '</small><b>' + esc(v) + '</b></div>').join('')}</div>
+ ${recordTime(r)}
+ ${r.parent ? '<div class="basis-chain">依据　' + chain(record(r.parent)) + '</div>' : ''}
+ ${readDoc(k, c)}</article>`
+}
+function sidebar(r, list) {
+  const { num, kind: k } = r
+  const ver = forms[k].edit
+  const history = list
+    .map(
+      (
+        item,
+      ) => `<button type="button" class="rev" data-action="detail" data-id="${item.id}" aria-pressed="${r.id === item.id}">
+ <b>${tag(item)}</b><span>${esc(item.author)}</span><time>${date(item.created, true)}</time></button>`,
+    )
+    .join('')
+  const current = Object.fromEntries(Object.keys(forms).map((type) => [type, latest(num, type)]))
+  const relations = Object.keys(forms)
+    .filter((type) => type !== k)
+    .map((type) => {
+      const item = current[type],
+        p = record(item?.parent)
+      const value =
+        type === 'test' && item
+          ? `<button type="button" data-action="detail" data-id="${item.id}" class="${differs(item, current) ? 'earlier' : ''}">${badge(item.content.result)}</button>`
+          : link(item)
+      const basis = p ? '依据' + forms[p.kind].short + ' ' + tag(p) : esc(item?.author || '暂无记录')
+      return `<div class="related">${forms[type].short}${value}<small>${basis}</small></div>`
+    })
+    .join('')
+  // Keep the viewed record's actual basis separate from the latest related records.
+  const sample = k === 'req' ? current.test || current.dev || current.design : r
+  const ref = upstream(sample, 'req')
+  const plan = upstream(sample, 'design')
+  let note = ''
+  if (ref && ref.id !== current.req.id) {
+    const who =
+      k === 'req' ? { test: '最近一次测试', dev: '最新开发记录', design: '最新方案' }[sample.kind] : '本记录'
+    note =
+      who +
+      '依据需求 ' +
+      tag(ref) +
+      '，最新需求为 ' +
+      tag(current.req) +
+      '。' +
+      button('查看差异', 'diff', current.req.id + ':' + ref.id)
+  } else if (plan && plan.id !== current.design.id) {
+    note =
+      '此版本关联方案 ' +
+      tag(plan) +
+      '，最新方案为 ' +
+      tag(current.design) +
+      '。' +
+      button('查看差异', 'diff', current.design.id + ':' + plan.id)
+  } else if (sample?.kind === 'test' && sample.parent !== current.dev.id) {
+    note =
+      '该测试依据第 ' +
+      record(sample.parent).version +
+      ' 次开发记录，最新开发记录为' +
+      tag(current.dev) +
+      '。'
+  }
+  return `<aside class="rightpanel"><section class="side panel"><div class="between">
+ <h2>${ver ? '版本记录' : '历次记录'}</h2><small>共 ${list.length} ${ver ? '版' : '次'}</small></div><div class="revisions">${history}</div></section>
+ <section class="side panel"><h2>最新关联记录</h2>${relations}${note ? '<div class="notice">' + note + '</div>' : ''}</section></aside>`
+}
+function compareFields(r, base) {
+  const fields = compareDocs(template(r.kind, base.content), template(r.kind, r.content))
+  if (r.parent !== base.parent)
+    fields.unshift({ name: '依据需求', a: tag(record(base.parent)), b: tag(record(r.parent)), changed: true })
+  if (r.content.title !== base.content.title)
+    fields.unshift({ name: '需求标题', a: base.content.title, b: r.content.title, changed: true })
+  return fields
+}
+function diffBody(i, name, type, v) {
+  if (type !== 'rich') return section(i, name, '<p>' + esc(v) + '</p>')
+  return '<div class="diff-body">' + (v ? renderDoc(v) : '<small>此版本没有该章节</small>') + '</div>'
+}
+function comparison(r, base, list) {
+  const fields = compareFields(r, base)
+  const count = fields.filter((f) => f.changed).length
+  const caption = (item) => esc(item.author) + '　' + date(item.created, true)
+  const options = opts(
+    list.filter((item) => item.id !== r.id),
+    base.id,
+    tag,
+  )
+  const name = esc(r.content.title || upstream(r, 'req').content.title)
+  return `<div class="page frame"><div class="between readhead"><h1>${name}</h1><div class="tools"><small>${count ? '变更 ' + count + ' 项' : '两版内容一致'}</small>
+ ${count ? '<label class="tick"><input type="checkbox" id="only">只看变化</label>' : ''}</div></div>
+ <div class="compare">
+ <div class="version between old"><label>对比版本<select aria-label="对比版本" id="compare">${options}</select></label><small>${caption(base)}</small></div>
+ <div class="version between new"><b>${list[0] === r ? '当前版本' : '查看版本'}　${tag(r)}</b><small>${caption(r)}</small></div>
+ ${fields.map(({ name, type, a, b, changed }, i) => [a, b].map((v, j) => `<div class="${j ? 'new' : 'old'} ${changed ? 'changed' : 'same'}">${diffBody(i, name, type, v)}</div>`).join('')).join('')}
+ </div></div>`
+}
+function detail(id, compareId) {
+  const r = record(id),
+    { num, kind: k } = r,
+    spec = forms[k],
+    base = record(compareId)
+  const list = revisions(num, k),
+    last = list[0]
+  const editable = spec.edit && can(k) && r === last && (k !== 'req' || s.user.id === r.uid)
+  const compared = spec.edit && list.length > 1
+  const pair = last.id + ':' + (r === last ? list[1]?.id : r.id)
+  const actions = base
+    ? button('返回' + spec.name, 'detail', r.id, 'soft')
+    : (compared ? button('版本对比', 'diff', pair, editable ? 'soft' : 'primary') : '') +
+      (editable ? button(spec.edit, 'edit', k + ':' + num, 'primary') : '')
+  const reader = $('#reader'),
+    main = $('main')
+  if (reader.hidden) {
+    reader.dataset.top = main.scrollTop
+    reader.returnFocus = document.activeElement
+  }
+  $('#listing').hidden = true
+  reader.hidden = false
+  reader.innerHTML = `<div class="headline"><div class="frame docnav">
+ <div class="breadcrumbs">${button(s.system.name, 'back')}<span>›</span>${button(menus[s.page], 'back')}<span>›</span>${base ? link(r, number(num)) + '<span>›</span>' : ''}<b>${base ? '版本对比' : spec.name}</b></div>
+ <div class="tools">${button('时间', 'timeline', num + ':' + k, 'soft')}${button('返回列表', 'back', '', 'soft')}${actions}</div></div></div>
+ ${base ? comparison(r, base, list) : '<div class="page frame document">' + paper(r) + sidebar(r, list) + '</div>'}`
+  applyReadStyles(reader)
+  if (base)
+    $('#compare').onchange = (e) => {
+      detail(r.id, e.target.value)
+      $('#compare').focus({ preventScroll: true })
+    }
+  main.scrollTop = 0
+  const heading = $('h1', reader)
+  heading.tabIndex = -1
+  heading.focus({ preventScroll: true })
+}
+function back() {
+  const reader = $('#reader')
+  reader.hidden = true
+  reader.replaceChildren()
+  $('#listing').hidden = false
+  $('main').scrollTop = Number(reader.dataset.top)
+  reader.returnFocus?.focus({ preventScroll: true })
+}
+
+function collect(form, k) {
+  const v = data(form)
+  if (k === 'dev') return Object.fromEntries(forms.dev.fields.map(([key]) => [key, v[key]]))
+  return {
+    doc: form.editor.read(),
+    ...(k === 'req' ? { title: v.title.trim() } : k === 'test' ? { result: v.result } : {}),
+  }
+}
+function devInputs() {
+  return forms.dev.fields
+    .map(([name, label, type]) => {
+      if (type === 'git')
+        return (
+          '<label>Git 提交<span aria-hidden="true" class="required">*</span> · ' +
+          esc(s.system.branch) +
+          '<select name="sha" required><option value="">正在读取…</option></select></label><div class="tools"><input name="keyword" placeholder="提交说明或完整提交哈希" aria-label="查询提交">' +
+          button('查询提交', 'commits', '', 'soft') +
+          '</div>'
+        )
+      return field(
+        label,
+        name,
+        '',
+        'rows="3" maxlength="40000" ' + (type === 'required' ? 'required' : ''),
+        true,
+      )
+    })
+    .join('')
+}
+function edit(key) {
+  const [k, n, researchId] = key.split(':'),
+    num = Number(n)
+  if (k === 'dev' && !s.system.branch) throw new Error('请先在系统管理中绑定 Git 仓库')
+  const spec = forms[k],
+    last = latest(num, k),
+    old = spec.edit && last ? last.content : null
+  const sources = spec.parent ? revisions(num, spec.parent) : []
+  const source = sources[0]
+  const slot = researchId ? s.calendar.times.find((t) => t.id === Number(researchId)) : current(num, k)
+  const caption = last && spec.edit ? spec.edit : spec.action
+  let html =
+    '<div class="meta">' +
+    esc(s.system.name) +
+    (num ? '　/　' + esc(number(num)) + '　/　' + esc(title(num)) : '') +
+    '　·　' +
+    esc(s.user.name) +
+    '</div>'
+  if (source) {
+    html += '<div class="basis-input">'
+    html +=
+      '<label>依据' +
+      forms[source.kind].short +
+      '<select name="parent">' +
+      opts(
+        sources,
+        source.id,
+        (r) => tag(r) + ' · ' + (r.content.git?.sha.slice(0, 10) || r.author) + ' · ' + date(r.created),
+      ) +
+      '</select></label>'
+    if (k === 'test')
+      html +=
+        '<label>测试结论<select name="result"><option>未完成</option><option>通过</option><option>未通过</option></select></label>'
+    html += '</div>'
+  }
+  if (k === 'design' && last && source.id !== last.parent)
+    html +=
+      '<p class="notice">上版方案依据需求 ' +
+      tag(record(last.parent)) +
+      '，最新需求为 ' +
+      tag(source) +
+      '。</p>'
+  if (k === 'dev') html += inlineTime(k, num, slot) + devInputs()
+  else {
+    if (k === 'req')
+      html +=
+        '<input name="title" aria-label="需求标题" required maxlength="180" placeholder="输入需求标题" value="' +
+        esc(old?.title || slot?.title) +
+        '">'
+    html += inlineTime(k, num, slot) + '<div id="notebook"></div>'
+  }
+  const wrap =
+    '<div class="' +
+    (source ? 'split' : '') +
+    '">' +
+    (source ? '<div id="source"></div>' : '') +
+    '<div id="inputs">' +
+    html +
+    '</div></div><div id="preview" hidden></div>'
+  const f = modal(
+    caption,
+    wrap,
+    spec.submit,
+    async (v) => {
+      const payload = {
+        kind: k,
+        num: num || undefined,
+        base: last?.version || 0,
+        parent: v.parent,
+        content: collect(f, k),
+        timing: readChange(v, slot, !!slot),
+      }
+      const result = await api(route('records'), payload).catch(async (err) => {
+        if (err.message.includes('排期已被更新')) {
+          const latest = await api(route('schedule')).catch(() => null)
+          const item = latest?.times.find(
+            (t) => !t.canceled && t.kind === k && (researchId ? t.id === slot?.id : t.num === num),
+          )
+          if (latest) err.message += '。最新值　' + timeLine(item)
+        }
+        throw err
+      })
+      s.filter = null
+      return number(result.num) + ' · ' + spec.name + '已提交'
+    },
+    {
+      cls: k === 'dev' ? 'wide editor' : source ? 'wide editor rich' : 'editor rich',
+      focus: source ? '#inputs textarea' : '[name=title]',
+      extra:
+        button('预览', 'preview', k, 'soft') +
+        (k !== 'dev'
+          ? '<input type="file" multiple class="pick-files" hidden><button type="button" class="soft add-files">图片与附件</button><small class="slash-tip">可粘贴截图 · 单个文件 ≤ 100 MB</small>'
+          : '') +
+        (source && k !== 'dev' ? button('收起参考', 'fold') : ''),
+    },
+  )
+  wireInline(f, slot)
+  f.timeSlot = slot
+  if (k !== 'dev') {
+    const uploadsPath = route('uploads/' + k + '?name=')
+    const cleanupPath = route('discard')
+    f.editor = mountEditor(
+      $('#notebook', f),
+      template(k, old),
+      () => {
+        dlg.dataset.dirty = '1'
+        $('.error', f).textContent = ''
+      },
+      {
+        send: (file) => api(uploadsPath + encodeURIComponent(file.name), file),
+        // The server only removes unpublished files. Abandoned uploads also expire.
+        discard: (ids) => void api(cleanupPath, { ids }).catch(() => {}),
+      },
+    )
+    if (k === 'req')
+      $('[name=title]', f).onkeydown = (e) => {
+        if (e.key === 'Enter' && !e.isComposing) {
+          e.preventDefault()
+          f.editor.focus()
+        }
+      }
+  }
+  if (source) {
+    const el = $('select[name=parent]', f)
+    const update = () => {
+      const item = record(el.value),
+        req = upstream(item, 'req')
+      $('#source').scrollTop = 0
+      $('#source').innerHTML =
+        '<small>' +
+        forms[item.kind].name +
+        '　' +
+        tag(item) +
+        (item.kind === 'req' ? '' : '　·　需求 ' + tag(req)) +
+        '</small><h2>' +
+        esc(req.content.title) +
+        '</h2>' +
+        readDoc(item.kind, item.content) +
+        (item.kind !== 'req'
+          ? '<details><summary>需求说明书</summary>' + readDoc('req', req.content) + '</details>'
+          : '') +
+        (item.kind === 'dev'
+          ? '<details><summary>设计方案</summary>' +
+            readDoc('design', record(item.parent).content) +
+            '</details>'
+          : '')
+      applyReadStyles($('#source'))
+    }
+    el.onchange = update
+    update()
+  }
+  if (k === 'dev') {
+    $('[name=keyword]', f).onkeydown = (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault()
+        lookup(f).catch(feedback)
+      }
+    }
+    lookup(f).catch(feedback)
+  }
+}
+async function lookup(f) {
+  const sel = $('[name=sha]', f)
+  const q = $('[name=keyword]', f).value
+  sel.innerHTML = option('', '正在读取…')
+  $('.error', f).textContent = ''
+  try {
+    const rows = await api(route('commits?q=' + encodeURIComponent(q)))
+    sel.innerHTML =
+      option('', rows.length ? '选择提交' : '没有匹配的提交') +
+      rows.map((x) => option(x.sha, x.sha.slice(0, 10) + ' · ' + x.message)).join('')
+  } catch (e) {
+    sel.innerHTML = option('', '无法获取提交')
+    throw e
+  }
+}
+export const docActions = {
+  back,
+  scope: (v) => {
+    s.filter.scope = Number(v)
+    board()
+    $('.overview [aria-pressed=true]').focus({ preventScroll: true })
+  },
+  mine: (v) => {
+    s.filter.view = v
+    board()
+    $('.filters .selected').focus({ preventScroll: true })
+  },
+  clear: () => {
+    s.filter = null
+    board()
+  },
+  dates: () => {
+    const f = s.filter
+    const form = modal(
+      '需求更新时间',
+      field('开始日期', 'from', f.from, 'type="date"') + field('结束日期', 'to', f.to, 'type="date"'),
+      '应用',
+      (v) => {
+        if (v.from && v.to && v.from > v.to) throw new Error('结束日期不能早于开始日期')
+        Object.assign(f, v)
+        return null
+      },
+      { extra: button('重置', 'resetDate') },
+    )
+    form.querySelector('[name=to]').max = date(Date.now())
+  },
+  resetDate: () => all('input[type=date]', dlg).forEach((i) => (i.value = '')),
+  detail: (id) => detail(id),
+  diff: (id) => detail(...id.split(':')),
+  choose: (k) => {
+    const rows = eligible(k).filter((g) => k !== 'design' || !g.design)
+    modal(
+      forms[k].action,
+      '<label>选择需求<select name="num">' +
+        rows.map((g) => option(g.num, number(g.num) + ' · ' + g.req.content.title)).join('') +
+        '</select></label>',
+      '继续',
+      (v) => {
+        edit(k + ':' + v.num)
+        return false
+      },
+    )
+  },
+  edit,
+  fold: (_, btn) => {
+    const split = $('.split', dlg)
+    btn.textContent = split.classList.toggle('folded') ? '展开参考' : '收起参考'
+  },
+  commits: (_, btn) => lookup(btn.form),
+  preview: (k, btn) => {
+    const f = btn.form,
+      area = $('#preview'),
+      editor = area.previousElementSibling
+    if (area.hidden) {
+      if (!f.reportValidity()) return
+      f.dataset.scroll = $('.body', f).scrollTop
+      const content = collect(f, k),
+        r = record(data(f).parent)
+      area.innerHTML =
+        '<small>' +
+        forms[k].name +
+        ' · 预览</small><h1>' +
+        esc(content.title || upstream(r, 'req')?.content.title) +
+        '</h1>' +
+        (r ? '<p>依据' + forms[r.kind].short + ' ' + tag(r) + '</p>' : '') +
+        previewTime(data(f), f.timeSlot) +
+        readDoc(k, content)
+      applyReadStyles(area)
+    }
+    const fold = $('[data-action=fold]', f)
+    if (fold) fold.hidden = area.hidden
+    editor.hidden = area.hidden
+    area.hidden = !area.hidden
+    btn.textContent = area.hidden ? '预览' : '继续编辑'
+    $('.body', dlg).scrollTop = area.hidden ? Number(f.dataset.scroll) : 0
+  },
+}
