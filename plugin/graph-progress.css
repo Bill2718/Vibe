@@ -109,3 +109,7 @@
 .vg-estimate progress::-webkit-progress-bar, .vg-segments i { flex: 1; background: #e1ebeb; }
 .vg-estimate progress::-webkit-progress-value, .vg-segments i.done { background: #008366; }
 .vg-segments i.here { background: var(--vg-accent); opacity: .48; }
+.vg-parallel { max-height: 134px; overflow: auto; }
+.vg-parallel .vg-invoke { border-top: 1px solid #dce6e6; margin-top: 8px; padding-top: 6px; }
+.vg-command .vg-tasks summary { font-weight: 600; }
+.vg-command .vg-invoke code { margin-top: 2px; }

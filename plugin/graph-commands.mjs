@@ -19,7 +19,7 @@ function displayArg(arg) {
   if (arg.startsWith('refs/vibe/')) return 'refs/vibe/<仓库编号>'
   if (arg.startsWith('--grep=')) return '--grep=<检索词>'
   if (/^[a-f0-9]{40,64}(\^\{tree\})?$/i.test(arg)) return '<提交或树对象>'
-  if (/^(?:.*[\\/])?(scan-project|prepare-incremental|finalize-incremental|build-graph|validate-graph)\.mjs$/.test(arg))
+  if (/^(?:.*[\\/])?(scan-project|prepare-structure|compute-batches|extract-import-map|extract-structure|materialize-batch|complete-batch|validate-full-analysis|finalize-full|finalize-review|build-fingerprints|normalize-tour|prepare-incremental|finalize-incremental|build-graph|validate-graph)\.mjs$/.test(arg))
     return '<UA>/' + arg.split(/[\\/]/).pop()
   return '<参数>'
 }
@@ -35,16 +35,35 @@ export function runnerDisplay(command, args) {
     ['structural', 'domain', 'full', 'incremental'].includes(arg) ? arg : '<参数>')].join(' ')
 }
 
+// Tool identifiers come from the host. Never use an argument, job label or
+// model-generated task title as a display name.
+export function toolName(name) {
+  return typeof name === 'string' && name ? name.replace(/[\x00-\x1f\x7f\u202a-\u202e\u2066-\u2069]/g, '').slice(0, 200) : '未提供工具名'
+}
+const programs = new Set(('git node rg ls cat find pwd python python3 py powershell pwsh bash sh wc head tail ' +
+  'cd echo cmd npm pnpm yarn npx jq sed awk grep dir type where tar curl java dotnet cargo go uv bun deno').split(' '))
+
+function commandToken(raw) {
+  const token = raw.replace(/^(["'])(.*)\1$/, '$2')
+  const base = token.split(/[\\/]/).pop().replace(/\.exe$/i, '')
+  if (programs.has(base.toLowerCase()) || /^(Get-ChildItem|Get-Content|Select-String|Set-Location|Get-Location|Test-Path|Write-Output|Get-Command|Resolve-Path|Measure-Object|Select-Object|Where-Object|ForEach-Object|Get-Item|Get-Process|Out-File|ConvertFrom-Json|ConvertTo-Json|Start-Process|Wait-Process)$/i.test(base)) return base
+  if (/^(merge-batch-graphs|merge-subdomain-graphs)\.py$/.test(base)) return '<UA>/' + base
+  if (/^(?:-3|-I|-NoProfile|-Command|-File|-Path|-LiteralPath|-Filter|-Recurse|-Force|-Raw|-ErrorAction|--exclude-analysis-data|--short|--stat|--oneline|--files|--json|--no-ignore|--hidden|--no-pager|ls-files|show|grep|add|pull|push|switch|restore|reset|--all|--cached|--name-status|--abbrev-ref|--is-inside-work-tree|-C|-z|-r|-n|&&|\|\||[&|;])$/.test(token)) return token
+  return displayArg(token)
+}
+
+export function toolCommand(name, args) {
+  const raw = args?.command ?? args?.cmd ?? args?.argv ?? (name === 'terminal_send' ? args?.text : undefined)
+  if (Array.isArray(raw) && raw.length && raw.every(s => typeof s === 'string'))
+    return raw.slice(0, 64).map(commandToken).join(' ') + (raw.length > 64 ? ' …' : '')
+  if (typeof raw !== 'string' || !raw.trim()) return null
+  // Preserve quoted Windows paths as single arguments. Do not evaluate shell syntax.
+  const tokens = raw.slice(0,4096).match(/"[^"]*"|'[^']*'|&&|\|\||[&|;\n]|[^\s&|;]+/g) || []
+  return tokens.slice(0,64).map(t => t === '\n' ? ';' : commandToken(t)).join(' ') +
+    (tokens.length > 64 || raw.length > 4096 ? ' …' : '')
+}
+
 export function toolDisplay(name, args) {
-  if (['bash', 'shell', 'powershell', 'exec_command'].includes(name)) {
-    const raw = args?.command ?? args?.cmd
-    const tokens = typeof raw === 'string' ? raw.trim().slice(0, 2048).split(/\s+/).slice(0, 32) : []
-    const executable = tokens.shift()?.split(/[\\/]/).pop()?.replace(/\.exe$/i, '')
-    const program = ['git','node','rg','ls','cat','find','pwd','python','python3','powershell','pwsh','bash','sh','wc','head','tail'].includes(executable)
-      ? executable : '<命令>'
-    return [name + ' ·', program, ...tokens.map(displayArg)].join(' ')
-  }
-  const tool = ['read', 'write', 'glob', 'grep', 'edit', 'skill', 'subagent', 'wait_agent', 'todo_write'].includes(name)
-    ? name : '其他工具'
-  return 'DSH · ' + tool + '（参数已隐藏）'
+  const command = toolCommand(name, args)
+  return command ? toolName(name) + ' · ' + command : 'DSH · ' + toolName(name) + '（未提供命令）'
 }

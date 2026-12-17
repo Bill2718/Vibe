@@ -288,15 +288,20 @@ window.__ModuleLoader__.load({
       }
       function CommandPanel({ job, now, state, headline }) {
         const [copy, setCopy] = useState('')
+        const [manual, setManual] = useState('')
         const rows = job.commands || []
-        const running = rows.find(row => !row.end)
+        const active = rows.filter(r => !r.end)
+        const running = active.find(r => r.tool && !r.task) || active[0]
+        const tasks = job.tasks || []
+        const concurrent = active.filter(r => r !== running && r.tool && !r.task)
         const failed = job.status === 'failed'
         const error = (failed || job.queueError) && rows.find(row => row.stage === job.stage && row.outcome === 'error')
         const row = running || error || rows[0]
         const label = running ? '正在执行' : error ? '失败命令' : '最近执行'
         const describe = r => [
-          clock(r.time), duration((r.end || now) - r.time),
-          ({ ok: '成功', error: '失败', stopped: '已停止' })[r.outcome] || '执行中',
+          r.owner != null && (r.owner ? '子任务 ' + r.owner : '主任务'),
+          clock(r.time), r.end && r.end - r.time < 1000 ? '< 1 秒' : duration((r.end || now) - r.time),
+          ({ ok: '成功', error: '失败', stopped: '已停止', unknown: '结束状态未知' })[r.outcome] || '执行中',
           r.code != null && (/^POST /.test(r.text) ? 'HTTP ' : '退出码 ') + r.code,
         ].filter(Boolean).join(' · ')
         const hint = !row ? '尚无外部命令记录' : failed && !error ? '当前步骤未记录到命令失败' : ''
@@ -304,28 +309,38 @@ window.__ModuleLoader__.load({
           '建库 ' + (job.id > 0 ? '#' + job.id : '检查') + ' · ' + state + ' · ' + headline,
           job.message, job.queueError, job.batch && ('已校验 ' + job.batch.done + '/' + job.batch.batches + ' 批 · ' + job.batch.files + '/' + job.batch.total + ' 个文件'), hint, job.events[0]?.text, '执行记录（已脱敏）',
           ...rows.map(r => describe(r) + '  ' + r.text),
+          ...tasks.filter(t => !rows.some(r => r.seq === t.seq)).map(t => describe(t) + '  ' + t.text),
         ].filter((v,i,a) => v && a.indexOf(v) === i).join('\n')
         const write = async (value, name) => {
           try {
             await navigator.clipboard.writeText(value)
             setCopy(name)
-          } catch { setCopy('manual') }
+          } catch { setManual(value); setCopy('manual') }
         }
         useEffect(() => {
           if (!copy || copy === 'manual') return
           const timer = setTimeout(() => setCopy(''), 1800)
           return () => clearTimeout(timer)
         }, [copy])
+        const entry = r => h('div', { key: r.seq || r.time, className: 'vg-invoke' },
+          h('span', null, describe(r)), h('code', null, r.text))
         if (!row && !failed && now - job.last < 90000) return null
         return h('section', { className: 'vg-command', 'aria-label': '执行诊断' },
           h('div', { className: 'vg-row' },
             h('strong', null, row ? label + ' · 已脱敏' : '执行诊断'),
             row && h('span', null, describe(row)),
-            row && h('button', { onClick: () => write(row.text, 'cmd') }, copy === 'cmd' ? '已复制' : '复制命令'),
+            row && h('button', { onClick: () => write(row.command || row.text, 'cmd') }, copy === 'cmd' ? '已复制' : row.tool && !row.command ? '复制调用' : '复制命令'),
             h('button', { onClick: () => write(diagnostics, 'all') }, copy === 'all' ? '已复制' : '复制诊断')),
           hint && h('div', null, hint),
           row && h('code', null, row.text),
-          copy === 'manual' && h('textarea', { readOnly: true, value: diagnostics, 'aria-label': '请手动复制诊断', onFocus: e => e.target.select() }),
+          concurrent.length > 0 && h('div', { className:'vg-parallel' }, concurrent.map(entry)),
+          tasks.length > 0 && h('details', { className:'vg-tasks' },
+            h('summary', null, '子任务与后台作业 · ' + tasks.filter(t => !t.end).length + ' 运行中 · ' +
+              tasks.filter(t => t.outcome === 'ok').length + ' 已完成 · ' + tasks.filter(t => t.outcome === 'error').length + ' 失败' +
+              (tasks.some(t => t.outcome === 'stopped') ? ' · ' + tasks.filter(t => t.outcome === 'stopped').length + ' 已停止' : '') +
+              (tasks.some(t => t.outcome === 'unknown') ? ' · ' + tasks.filter(t => t.outcome === 'unknown').length + ' 未知' : '')),
+            h('div', null, tasks.map(entry))),
+          copy === 'manual' && h('textarea', { readOnly: true, value: manual, 'aria-label': '请手动复制诊断', onFocus: e => e.target.select() }),
           rows.length > 1 && h('details', null, h('summary', null, '查看最近 ' + rows.length + ' 条执行记录'),
             h('div', null, rows.map((r, i) => h('div', { key: i }, describe(r), h('code', null, r.text))))))
       }

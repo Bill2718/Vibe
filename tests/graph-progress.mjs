@@ -138,6 +138,27 @@ try {
   assert.doesNotMatch(report, /secret/)
   await page.waitForTimeout(1900)
   await snap('failure')
+  const live = trackBuild({job:{id:107,trigger:'initialize'},system:{id:3,name:'生产质量管理系统'}}, () => at)
+  at = Date.now() - 14000
+  live.data.start = at
+  live.stage('analysis')
+  const done = live.begin('子任务 1', {task:1,owner:0,kind:'agent'})
+  at += 3000
+  done('ok')
+  live.begin('子任务 2', {task:2,owner:0,kind:'agent'})
+  live.begin('DSH · list_agents（未提供命令）', {owner:0,tool:'list_agents'})
+  const cmd = 'node <UA>/prepare-structure.mjs .'
+  live.begin('pwsh · ' + cmd, {tool:'pwsh',command:cmd,owner:2})
+  live.event('tool/start','pwsh')
+  jobs = [live.data]
+  await expect(panel).toContainText('子任务与后台作业')
+  await panel.locator('.vg-tasks summary').click()
+  await expect(panel.locator('.vg-tasks')).toContainText('1 运行中 · 1 已完成')
+  await expect(panel.locator('.vg-parallel')).toContainText('list_agents')
+  await expect(panel.locator('.vg-command > code')).toContainText('pwsh')
+  await snap('tools')
+  await panel.getByText('复制命令').click()
+  assert.equal(await page.evaluate(() => navigator.clipboard.readText()),cmd)
   await page.setViewportSize({ width: 390, height: 780 })
   assert.ok(await panel.evaluate(e => e.scrollWidth <= e.clientWidth))
   jobs = []

@@ -79,13 +79,23 @@ export function trackBuild({ system, job, model }, now = Date.now) {
     delete data.git
     activity(current.label)
   }
-  function begin(text) {
-    const row = { text, time: now(), stage: data.stage }
+  let sequence = 0, taskId = 0
+  function begin(text, info = {}) {
+    const row = { text, time: now(), stage: data.stage, seq: ++sequence, ...info }
     data.commands.unshift(row)
     if (data.commands.length > 30) {
       // Keep the outer native session visible while many short tools run.
       const done = data.commands.findLastIndex(item => item.end != null)
-      data.commands.splice(done < 0 ? 29 : done, 1)
+      if (done >= 0) data.commands.splice(done, 1)
+    }
+    if (row.task) {
+      data.tasks ??= []
+      data.tasks.unshift(row)
+      if (data.tasks.length > 30) {
+        const old = data.tasks.findLastIndex(item => item.end != null)
+        if (old >= 0) data.tasks.splice(old, 1)
+      }
+      activity(row.text + ' · 已启动')
     }
     data.last = row.time
     return (outcome, code) => {
@@ -93,8 +103,16 @@ export function trackBuild({ system, job, model }, now = Date.now) {
       row.end = data.last = now()
       row.outcome = outcome
       if (Number.isInteger(code)) row.code = code
+      if (row.task) {
+        if (outcome === 'ok') advance()
+        activity(row.text + ' · ' + ({ ok:'已完成', error:'失败', stopped:'已停止' }[outcome] || '结束状态未知'))
+      }
+      for (const list of [data.commands, data.tasks]) {
+        if (list?.length > 30) list.splice(list.findLastIndex(item => item.end != null), 1)
+      }
     }
   }
+  begin.nextTask = () => ++taskId
   stage('prepare')
   return {
     data, activity, stage, begin,
@@ -161,7 +179,8 @@ export function trackBuild({ system, job, model }, now = Date.now) {
       activity(progress.label + ' ' + progress.count + ' / ' + progress.total, 'git-' + progress.label)
     },
     event(type, name) {
-      if (type === 'tool/start' && Object.hasOwn(tools, name)) return activity(tools[name])
+      if (type === 'tool/start') return activity((Object.hasOwn(tools, name) ? tools[name] : '正在调用工具') + ' · ' + name)
+      if (type === 'tool/call') return
       if (!Object.hasOwn(events, type)) return
       if (type === 'tool/result' || type === 'assistant/message') advance()
       if (type === 'tool/result') data.tools++
