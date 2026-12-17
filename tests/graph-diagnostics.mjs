@@ -82,6 +82,12 @@ try {
   for (let n = 0; n < 100 && !failure; n++) await new Promise(resolve => setTimeout(resolve, 50))
   assert.equal(failure?.reason, 'git')
   assert.deepEqual(Object.keys(failure).sort(), ['lease', 'reason', 'sid'])
+  const progress = async cookie => (await fetch(bridge + '/vibe/_graph-progress', { headers: { cookie } })).json()
+  const local = await progress('desktop=test')
+  assert.equal(local.jobs[0].status, 'failed')
+  assert.match(local.jobs[0].message, /git fetch/)
+  assert.doesNotMatch(JSON.stringify(local), /private-repo|fake-token|lease|fixture/)
+  assert.deepEqual(await progress('desktop=other'), { jobs: [] })
   const path = 'systems/3/graph'
   const status = (await request(path)).job
   assert.match(status.stage, /git fetch.*认证/)

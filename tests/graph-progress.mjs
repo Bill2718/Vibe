@@ -1,0 +1,108 @@
+import assert from 'node:assert/strict'
+import { readFile } from 'node:fs/promises'
+import { chromium, expect } from '@playwright/test'
+import { build } from 'esbuild'
+import { trackBuild, gitProgress } from '../plugin/graph-progress.mjs'
+
+let at = Date.now() - 132000
+const test = trackBuild({
+  job: { id: 105, trigger: 'initialize', repos: [{ source: 'secret' }, {}], lease: 'secret' },
+  system: { id: 3, name: '生产质量管理系统', repo: { source: 'secret' } }, model: { model: 'deepseek-v4.1-flash-ext' },
+}, () => at)
+at += 4000
+test.stage('sync')
+test.repository(1)
+at += 26000
+test.activity('仓库 1 下载完成')
+test.repository(2)
+const parse = gitProgress(test.git)
+parse('remote: Counting objects:  99% (99/100)\rReceiving ob')
+at += 95000
+parse('jects:  72% (720/1000), 15.00 MiB | 2.31 MiB/s, secret\rReceiving objects: 173% (9000/1)\n')
+test.contact(true)
+assert.equal(test.data.git.percent, 72)
+assert.doesNotMatch(JSON.stringify(test.data), /secret/)
+const client = await readFile('plugin/client.js', 'utf8')
+const bundle = await build({
+  stdin: { contents: `
+    import React from 'react'
+    import {createRoot} from 'react-dom/client'
+    const root=createRoot(document.getElementById('app'))
+    window.__ModuleLoader__={load(m){m.factory(()=>React).apply({slots:{inject(_,fn){fn()},register(o,c){
+      if(o.name==='shell.overlay')root.render(React.createElement(c))
+    }}})}}
+    ${client}`, resolveDir: process.cwd() }, bundle: true, write: false,
+})
+const browser = await chromium.launch({ channel: 'chrome' })
+try {
+  const page = await browser.newPage({ viewport: { width: 1200, height: 780 } })
+  const errors = []
+  page.on('pageerror', e => errors.push(e.message))
+  let jobs = [test.data]
+  await page.route('**/*', route => {
+    const path = new URL(route.request().url()).pathname
+    if (path === '/vibe/_graph-progress.css') return route.fulfill({ path: 'plugin/graph-progress.css', contentType: 'text/css' })
+    if (path === '/vibe/_graph-progress') return route.fulfill({ json: { jobs } })
+    if (path === '/vibe/_desktop') return route.fulfill({ json: { desktop: true, address: 'test' } })
+    if (path === '/vibe/api/health') return route.fulfill({ json: { ok: true } })
+    return route.fulfill({ contentType: 'text/html', body: '<body style="background:#edf3f5"><div id="app"></div></body>' })
+  })
+  await page.goto('http://127.0.0.1:4447/?vibe=1')
+  await page.addScriptTag({ content: bundle.outputFiles[0].text })
+  const button = page.getByRole('button', { name: '查看建库进度' })
+  const panel = page.getByRole('dialog')
+  const snap = async name => {
+    await page.waitForTimeout(300)
+    if (process.env.VIBE_PROGRESS_SHOTS)
+      await panel.screenshot({ path: process.env.VIBE_PROGRESS_SHOTS + '/' + name + '.png', animations: 'disabled' })
+  }
+  await expect(button).toContainText('72%')
+  await button.click()
+  await expect(panel.getByRole('progressbar')).toHaveAttribute('value', '72')
+  await expect(panel).toContainText('2.31 MiB/s')
+  await snap('download')
+  at += 2000
+  test.stage('checkout')
+  at += 2000
+  test.stage('analysis')
+  for (let i = 0; i < 6; i++) {
+    at += 500
+    test.event('assistant/message')
+    test.event('tool/start', i === 5 ? 'grep' : 'read')
+    test.event('tool/result')
+  }
+  test.event('step/start')
+  await expect(panel.locator('.vg-here')).toContainText('分析代码结构')
+  await expect(panel.locator('.vg-counts')).toContainText('模型回复6')
+  await expect(panel).toContainText('正在搜索代码')
+  await snap('analysis')
+  const before = test.data.last
+  test.contact(true)
+  assert.equal(test.data.last, before)
+  for (const step of test.data.steps) {
+    if (step.start) step.start -= 120000
+    if (step.end) step.end -= 120000
+  }
+  for (const event of test.data.events) event.time -= 120000
+  test.data.start -= 120000
+  test.data.last -= 120000
+  at = Date.now()
+  test.contact(true)
+  await expect(panel).toContainText('等待进展')
+  await snap('waiting')
+  await page.keyboard.press('Escape')
+  await expect(panel).toBeHidden()
+  test.finish('failed', '模型会话未完成')
+  await expect(button).toContainText('失败')
+  await button.click()
+  await expect(panel).toContainText('模型会话未完成')
+  await snap('failure')
+  await page.setViewportSize({ width: 390, height: 780 })
+  assert.ok(await panel.evaluate(e => e.scrollWidth <= e.clientWidth))
+  jobs = []
+  await expect(button).toHaveCount(0)
+  assert.deepEqual(errors, [])
+  console.log('PASS real React overlay, Git progress, analysis counters, stall detection, collapse, failure, mobile and logout')
+} finally {
+  await browser.close()
+}

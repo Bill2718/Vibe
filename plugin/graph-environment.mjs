@@ -69,11 +69,15 @@ export async function checkProfile(graphAgent, model) {
 // Bind the legacy UI's confirmation POST to the model displayed by its GET.
 const reviewed = new Map()
 
-export async function handleGraphEnvironment(req, res, { home, graphAgent, target, session, sid, kick }) {
-  const send = (status, value) =>
-    res
+export async function handleGraphEnvironment(req, res, { home, graphAgent, target, session, sid, kick, checking }) {
+  let probe
+  const send = (status, value) => {
+    if (probe) probe.finish(status === 200 ? 'succeeded' : 'failed',
+      status === 200 ? '桌面模型检查通过' : '桌面模型检查未通过，请查看初始化提示')
+    return res
       .writeHead(status, { 'content-type': 'application/json', 'cache-control': 'no-store' })
       .end(JSON.stringify(value))
+  }
   try {
     if (!session || !['GET', 'POST'].includes(req.method)) return send(403, { error: '请在 DSH 登录' })
     const call = (path, body) =>
@@ -105,6 +109,7 @@ export async function handleGraphEnvironment(req, res, { home, graphAgent, targe
     if (!config || (config.systems && !config.systems.includes(sid)))
       return send(409, { error: '请检查本机建库引擎' })
     if (config.builtin) {
+      probe = checking?.(system)
       let confirmation
       try {
         await graphRuntime(config)

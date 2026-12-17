@@ -4,7 +4,7 @@ import { handleDelivery } from './delivery.mjs'
 import { handleGit } from './local-git.mjs'
 import { createGraphWorker } from './graph-worker.mjs'
 import { createHash } from 'node:crypto'
-import { realpathSync } from 'node:fs'
+import { readFileSync, realpathSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { request as http } from 'node:http'
 import { request as https } from 'node:https'
@@ -103,6 +103,14 @@ export async function apply(ctx) {
           res.writeHead(403, { 'content-type': 'application/json' }).end(JSON.stringify({ error: '请求来源无效，请从 DSH 工作台重新打开。' }))
           return
         }
+        if (req.url === '/vibe/_graph-progress.css' && req.method === 'GET')
+          return res.writeHead(200, { 'content-type': 'text/css', 'cache-control': 'no-cache' })
+            .end(readFileSync(new URL('./graph-progress.css', import.meta.url)))
+        if (req.url === '/vibe/_graph-progress') {
+          const jobs = key && req.method === 'GET' ? graphWorker.snapshot(key) : []
+          return res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' })
+            .end(JSON.stringify({ jobs }))
+        }
         if (req.url === '/vibe/_desktop') return config.handle(req, res, key)
         if (!target) return res.writeHead(503).end('请先配置 Vibe 服务地址')
         const connect = target.protocol === 'https:' ? https : http
@@ -129,6 +137,7 @@ export async function apply(ctx) {
         const environment = /^\/vibe\/api\/systems\/([1-9]\d*)\/local\/graph-environment$/.exec(req.url)
         if (environment && desktop && key) return handleGraphEnvironment(req, res, {
           home, graphAgent, target, session, sid: Number(environment[1]), kick: graphWorker.kick,
+          checking: system => graphWorker.checking(key, session, system),
         })
         const delivery = /^\/vibe\/api\/systems\/([1-9]\d*)\/local\/delivery\/([1-9]\d*)\/(push|verify)$/.exec(req.url)
         if (delivery && local) return handleDelivery(req, res, {
@@ -179,9 +188,17 @@ export async function apply(ctx) {
               void graphWorker?.kick()
               delete reply.headers['set-cookie']
             }
-            if (graphWorker && key && reply.statusCode === 200 && req.method === 'POST' &&
-                /^\/vibe\/api\/systems\/\d+\/graph\/(initialize|update|rebuild|owner)$/.test(req.url))
-              void graphWorker.kick()
+            const action = /^\/vibe\/api\/systems\/(\d+)\/graph\/(initialize|update|rebuild|owner|cancel)$/.exec(req.url)
+            if (graphWorker && key && session && reply.statusCode === 200 && req.method === 'POST' && action) {
+              if (action[2] === 'cancel') graphWorker.cancelled(key, Number(action[1]))
+              else {
+                void graphWorker.kick()
+                if (['initialize', 'rebuild'].includes(action[2]) && !reply.headers['content-encoding']) {
+                  void sendGraphStatus(reply, res, job => graphWorker.queued(key, session, Number(action[1]), job))
+                  return
+                }
+              }
+            }
             // Report the local handler's decision even if a gateway strips the upstream request header.
             if (desktop && req.url === '/vibe/api/me')
               reply.headers['x-vibe-desktop-session'] = key && session ? 'ready' : 'missing'
@@ -193,7 +210,7 @@ export async function apply(ctx) {
             const uid = headers['x-vibe-user']
             if (graph && graphWorker && key && session && /^[1-9]\d*$/.test(uid) &&
                 req.method === 'GET' && reply.statusCode === 200 && !reply.headers['content-encoding']) {
-              void sendGraphStatus(reply, res, data => graphWorker.annotate(target, uid, graph[1], data))
+              void sendGraphStatus(reply, res, data => graphWorker.annotate(target, uid, graph[1], data, key, session))
               return
             }
             res.writeHead(reply.statusCode, reply.headers)

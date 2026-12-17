@@ -28,7 +28,7 @@ export function graphSessions(ctx) {
     return { provider, model, ...(reasoningEffort ? { reasoningEffort } : {}) }
   }
 
-  async function run({ cwd, text, signal, model, probe = false }) {
+  async function run({ cwd, text, signal, model, onEvent, probe = false }) {
     signal.throwIfAborted()
     const current = selection()
     if (current.provider !== model.provider || current.model !== model.model)
@@ -46,7 +46,7 @@ export function graphSessions(ctx) {
     const { agent } = handle
     const cancel = () => agent.cancel({ kind: 'user' })
     signal.addEventListener('abort', cancel, { once: true })
-    let unguard
+    let unguard, stopEvents
     try {
       signal.throwIfAborted()
       await agent.whenIdle()
@@ -56,11 +56,15 @@ export function graphSessions(ctx) {
       unguard = service('tools').guard(exec => {
         if (exec.agent?.session?.id !== sessionId) return
         if (probe) return '模型检查不允许使用工具'
+        onEvent?.('tool/start', exec.name)
         if (/^(vibe_|schedule_|web_|plugin_manager|send_message|ask_user_question)/.test(exec.name))
           return '建库会话仅用于本地分析'
       })
       if (!probe) service('permissionPresets')?.set(session, 'workspace-write')
       const first = session.seq
+      if (onEvent && ctx.on) stopEvents = ctx.on('session/event', (owner, event) => {
+        if (owner === session) onEvent(event.type)
+      })
       agent.followup({
         id: randomUUID(), role: 'user', source: { kind: 'user' },
         content: [{ type: 'text', text }],
@@ -84,6 +88,7 @@ export function graphSessions(ctx) {
       if (reason !== 'completed') throw Error('建库会话未完成')
       return answer.trim()
     } finally {
+      if (typeof stopEvents === 'function') stopEvents()
       signal.removeEventListener('abort', cancel)
       try { await handle.dispose() } finally { if (typeof unguard === 'function') unguard() }
     }

@@ -1,0 +1,96 @@
+// Only fixed labels and numeric counters cross the desktop bridge. Never forward
+// Git output, model messages, tool arguments, leases or workspace paths.
+const gitLabels = {
+  'Receiving objects': '接收对象', 'Resolving deltas': '合并差异',
+  'Updating files': '写入文件', 'Checking out files': '检出文件',
+  'Counting objects': '统计对象', 'Compressing objects': '压缩对象',
+  'Filtering content': '过滤文件',
+}
+
+export function gitProgress(report) {
+  let partial = ''
+  return chunk => {
+    const lines = (partial + chunk).split(/[\r\n]/)
+    partial = lines.pop().slice(-512)
+    for (const line of lines) {
+      const match = /^(?:remote: )?([A-Za-z ]+):\s*(\d{1,3})%\s*\((\d+)\/(\d+)\)/.exec(line)
+      if (!match || !Object.hasOwn(gitLabels, match[1]) || +match[2] > 100 || +match[3] > +match[4] ||
+          !Number.isSafeInteger(+match[4]) || !+match[4]) continue
+      const transfer = /, (\d+(?:\.\d+)? (?:bytes|[KMG]iB)) \| (\d+(?:\.\d+)? (?:bytes|[KMG]iB)\/s)/.exec(line)
+      report({ label: gitLabels[match[1]], size: transfer?.[1], speed: transfer?.[2], percent: +match[2], count: +match[3], total: +match[4] })
+    }
+  }
+}
+
+const stages = {
+  prepare: '准备建库环境', sync: '下载代码', checkout: '检出代码', analysis: '分析代码结构',
+  domain: '生成业务图谱', validate: '校验图谱', upload: '上传并发布',
+}
+const tools = {
+  read: '正在读取文件', glob: '正在查找文件', grep: '正在搜索代码', edit: '正在编辑分析产物',
+  bash: '正在运行命令', write: '正在写入文件', skill: '正在加载技能', subagent: '正在启动子任务',
+  wait_agent: '等待子任务完成', todo_write: '正在更新分析计划',
+}
+const events = {
+  'turn/start': '原生会话已启动', 'step/start': '等待模型响应', 'assistant/message': '收到模型回复',
+  'tool/call': '正在执行分析工具', 'tool/result': '分析工具已返回', 'turn/end': '模型本轮结束',
+}
+
+export function trackBuild({ system, job, model }, now = Date.now) {
+  const start = now()
+  const data = {
+    id: job.id, sid: system.id, name: system.name || system.code || '系统 ' + system.id,
+    trigger: job.trigger, model: model?.model, start, last: start, contact: start,
+    status: 'running', steps: Object.entries(stages).map(([id, label]) => ({ id, label })),
+    repos: job.repos?.length || 1, events: [], tools: 0, replies: 0,
+  }
+  let current
+  function activity(text, kind = text) {
+    if (data.end) return
+    data.last = now()
+    if (data.events[0]?.kind === kind) data.events.shift()
+    data.events.unshift({ time: data.last, text, kind })
+    data.events.length = Math.min(data.events.length, 40)
+  }
+  function stage(id) {
+    if (data.end || current?.id === id) return
+    if (current) current.end = now()
+    current = data.steps.find(step => step.id === id)
+    current.start = now()
+    data.stage = id
+    delete data.git
+    activity(current.label)
+  }
+  stage('prepare')
+  return {
+    data, activity, stage,
+    contact(ok) {
+      if (data.end) return
+      if (ok) data.contact = now()
+      data.disconnected = !ok
+    },
+    repository(index) {
+      data.repo = index
+      delete data.git
+      activity('开始下载仓库 ' + index + ' / ' + data.repos)
+    },
+    git(progress) {
+      data.git = progress
+      activity(progress.label + ' ' + progress.count + ' / ' + progress.total, 'git-' + progress.label)
+    },
+    event(type, name) {
+      if (type === 'tool/start' && Object.hasOwn(tools, name)) return activity(tools[name])
+      if (!Object.hasOwn(events, type)) return
+      if (type === 'tool/result') data.tools++
+      if (type === 'assistant/message') data.replies++
+      activity(events[type])
+    },
+    finish(status, message) {
+      if (data.end) return
+      activity(message)
+      data.status = status
+      data.message = message
+      current.end = data.end = now()
+    },
+  }
+}

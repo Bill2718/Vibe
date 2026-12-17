@@ -80,6 +80,12 @@ export async function runWorker(plugin, admin, sid, fixtures, graphAgent) {
     console.log(graph.job, graph.stats)
     assert.equal(graph.job.status, 'succeeded')
     assert.equal(graph.version, 1)
+    if (worker.snapshot) {
+      const [progress] = worker.snapshot('isolated')
+      assert.equal(progress.status, 'succeeded')
+      assert.ok(progress.steps.every(step => step.end))
+      console.log('Graph progress', progress.replies, 'model messages,', progress.tools, 'tool results')
+    }
     await admin('systems/' + sid + '/graph/update', {})
     await worker.kick()
     const checked = await admin('systems/' + sid + '/graph')

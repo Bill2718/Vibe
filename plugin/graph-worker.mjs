@@ -1,3 +1,4 @@
+import { trackBuild } from './graph-progress.mjs'
 import { graphDiagnostics, GraphGitError } from './graph-diagnostics.mjs'
 import { approval } from './graph-session.mjs'
 import { createHash } from 'node:crypto'
@@ -10,6 +11,13 @@ const clock = 60_000
 
 export function createGraphWorker({ home, graphAgent, getTarget, sessions, fetchApi = fetch, build = buildGraph }) {
   const diagnostics = graphDiagnostics()
+  const history = new Map()
+  function remember(key, cookie, tracker) {
+    if (sessions.get(key) !== cookie) return
+    const jobs = history.get(key)?.cookie === cookie ? history.get(key).jobs : []
+    const keep = jobs.filter(j => j.id !== tracker.data.id && !(j.sid === tracker.data.sid && j.trigger === 'probe'))
+    history.set(key, { cookie, jobs: [tracker.data, ...keep].slice(0, 10) })
+  }
   let active = null
   let running = false
 
@@ -41,23 +49,29 @@ export function createGraphWorker({ home, graphAgent, getTarget, sessions, fetch
       String(sid),
     )
 
-  async function execute(target, key, cookie, sid, directory, config, job, model) {
+  async function execute(target, key, cookie, system, directory, config, job, model) {
+    const sid = system.id
+    const tracker = trackBuild({ system, job, model })
+    remember(key, cookie, tracker)
     const controller = new AbortController()
-    active = { target, key, cookie, controller }
+    active = { target, key, cookie, controller, sid, tracker }
     const signal = controller.signal
     const base = { sid, lease: job.lease }
     const step = async (name, payload) => {
       const attempts = ['progress', 'upload'].includes(name) ? 3 : 1
       for (let attempt = 1; ; attempt++) {
         try {
-          return await api(
+          const response = await api(
             target,
             cookie,
             'graph-agent/jobs/' + job.id + '/' + name,
             { ...base, ...payload },
             signal,
           )
+          tracker.contact(true)
+          return response
         } catch (error) {
+          tracker.contact(false)
           if (attempt >= attempts || signal.aborted || (error.status && error.status < 500)) throw error
           await delay(1000 * attempt, undefined, { signal })
         }
@@ -67,6 +81,7 @@ export function createGraphWorker({ home, graphAgent, getTarget, sessions, fetch
     let renewing = false
     let committed = false
     const stillAuthorized = () => getTarget()?.origin === target.origin && sessions.get(key) === cookie
+    const deadline = AbortSignal.timeout(90 * 60_000)
     const timer = setInterval(async () => {
       if (!stillAuthorized()) return controller.abort()
       if (renewing || committed) return
@@ -89,22 +104,35 @@ export function createGraphWorker({ home, graphAgent, getTarget, sessions, fetch
           command: runtime.command, args: config.args, version: config.version,
           ...(config.builtin ? { native: true, model } : {}),
         },
-        graphAgent,
-        signal: AbortSignal.any([signal, AbortSignal.timeout(90 * 60_000)]),
+        graphAgent, tracker,
+        signal: AbortSignal.any([signal, deadline]),
         progress: async (next) => {
           if (!stillAuthorized()) throw new Error('登录或服务已更改')
+          tracker.stage(next)
           stage = next
           await step('progress', { stage })
         },
         publish: async (payload) => {
           if (!stillAuthorized()) throw new Error('登录或服务已更改')
-          if (!payload.unchanged) await step('upload', payload)
+          if (!payload.unchanged) {
+            tracker.activity('上传业务图谱，共 ' + payload.graph.nodes.length + ' 个节点')
+            await step('upload', payload)
+            tracker.activity('服务端校验通过，正在发布')
+          }
           const result = await step('complete', { unchanged: !!payload.unchanged })
           committed = true
+          tracker.finish('succeeded', payload.unchanged ? '代码无变化，沿用已有版本' : '已发布 V' + result.version)
           return result
         },
       })
     } catch (error) {
+      const detail = error.cause instanceof GraphGitError ? error.cause.message
+        : deadline.aborted || error.cause?.name === 'TimeoutError' ? '建库超时，请检查当前步骤后重试'
+        : error.reason === 'model' ? '分析未完成，请检查桌面模型、工具权限和 UA 产物'
+        : error.reason === 'validation' ? '图谱校验未通过，请检查分析结果和仓库版本'
+        : tracker.data.stage === 'prepare' ? '环境准备失败，请重新检查本机 Node.js 和 UA'
+        : '建库未完成，请检查连接及系统知识库更新记录'
+      tracker.finish(signal.aborted ? 'stopped' : 'failed', signal.aborted ? '已停止，任务被取消或执行授权失效' : detail)
       if (stillAuthorized() && !committed && !signal.aborted) {
         if (error.cause instanceof GraphGitError)
           await diagnostics.save(directory, job.id, error.cause).catch(() => {})
@@ -152,7 +180,7 @@ export function createGraphWorker({ home, graphAgent, getTarget, sessions, fetch
               job.repo?.bindingId === bindingId &&
               JSON.stringify(job.repos?.map(r => r.bindingId) ?? [bindingId]) === JSON.stringify(system.repos?.map(r => r.bindingId) ?? [bindingId])
             )
-              await execute(target, key, cookie, sid, directory, config, job, model)
+              await execute(target, key, cookie, system, directory, config, job, model)
           } catch {
             // Lease expiry and fresh login recover interrupted work.
           }
@@ -167,10 +195,56 @@ export function createGraphWorker({ home, graphAgent, getTarget, sessions, fetch
 
   return {
     kick,
-    annotate(target, uid, sid, data) {
-      return diagnostics.annotate(workPath(target, uid, sid), data)
+    snapshot(key) {
+      const item = history.get(key)
+      return item && item.cookie === sessions.get(key) ? item.jobs : []
+    },
+    checking(key, cookie, system) {
+      const tracker = trackBuild({ system, job: { id: -system.id, trigger: 'probe', repos: system.repos } })
+      tracker.data.steps[0].label = '检查桌面模型'
+      tracker.activity('正在验证原生会话，尚未下载源码')
+      remember(key, cookie, tracker)
+      return tracker
+    },
+    queued(key, cookie, sid, job) {
+      if (job.status !== 'queued' || !Number.isSafeInteger(job.id)) return
+      if (history.get(key)?.jobs.some(item => item.id === job.id)) return
+      const tracker = trackBuild({ system: { id: sid }, job })
+      tracker.data.status = 'queued'
+      tracker.data.steps[0].start = undefined
+      tracker.data.events = []
+      tracker.activity('任务已提交，等待桌面端领取')
+      remember(key, cookie, tracker)
+    },
+    cancelled(key, sid) {
+      const pending = history.get(key)?.jobs.find(job => job.sid === sid && job.status === 'queued')
+      if (pending) Object.assign(pending, { status: 'stopped', end: Date.now(), message: '已取消排队' })
+      if (active?.key === key && active.sid === sid) {
+        active.tracker.finish('stopped', '任务已取消')
+        active.controller.abort()
+      }
+    },
+    async annotate(target, uid, sid, data, key, cookie) {
+      await diagnostics.annotate(workPath(target, uid, sid), data)
+      const job = data.job
+      if (!job || sessions.get(key) !== cookie || String(data.ownerId) !== String(uid)) return
+      if (job.status === 'queued') this.queued(key, cookie, Number(sid), job)
+      // A queued task may have been picked up or cancelled on another desktop.
+      const pending = this.snapshot(key).find(item => item.id === job.id && item.status === 'queued')
+      if (!pending) return
+      pending.contact = Date.now()
+      if (job.status === 'running') {
+        pending.remote = true
+        pending.events = [{ time: pending.contact, text: '服务端进度 · ' + job.stage }]
+      } else if (['succeeded', 'failed', 'cancelled'].includes(job.status)) {
+        pending.end = pending.contact
+        pending.status = job.status === 'cancelled' ? 'stopped' : job.status
+        pending.message = job.stage
+        pending.events.unshift({ time: pending.end, text: job.stage })
+      }
     },
     invalidate() {
+      for (const [key, item] of history) if (sessions.get(key) !== item.cookie) history.delete(key)
       if (
         active &&
         (getTarget()?.origin !== active.target.origin || sessions.get(active.key) !== active.cookie)

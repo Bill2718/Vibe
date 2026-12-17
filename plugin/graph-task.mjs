@@ -31,4 +31,5 @@ export async function checkArtifact(cwd, stage) {
   const artifact = stage === 'structural' ? 'knowledge-graph.json' : 'domain-graph.json'
   const output = JSON.parse(await readFile(join(cwd, '.ua', artifact), 'utf8'))
   if (!output.nodes?.length || output.analysis?.status === 'partial') throw Error('UA 分析未完成')
+  return output.nodes.length
 }

@@ -1,3 +1,4 @@
+import { gitProgress } from './graph-progress.mjs'
 import { GraphGitError, gitError, gitOptions } from './graph-diagnostics.mjs'
 import { graphTask, checkArtifact } from './graph-task.mjs'
 import { createHash } from 'node:crypto'
@@ -8,7 +9,7 @@ import { delimiter, isAbsolute, join } from 'node:path'
 
 const hash = (value) => createHash('sha256').update(value).digest('hex')
 
-export function runGraphCommand(command, args, { cwd, signal, input, capture = false, node, operation, repo } = {}) {
+export function runGraphCommand(command, args, { cwd, signal, input, capture = false, node, operation, repo, onProgress } = {}) {
   return new Promise((resolve, reject) => {
     signal?.throwIfAborted()
     const group = process.platform !== 'win32'
@@ -20,7 +21,11 @@ export function runGraphCommand(command, args, { cwd, signal, input, capture = f
       ...(git ? { env: { ...process.env, LC_ALL: 'C' } } : {}),
     })
     let stderr = ''
-    child.stderr?.on('data', chunk => { stderr = (stderr + chunk.toString()).slice(-8192) })
+    const parse = onProgress && gitProgress(onProgress)
+    child.stderr?.on('data', chunk => {
+      stderr = (stderr + chunk.toString()).slice(-8192)
+      parse?.(chunk.toString())
+    })
     const cancel = () => {
       try {
         if (group && child.pid) process.kill(-child.pid, 'SIGTERM')
@@ -206,6 +211,7 @@ export async function buildGraph({
   job,
   runner,
   graphAgent,
+  tracker,
   progress,
   publish,
   signal,
@@ -237,6 +243,7 @@ export async function buildGraph({
     const git = (args, input) =>
       run('git', ['-c', 'core.hooksPath=/dev/null', '-c', 'protocol.file.allow=never', ...args], {
         cwd: directory,
+        onProgress: ['fetch', 'checkout'].includes(args[0]) ? tracker?.git : undefined,
         input, signal, repo: repoIndex, operation: args[0] === '-c' ? 'commit-tree' : args[0],
         capture: true,
       })
@@ -248,8 +255,10 @@ export async function buildGraph({
     const prefixes = []
     for (const [index, repo] of repos.entries()) {
       if (joint) repoIndex = index + 1
-      await git(['fetch', '--no-tags', '--no-recurse-submodules', '--', repo.source, 'refs/heads/' + repo.branch])
+      tracker?.repository(index + 1)
+      await git(['fetch', '--progress', '--no-tags', '--no-recurse-submodules', '--', repo.source, 'refs/heads/' + repo.branch])
       const revision = await git(['rev-parse', 'FETCH_HEAD^{commit}'])
+      tracker?.activity('仓库 ' + (index + 1) + ' 下载完成')
       commits.push({ bindingId: repo.bindingId, sha: revision })
       if (joint) {
         const tree = await git(['rev-parse', revision + '^{tree}'])
@@ -319,7 +328,9 @@ export async function buildGraph({
     if (tree) throw new GraphGitError('workspace', 'reserved')
     operation = 'clean'
     if (full) for (const name of artifacts) await rm(join(directory, name), { force: true, recursive: true })
-    await git(['checkout', '--quiet', '--detach', sha])
+    tracker?.stage('checkout')
+    await git(['checkout', '--progress', '--detach', sha])
+    tracker?.activity('代码已检出')
     // An interrupted candidate must never become the next incremental baseline.
     await rm(baselinePath, { force: true })
     reason = 'model'
@@ -329,8 +340,10 @@ export async function buildGraph({
       const mode = full ? 'full' : 'incremental'
       if (runner.native) {
         const text = await graphTask(runner.args[1], stage, mode)
-        await graphAgent.run({ cwd: directory, text, model: runner.model, signal })
-        await checkArtifact(directory, stage)
+        tracker?.activity('正在创建桌面原生会话')
+        await graphAgent.run({ cwd: directory, text, model: runner.model, signal, onEvent: tracker?.event })
+        const count = await checkArtifact(directory, stage)
+        tracker?.activity((stage === 'domain' ? '业务图谱' : '结构图') + '已生成，共 ' + count + ' 个节点')
       } else {
         await run(runner.command, [...runner.args, stage, mode], { cwd: directory, signal })
       }
