@@ -57,10 +57,10 @@ node tests/gantt.mjs
 
 ## 服务端离线发布
 
-默认同时交付 Linux AMD64 一键部署完整包、旧版 Dist 补充包、仅含 `deploy.sh` 的脚本补丁与外层 SHA256SUMS。外网准备应用依赖，内网使用企业 Nginx 基础镜像封装后推送 Harbor。大小随版本变化，首版约 67 MiB。
+默认交付两个 ZIP 和一份外层 `SHA256SUMS`。完整包用于首次部署和应用升级，脚本补丁只替换 `deploy.sh`，不得覆盖用户配置。
 
-1. 从本次发布的源码提交构建，在具备 Docker Buildx、Git、Helm 3、zip 和 shasum 的联网构建机上执行 `bash scripts/package-offline.sh`。新构建使用唯一的 IMAGE_TAG，同一提交再次发布可用 `VIBE_OFFLINE_TAG` 指定新标签。仅在需要备用成品镜像时设置 `WITH_NGINX=1`。
-2. 检查 `output/Vibe-dist-…-amd64.zip` 包含 `deploy.sh`、空白 `vibe.env` 和 `vibe.env.example`、`dist-deployment.md`、`vibe-dist-prod.example.yaml`、Dockerfile、dist.tar.gz、IMAGE_TAG、Chart 和内部 SHA256SUMS。不要打包生产凭据。
-3. 执行 `bash tests/one-click.sh 路径/Dist包.zip` 检查一键部署流程（模拟远端服务）。在空目录解压并校验，按[部署手册](docs/dist-deployment.md)用预先准备好的 Nginx 镜像禁网构建。使用测试配置验证 Helm 渲染，再从仓库根目录执行 `VIBE_IMAGE=本地镜像标签 bash tests/offline-nginx.sh`。测试机需预装脚本使用的 PostgreSQL 和 Node 客户端镜像。
-4. 用补充包 `Vibe-one-click-addon.zip` 在旧版 Dist 的干净解压目录验证 `./deploy.sh --check`。它只包含启动器、配置模板和说明，不含应用和 Chart。确认两个 ZIP 中的 vibe.env 与空白模板一致，提醒用户解压时保留已有配置。
-5. 将三个 ZIP 和打包脚本生成的外层 `SHA256SUMS` 上传到对应提交的 GitHub Release。更新 README 的完整包、补充包、脚本补丁、校验文件和版本说明链接，回下载核对校验值。保留历史版本和原始校验文件。
+1. 在安装了 Docker Buildx、Git、Helm 3、zip 和 shasum 的联网构建机上，从发布提交执行 `bash scripts/package-offline.sh`。同一提交再次构建可通过 `VIBE_OFFLINE_TAG` 指定新标签。只有需要兼容首版 Dist 或交付成品镜像时，才分别设置 `WITH_LEGACY_ADDON=1` 或 `WITH_NGINX=1`。
+2. 以本次生成的 `output/SHA256SUMS` 为文件清单。确认 `Vibe-dist-…-amd64.zip` 中的 `vibe.env` 与空白模板一致，`Vibe-shell-patch.zip` 仅包含 `deploy.sh`，且与完整包中的脚本一致。不要上传历史残留文件或生产凭据。
+3. 执行 `bash tests/one-click.sh 路径/Dist包.zip` 检查一键部署流程（模拟远端服务）。按[部署手册](docs/dist-deployment.md)禁网构建后，执行 `VIBE_IMAGE=本地镜像标签 bash tests/offline-nginx.sh` 验证应用。测试机需预装脚本使用的 PostgreSQL 和 Node 客户端镜像。
+4. 在上一版一键部署目录副本中填入测试配置，替换补丁脚本，执行 `bash deploy.sh --check`，确认原配置未被修改。
+5. 将清单列出的 ZIP 和 `SHA256SUMS` 上传到对应提交的 GitHub Release。同步更新 README 的完整包、补丁包、校验文件和版本说明链接，核对部署步骤。发布后从首页直链回下载并校验摘要。保留历史版本及其原始校验文件。

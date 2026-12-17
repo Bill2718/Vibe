@@ -41,21 +41,26 @@ archive() {
   echo "$target"
 }
 archive dist
-# The add-on upgrades the launcher only. Never include live settings or the old package manifest.
+# Always ship a launcher-only patch. The legacy bootstrap add-on is opt-in.
+artifacts=("Vibe-dist-$tag-amd64.zip" Vibe-shell-patch.zip)
 (
   staging=$(mktemp -d "$out/.addon.XXXXXX")
-  cp vibe.env.example "$staging/vibe.env"
-  chmod 600 "$staging/vibe.env"
-  zip -q "$staging/addon.zip" deploy.sh vibe.env.example README.md
-  (cd "$staging" && zip -q addon.zip vibe.env)
-  mv "$staging/addon.zip" "$out/../Vibe-one-click-addon.zip"
-  # Existing installations can replace the launcher without touching vibe.env.
   zip -q "$staging/patch.zip" deploy.sh
   mv "$staging/patch.zip" "$out/../Vibe-shell-patch.zip"
-  rm "$staging/vibe.env"
+  if [[ ${WITH_LEGACY_ADDON:-0} == 1 ]]; then
+    cp vibe.env.example "$staging/vibe.env"
+    chmod 600 "$staging/vibe.env"
+    zip -q "$staging/addon.zip" deploy.sh vibe.env.example README.md
+    (cd "$staging" && zip -q addon.zip vibe.env)
+    mv "$staging/addon.zip" "$out/../Vibe-one-click-addon.zip"
+    rm "$staging/vibe.env"
+  fi
   rmdir "$staging"
 )
-artifacts=("Vibe-dist-$tag-amd64.zip" Vibe-one-click-addon.zip Vibe-shell-patch.zip)
+if [[ ${WITH_LEGACY_ADDON:-0} == 1 ]]; then
+  artifacts+=(Vibe-one-click-addon.zip)
+  echo "$out/../Vibe-one-click-addon.zip"
+fi
 if [[ ${WITH_NGINX:-0} == 1 ]]; then
   docker build --network=none --pull=false --platform linux/amd64 \
     --build-arg NGINX_IMAGE="${NGINX_IMAGE:-nginx:stable-alpine}" -t "vibe:$tag" .
@@ -65,6 +70,5 @@ if [[ ${WITH_NGINX:-0} == 1 ]]; then
   artifacts+=("Vibe-complete-$tag-amd64.zip")
 fi
 (cd "$out/.." && shasum -a 256 "${artifacts[@]}" > SHA256SUMS)
-echo "$out/../Vibe-one-click-addon.zip"
 echo "$out/../Vibe-shell-patch.zip"
 echo "$out/../SHA256SUMS"
