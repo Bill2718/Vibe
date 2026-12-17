@@ -1,0 +1,31 @@
+# 复制到项目外再填写。不要提交生产配置。
+image:
+  repository: "" # harbor.example.com/team/vibe
+  tag: "" # 留空使用 Chart 的 appVersion
+  pullSecret: "" # 同命名空间的 Harbor 拉取凭据，公开项目可留空
+
+ingress:
+  host: "" # vibe.example.com，不含协议、路径或端口
+  className: "" # 空表示集群默认 IngressClass
+  tlsSecret: "" # 同命名空间的 TLS 证书
+  annotations: {}
+  # nginx.ingress.kubernetes.io/proxy-body-size: "110m"
+
+database:
+  # 方式一：无凭据的地址 + 原始用户名、密码，或仅填含凭据的完整 URI
+  url: "" # postgresql://db.example.com:5432/vibe?sslmode=verify-full
+  username: ""
+  password: ""
+  # 方式二：已有 Secret，键 VIBE_DATABASE_URL。此时上面三项留空。
+  existingSecret: ""
+  # 内部 CA 可放在同命名空间 Secret 的 ca.crt 中
+  caSecret: ""
+
+storage:
+  # 填已有 NFS PVC，或填写下方 NFS 服务器和专用导出路径，二选一
+  existingClaim: ""
+  nfs:
+    server: ""
+    path: ""
+
+resources: {}

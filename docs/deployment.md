@@ -25,6 +25,10 @@ npm run start:web
 
 启动后用浏览器访问工作台。使用完毕后执行 `npm stop` 停止。已有独立 PostgreSQL 时，可通过 `VIBE_DATABASE_URL` 指向该数据库。自定义端口时设置 `VIBE_PORT`。这些配置在重启时也要保持一致。
 
+## Kubernetes 部署
+
+已有 Harbor、NFS、Ingress 和外部 PostgreSQL 时，使用 [Rancher 与 Helm 部署指南](kubernetes.md) 和 [配置模板](../deploy/helm/vibe/values.yaml)。
+
 ## 服务器部署
 
 部署机需要 Docker、Compose、指向服务器的域名和可用的 HTTPS 证书。下例的 Caddy 负责 HTTPS。企业已有 HTTPS 网关时，可用该网关转发至应用端口，并保留外部 Host。数据库及 Node 应用通过容器网络访问。
