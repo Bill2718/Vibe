@@ -27,7 +27,7 @@ npm run start:web
 
 ## Kubernetes 部署
 
-内网默认按 [Dist 离线包部署与升级](dist-deployment.md)发布，使用[生产配置示例](../deploy/examples/vibe-dist-prod.example.yaml)。
+内网默认使用 [Dist 一键部署](one-click.md)，编辑 [vibe.env](../deploy/offline/vibe.env.example) 后运行 `./deploy.sh`。也可按[手动部署手册](dist-deployment.md)使用[生产配置示例](../deploy/examples/vibe-dist-prod.example.yaml)。
 
 首次从源码部署请按[从克隆代码到上线的操作手册](kubernetes-from-clone.md)执行，并复制[生产配置示例](../deploy/examples/vibe-prod.example.yaml)。
 

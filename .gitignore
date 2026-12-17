@@ -13,3 +13,6 @@ web/editor-chunks/
 
 # Local delivery archives and walkthrough captures
 /output/
+
+# Operator configuration may contain private registry and database credentials.
+vibe.env

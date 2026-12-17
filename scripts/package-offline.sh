@@ -15,24 +15,52 @@ docker run --rm --platform linux/amd64 --user 0:0 --network none \
 mv "$out/dist.tar.gz.tmp" "$out/dist.tar.gz"
 cp deploy/offline/Dockerfile deploy/examples/vibe-prod.example.yaml deploy/helm/vibe/values.yaml "$out/"
 helm package deploy/helm/vibe -d "$out"
-cp docs/offline-nginx.md "$out/README.md"
-cp docs/dist-deployment.md deploy/examples/vibe-dist-prod.example.yaml "$out/"
+cp docs/offline-nginx.md "$out/offline-nginx.md"
+cp docs/one-click.md "$out/README.md"
+cp deploy/offline/{deploy.sh,deploy.py,vibe.env.example} "$out/"
+chmod +x "$out/deploy.sh"
+sed 's/(one-click.md)/(README.md)/g' docs/dist-deployment.md > "$out/dist-deployment.md"
+cp deploy/examples/vibe-dist-prod.example.yaml "$out/"
 chart="vibe-$(awk '/^version:/ {print $2}' deploy/helm/vibe/Chart.yaml).tgz"
 printf '*\n!dist.tar.gz\n!Dockerfile\n' > "$out/.dockerignore"
 cd "$out"
-files=(Dockerfile .dockerignore README.md dist-deployment.md IMAGE_TAG dist.tar.gz values.yaml vibe-prod.example.yaml vibe-dist-prod.example.yaml "$chart")
+files=(Dockerfile .dockerignore README.md offline-nginx.md deploy.sh deploy.py vibe.env.example dist-deployment.md IMAGE_TAG dist.tar.gz values.yaml vibe-prod.example.yaml vibe-dist-prod.example.yaml "$chart")
 archive() {
   local target="$out/../Vibe-$1-$tag-amd64.zip"
   shasum -a 256 "${files[@]}" > SHA256SUMS
-  zip -0 -q "$target.tmp.zip" SHA256SUMS "${files[@]}"
-  mv "$target.tmp.zip" "$target"
+  # Include only a fresh blank config, never an operator's existing vibe.env.
+  local staging
+  staging=$(mktemp -d "$out/.archive.XXXXXX")
+  cp vibe.env.example "$staging/vibe.env"
+  chmod 600 "$staging/vibe.env"
+  zip -0 -q "$staging/package.zip" SHA256SUMS "${files[@]}"
+  (cd "$staging" && zip -0 -q package.zip vibe.env)
+  mv "$staging/package.zip" "$target"
+  rm "$staging/vibe.env"
+  rmdir "$staging"
   echo "$target"
 }
 archive dist
+# The add-on upgrades the launcher only. Never include live settings or the old package manifest.
+(
+  staging=$(mktemp -d "$out/.addon.XXXXXX")
+  cp vibe.env.example "$staging/vibe.env"
+  chmod 600 "$staging/vibe.env"
+  zip -q "$staging/addon.zip" deploy.sh deploy.py vibe.env.example README.md
+  (cd "$staging" && zip -q addon.zip vibe.env)
+  mv "$staging/addon.zip" "$out/../Vibe-one-click-addon.zip"
+  rm "$staging/vibe.env"
+  rmdir "$staging"
+)
+artifacts=("Vibe-dist-$tag-amd64.zip" Vibe-one-click-addon.zip)
 if [[ ${WITH_NGINX:-0} == 1 ]]; then
   docker build --network=none --pull=false --platform linux/amd64 \
     --build-arg NGINX_IMAGE="${NGINX_IMAGE:-nginx:stable-alpine}" -t "vibe:$tag" .
   docker save --platform linux/amd64 "vibe:$tag" | gzip > vibe-nginx-amd64.tar.gz
   files+=(vibe-nginx-amd64.tar.gz)
   archive complete
+  artifacts+=("Vibe-complete-$tag-amd64.zip")
 fi
+(cd "$out/.." && shasum -a 256 "${artifacts[@]}" > SHA256SUMS)
+echo "$out/../Vibe-one-click-addon.zip"
+echo "$out/../SHA256SUMS"

@@ -1,5 +1,7 @@
 # Vibe Dist 离线包生产部署手册
 
+**优先使用[一键部署](one-click.md)。** 含 deploy.sh 的包只需编辑 vibe.env 并执行 `./deploy.sh`。下文保留给需要手动操作或排查故障的人员。
+
 适用于 Linux AMD64、企业 Nginx 基础镜像、Harbor、Rancher 管理的 Kubernetes 集群、外置 PostgreSQL 和 NFS。首个 Dist 版本约 67 MiB。后续请按文件名 `Vibe-dist-…-amd64.zip` 识别版本，大小可能变化。
 
 **发布流程**　外网下载并校验 → 内网用企业 Nginx 镜像封装 → 推送 Harbor → 填写独立生产配置 → Helm 安装 → 验收。
