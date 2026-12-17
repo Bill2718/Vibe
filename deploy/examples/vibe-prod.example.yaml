@@ -1,0 +1,15 @@
+image:
+  repository: "harbor.example.com/team/vibe"
+  pullSecret: "harbor-pull"
+ingress:
+  host: "vibe.example.com"
+  className: "nginx"
+  tlsSecret: "vibe-tls"
+  annotations:
+    nginx.ingress.kubernetes.io/proxy-body-size: "110m"
+database:
+  existingSecret: "vibe-postgres"
+storage:
+  nfs:
+    server: "nfs.example.com"
+    path: "/exports/vibe"

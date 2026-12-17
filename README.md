@@ -41,7 +41,9 @@ npm ci
 npm run start:web
 ```
 
-打开 [浏览器工作台](http://127.0.0.1:4671/vibe/)，首次账号见 `.local/access.txt`。执行 `npm stop` 停止。服务器可使用 [Kubernetes / Rancher](docs/kubernetes.md) 或 Docker Compose，详见[服务端与 DSH 插件部署](docs/deployment.md)。升级旧库前先[备份和验证迁移](docs/migrations.md)。
+打开 [浏览器工作台](http://127.0.0.1:4671/vibe/)，首次账号见 `.local/access.txt`。执行 `npm stop` 停止。从源码上线请看[从 GitHub 克隆到 Rancher 上线](docs/kubernetes-from-clone.md)和[配置示例](deploy/examples/vibe-prod.example.yaml)。
+
+服务器可使用 [Kubernetes / Rancher](docs/kubernetes.md) 或 Docker Compose，详见[服务端与 DSH 插件部署](docs/deployment.md)。升级旧库前先[备份和验证迁移](docs/migrations.md)。
 
 **DSH 联合体验** 另需 pnpm 和 DSH。首次安装请看[环境准备](docs/getting-started.md)。
 
