@@ -187,6 +187,15 @@ export async function apply(ctx) {
               reply.headers['x-vibe-desktop-session'] = key && session ? 'ready' : 'missing'
             if (bind && req.url === '/vibe/api/me') reply.headers['x-vibe-sessions'] = '1'
             if (bind && desktop && req.url === '/vibe/api/me') reply.headers['x-vibe-development'] = '1'
+            // The upstream authenticates X-Vibe-User before returning graph status.
+            // Only augment successful local desktop reads, never the server's records.
+            const graph = /^\/vibe\/api\/systems\/([1-9]\d*)\/graph(?:\/jobs(?:\/\d+)?)?$/.exec(req.url)
+            const uid = headers['x-vibe-user']
+            if (graph && graphWorker && key && session && /^[1-9]\d*$/.test(uid) &&
+                req.method === 'GET' && reply.statusCode === 200 && !reply.headers['content-encoding']) {
+              void sendGraphStatus(reply, res, data => graphWorker.annotate(target, uid, graph[1], data))
+              return
+            }
             res.writeHead(reply.statusCode, reply.headers)
             reply.on('error', () => res.destroy())
             reply.pipe(res)
@@ -206,4 +215,25 @@ export async function apply(ctx) {
       },
     }),
   )
+}
+
+async function sendGraphStatus(reply, res, annotate) {
+  try {
+    const chunks = []
+    for await (const chunk of reply) chunks.push(chunk)
+    let body = Buffer.concat(chunks)
+    try {
+      const data = JSON.parse(body)
+      await annotate(data)
+      body = Buffer.from(JSON.stringify(data))
+    } catch {
+      // Preserve the original status when a local diagnostic is unavailable.
+    }
+    const headers = { ...reply.headers, 'cache-control': 'no-store', 'content-length': body.length }
+    delete headers['transfer-encoding']
+    delete headers.etag
+    res.writeHead(200, headers).end(body)
+  } catch {
+    res.destroy()
+  }
 }

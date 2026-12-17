@@ -1,3 +1,4 @@
+import { GraphGitError, gitError, gitOptions } from './graph-diagnostics.mjs'
 import { graphTask, checkArtifact } from './graph-task.mjs'
 import { createHash } from 'node:crypto'
 import { dshCommand } from './dsh-command.mjs'
@@ -7,13 +8,19 @@ import { delimiter, isAbsolute, join } from 'node:path'
 
 const hash = (value) => createHash('sha256').update(value).digest('hex')
 
-export function runGraphCommand(command, args, { cwd, signal, input, capture = false, node } = {}) {
+export function runGraphCommand(command, args, { cwd, signal, input, capture = false, node, operation, repo } = {}) {
   return new Promise((resolve, reject) => {
     signal?.throwIfAborted()
     const group = process.platform !== 'win32'
     const [program, params] = command === 'dsh' ? dshCommand(args) : [command, args]
     const executable = program === 'node' ? (node || process.execPath) : program
-    const child = spawn(executable, params, { cwd, detached: group, stdio: ['pipe', 'pipe', 'ignore'] })
+    const git = command === 'git' && operation
+    const child = spawn(executable, git ? gitOptions(params) : params, {
+      cwd, detached: group, stdio: ['pipe', 'pipe', git ? 'pipe' : 'ignore'],
+      ...(git ? { env: { ...process.env, LC_ALL: 'C' } } : {}),
+    })
+    let stderr = ''
+    child.stderr?.on('data', chunk => { stderr = (stderr + chunk.toString()).slice(-8192) })
     const cancel = () => {
       try {
         if (group && child.pid) process.kill(-child.pid, 'SIGTERM')
@@ -29,12 +36,13 @@ export function runGraphCommand(command, args, { cwd, signal, input, capture = f
     })
     child.stdin.on('error', () => {})
     child.stdin.end(input)
-    child.on('error', reject)
+    child.on('error', error => reject(git ? gitError(operation, error.code, '', repo) : error))
     child.on('close', (code) => {
       signal?.removeEventListener('abort', cancel)
-      if (signal?.aborted) reject(signal.reason)
+      if (signal?.aborted) reject(git && signal.reason?.name === 'TimeoutError'
+        ? new GraphGitError(operation, 'timeout', undefined, repo) : signal.reason)
       else if (code === 0) resolve(output.trim())
-      else reject(new Error('建库命令执行失败'))
+      else reject(git ? gitError(operation, code, stderr, repo) : new Error('建库命令执行失败'))
     })
   })
 }
@@ -204,6 +212,8 @@ export async function buildGraph({
   run = runGraphCommand,
 }) {
   let reason = 'git'
+  let operation = 'config'
+  let repoIndex
   try {
     const { source, branch } = job.repo
     const repos = job.repos ?? [job.repo]
@@ -221,11 +231,13 @@ export async function buildGraph({
       )
         throw new Error('仓库来源或分支无效')
     }
+    operation = 'mkdir'
     await mkdir(directory, { recursive: true, mode: 0o700 })
+    operation = 'workspace'
     const git = (args, input) =>
       run('git', ['-c', 'core.hooksPath=/dev/null', '-c', 'protocol.file.allow=never', ...args], {
         cwd: directory,
-        input, signal,
+        input, signal, repo: repoIndex, operation: args[0] === '-c' ? 'commit-tree' : args[0],
         capture: true,
       })
     await progress('sync')
@@ -234,7 +246,8 @@ export async function buildGraph({
     const commits = []
     const trees = []
     const prefixes = []
-    for (const repo of repos) {
+    for (const [index, repo] of repos.entries()) {
+      if (joint) repoIndex = index + 1
       await git(['fetch', '--no-tags', '--no-recurse-submodules', '--', repo.source, 'refs/heads/' + repo.branch])
       const revision = await git(['rev-parse', 'FETCH_HEAD^{commit}'])
       commits.push({ bindingId: repo.bindingId, sha: revision })
@@ -246,6 +259,7 @@ export async function buildGraph({
         await git(['update-ref', 'refs/vibe/' + prefix, revision])
       }
     }
+    repoIndex = undefined
     let sha = commits[0].sha
     if (joint) {
       const tree = await git(['mktree'], trees.sort().join('\n') + '\n')
@@ -264,7 +278,7 @@ export async function buildGraph({
       .catch(() => null)
     const artifacts = ['.ua', '.understand-anything']
     const clean = await git(['status', '--porcelain', '--untracked-files=no'])
-    if (clean) throw new Error('建库目录存在未提交变更')
+    if (clean) throw new GraphGitError('workspace', 'dirty')
     const graphDirectory = (
       await Promise.all(
         artifacts.map(async (name) =>
@@ -302,7 +316,8 @@ export async function buildGraph({
       baseline?.configDigest !== configDigest
     if (!full && sha === job.sha) return await publish({ unchanged: true })
     const tree = await git(['ls-tree', '--name-only', sha, '--', ...artifacts])
-    if (tree) throw new Error('仓库包含保留的图谱目录')
+    if (tree) throw new GraphGitError('workspace', 'reserved')
+    operation = 'clean'
     if (full) for (const name of artifacts) await rm(join(directory, name), { force: true, recursive: true })
     await git(['checkout', '--quiet', '--detach', sha])
     // An interrupted candidate must never become the next incremental baseline.
@@ -361,6 +376,11 @@ export async function buildGraph({
     await writeFile(baselinePath, JSON.stringify({ sha, configDigest }), { mode: 0o600 })
     return response
   } catch (cause) {
-    throw Object.assign(new Error('知识库任务失败', { cause }), { reason })
+    let failure = cause
+    if (reason === 'git' && !signal?.aborted && !(cause instanceof GraphGitError)) {
+      if (operation === 'config') failure = new GraphGitError('config', 'config')
+      else if (cause?.code) failure = gitError(operation, cause.code)
+    }
+    throw Object.assign(new Error('知识库任务失败', { cause: failure }), { reason })
   }
 }

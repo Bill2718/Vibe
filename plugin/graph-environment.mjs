@@ -1,3 +1,4 @@
+import { GraphGitError } from './graph-diagnostics.mjs'
 import { createHash } from 'node:crypto'
 import { approval } from './graph-session.mjs'
 import { mkdtemp, rm } from 'node:fs/promises'
@@ -13,7 +14,7 @@ export async function inspectEnvironment(home, sid, primary, repos = [primary], 
       await test()
       checks.push({ name, ok: true })
     } catch (error) {
-      if (error instanceof GraphConfigError) detail = error.message
+      if (error instanceof GraphConfigError || error instanceof GraphGitError) detail = error.message
       checks.push({ name, ok: false, detail })
     }
   }
@@ -39,7 +40,7 @@ export async function inspectEnvironment(home, sid, primary, repos = [primary], 
     await runGraphCommand(
       'git',
       ['ls-remote', '--exit-code', '--heads', '--', repo.source, 'refs/heads/' + repo.branch],
-      { signal: AbortSignal.timeout(30000) },
+      { operation: 'ls-remote', signal: AbortSignal.timeout(30000) },
     )
   })
   return {

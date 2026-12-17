@@ -1,3 +1,4 @@
+import { graphDiagnostics, GraphGitError } from './graph-diagnostics.mjs'
 import { approval } from './graph-session.mjs'
 import { createHash } from 'node:crypto'
 import { join } from 'node:path'
@@ -8,6 +9,7 @@ const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i
 const clock = 60_000
 
 export function createGraphWorker({ home, graphAgent, getTarget, sessions, fetchApi = fetch, build = buildGraph }) {
+  const diagnostics = graphDiagnostics()
   let active = null
   let running = false
 
@@ -104,6 +106,8 @@ export function createGraphWorker({ home, graphAgent, getTarget, sessions, fetch
       })
     } catch (error) {
       if (stillAuthorized() && !committed && !signal.aborted) {
+        if (error.cause instanceof GraphGitError)
+          await diagnostics.save(directory, job.id, error.cause).catch(() => {})
         await step('fail', { reason: error.reason ?? 'unknown' }).catch(() => {})
       }
     } finally {
@@ -163,6 +167,9 @@ export function createGraphWorker({ home, graphAgent, getTarget, sessions, fetch
 
   return {
     kick,
+    annotate(target, uid, sid, data) {
+      return diagnostics.annotate(workPath(target, uid, sid), data)
+    },
     invalidate() {
       if (
         active &&
