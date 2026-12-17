@@ -146,6 +146,47 @@ try {
     /无法发布/,
   )
   input.job.sha = second.sha
+  const other = join(root, 'module')
+  await runGraphCommand('git', ['clone', '-q', source, other], { cwd: root })
+  await change('frontend')
+  const repos = ['web', 'module'].map(bindingId => ({bindingId, source:'http://fixture.invalid/' + bindingId, branch:'main'}))
+  const multi = { ...input, directory:join(root, 'joint'), job:{repo:repos[0], repos, trigger:'initialize'},
+    run: async (cmd,args,options) => {
+      if (cmd === 'git' && args.includes('fetch') && args.includes(repos[1].source))
+        return runGraphCommand('git', ['fetch', '--no-tags', '--', other, 'refs/heads/main'], options)
+      if (cmd !== 'git') {
+        const paths = await runGraphCommand('git', ['ls-files'], {...options,capture:true})
+        assert.equal(paths.split('\n').filter(p => p.endsWith('/order.txt')).length, 2)
+      }
+      if (cmd === 'git') return run(cmd,args,options)
+      await run(cmd,args,options)
+      if (cmd !== 'git' && args[0] === 'structural') {
+        const file = join(options.cwd,'.ua/knowledge-graph.json')
+        const data = JSON.parse(await readFile(file,'utf8'))
+        const listing = await runGraphCommand('git', ['ls-files'], {...options,capture:true})
+        data.nodes = listing.split('\n').map(filePath => ({filePath}))
+        await writeFile(file, JSON.stringify(data))
+      }
+    }}
+  const combined = await buildGraph(multi)
+  assert.equal(combined.commits.length, 2)
+  assert.notEqual(combined.commits[0].sha,combined.commits[1].sha)
+  multi.job.trigger = 'update'
+  multi.job.sha = combined.sha
+  assert.deepEqual(await buildGraph(multi), {unchanged:true})
+  await change('frontend updated')
+  const revised = await buildGraph(multi)
+  assert.notEqual(revised.sha,combined.sha)
+  assert.deepEqual(revised.commits[1],combined.commits[1])
+  assert.deepEqual(invocations.splice(0), [['structural','full'],['domain','full'],['structural','incremental'],['domain','incremental']])
+  multi.job.trigger = 'rebuild'
+  await assert.rejects(buildGraph({...multi,run: (cmd,args,opts) =>
+    cmd === 'git' ? multi.run(cmd,args,opts) : run(cmd,args,opts)}), {reason:'validation'})
+  await assert.rejects(buildGraph({...multi,run: (cmd,args,opts) => {
+    if (args.includes(repos[1].source)) throw Error('module unavailable')
+    return multi.run(cmd,args,opts)
+  }}), {reason:'git'})
+  console.log('PASS joint graph: identical paths, unchanged baseline and one-repository update')
   await change('invalid')
   domainText = 'POST /api/private'
   await assert.rejects(buildGraph(input), { reason: 'validation' })
@@ -190,7 +231,7 @@ try {
       assert.equal(headers.origin, target.origin)
       const payload = JSON.parse(body)
       assert.equal(payload.sid, 8)
-      if (action === 'claim') assert.deepEqual(payload, { sid: 8 })
+      if (action === 'claim') assert.deepEqual(payload, { sid: 8, multiRepository: true })
       if (action === 'claim')
         return Response.json({
           job: { id: 9, lease: randomUUID(), repo: { bindingId }, sha: 'a'.repeat(40), trigger: 'update' },

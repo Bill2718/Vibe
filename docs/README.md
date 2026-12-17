@@ -2,13 +2,18 @@
 
 [项目首页](../README.md) · [English](../README.en.md) · [验收截图](acceptance/README.md)
 
-当前文档对应管理工作台 **0.4.0**。第一次接触 Vibe，建议用[示例环境](getting-started.md)打开 EAM-0001，先追溯一次测试，再选择下表中的任务。
+第一次使用可从[本机示例](getting-started.md)开始。已有团队服务时，直接[安装桌面插件](plugin-install.md)。下方按任务查阅，设计稿和历史验收记录单独列出。
 
 ## 部署和升级
 
-默认使用 [Dist 一键部署](one-click.md) · [环境配置模板](../deploy/offline/vibe.env.example) · [手动部署与升级](dist-deployment.md) · [生产配置示例](../deploy/examples/vibe-dist-prod.example.yaml)
-
-[独立 Web 服务与 DSH 插件](deployment.md) · [数据库迁移与人员交接](migrations.md) · [Git 任务](git-operations.md) · [看板读取](queries.md) · [管理版验收](acceptance/management-0.4.md)
+| 场景 | 操作手册 |
+| --- | --- |
+| 已有 Dist 或准备直接下载 | [下载发布包](https://github.com/Bill2718/Vibe/releases) → [校验、填写配置、部署与升级](one-click.md) |
+| 下载源码后自己打包 | [构建 Dist](build-dist.md) → [同一套部署流程](one-click.md) |
+| 核对配置、手工执行 Helm 或排障 | [配置模板](../deploy/offline/vibe.env.example) · [手动部署](dist-deployment.md) · [生产 YAML](../deploy/examples/vibe-dist-prod.example.yaml) |
+| 维护版本和可选交付物 | [发布验收与补丁](../CONTRIBUTING.md#服务端离线发布) · [导入成品镜像](offline-nginx.md) |
+| 其他运行环境 | [Docker Compose 与 DSH](deployment.md) · [联网构建 Node 镜像](kubernetes-from-clone.md) · [旧版 K8s 镜像包](kubernetes.md) |
+| 数据与运维 | [迁移和交接](migrations.md) · [Git 任务](git-operations.md) · [图谱任务](graph-worker.md) · [看板读取](queries.md) |
 
 ## 使用工作台
 

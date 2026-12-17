@@ -151,29 +151,58 @@ export async function buildGraph({
   let reason = 'git'
   try {
     const { source, branch } = job.repo
-    const url = new URL(source)
-    if (
-      url.protocol !== 'https:' ||
-      url.username ||
-      url.password ||
-      url.search ||
-      url.hash ||
-      !/^[a-zA-Z0-9_][a-zA-Z0-9_.\/-]{0,159}$/.test(branch) ||
-      branch.includes('..')
-    )
-      throw new Error('仓库来源或分支无效')
+    const repos = job.repos ?? [job.repo]
+    const joint = repos.length > 1
+    for (const { source, branch } of repos) {
+      const url = new URL(source)
+      if (
+        !['https:', 'http:'].includes(url.protocol) ||
+        url.username ||
+        url.password ||
+        url.search ||
+        url.hash ||
+        !/^[a-zA-Z0-9_][a-zA-Z0-9_.\/-]{0,159}$/.test(branch) ||
+        branch.includes('..')
+      )
+        throw new Error('仓库来源或分支无效')
+    }
     await mkdir(directory, { recursive: true, mode: 0o700 })
-    const git = (args) =>
+    const git = (args, input) =>
       run('git', ['-c', 'core.hooksPath=/dev/null', '-c', 'protocol.file.allow=never', ...args], {
         cwd: directory,
-        signal,
+        input, signal,
         capture: true,
       })
     await progress('sync')
     await git(['init', '--quiet'])
-    await git(['fetch', '--no-tags', '--no-recurse-submodules', '--', source, 'refs/heads/' + branch])
-    const sha = await git(['rev-parse', 'FETCH_HEAD'])
-    const configDigest = hash(JSON.stringify(runner))
+    // Assemble immutable trees without copying worktrees or modifying any remote.
+    const commits = []
+    const trees = []
+    const prefixes = []
+    for (const repo of repos) {
+      await git(['fetch', '--no-tags', '--no-recurse-submodules', '--', repo.source, 'refs/heads/' + repo.branch])
+      const revision = await git(['rev-parse', 'FETCH_HEAD^{commit}'])
+      commits.push({ bindingId: repo.bindingId, sha: revision })
+      if (joint) {
+        const tree = await git(['rev-parse', revision + '^{tree}'])
+        const prefix = 'repo-' + hash(repo.bindingId).slice(0, 16)
+        prefixes.push(prefix)
+        trees.push('040000 tree ' + tree + '\t' + prefix)
+        await git(['update-ref', 'refs/vibe/' + prefix, revision])
+      }
+    }
+    let sha = commits[0].sha
+    if (joint) {
+      const tree = await git(['mktree'], trees.sort().join('\n') + '\n')
+      const label = 'Vibe ' + hash(JSON.stringify(commits.slice().sort((a,b) => a.bindingId.localeCompare(b.bindingId))))
+      const head = await git(['rev-parse', '--verify', 'HEAD']).catch(() => null)
+      sha = head && await git(['log', '-1', '--format=%s']) === label && await git(['rev-parse', 'HEAD^{tree}']) === tree
+        ? head
+        : await git(['-c', 'user.name=Vibe', '-c', 'user.email=graph@vibe.invalid', '-c', 'commit.gpgSign=false',
+            'commit-tree', tree, ...(head ? ['-p', head] : []), '-m', label])
+    }
+    const upload = graph => publish({ graph, sha, ...(joint ? { commits } : {}) })
+    const configDigest = hash(JSON.stringify(joint ? ['joint-v1', runner] : runner))
     const baselinePath = join(directory, '.git', 'vibe-graph-baseline.json')
     const baseline = await readFile(baselinePath, 'utf8')
       .then(JSON.parse)
@@ -204,7 +233,7 @@ export async function buildGraph({
     ) {
       reason = 'unknown'
       await progress('upload')
-      const result = await publish({ graph: pending.graph, sha })
+      const result = await upload(pending.graph)
       await writeFile(baselinePath, JSON.stringify({ sha, configDigest }), { mode: 0o600 })
       await rm(candidate, { force: true })
       return result
@@ -214,6 +243,7 @@ export async function buildGraph({
       !['update', 'scheduled'].includes(job.trigger) ||
       !graphDirectory ||
       baseline?.sha !== job.sha ||
+      (joint && await git(['rev-parse', 'HEAD']) !== job.sha) ||
       baseline?.configDigest !== configDigest
     if (!full && sha === job.sha) return await publish({ unchanged: true })
     const tree = await git(['ls-tree', '--name-only', sha, '--', ...artifacts])
@@ -255,6 +285,11 @@ export async function buildGraph({
     const raw = await readArtifact('domain-graph.json')
     if (structural.analysis?.status === 'partial' || structural.analysisStatus === 'partial')
       throw new Error('代码结构图尚未分析完成')
+    if (joint) {
+      const covered = new Set(structural.nodes?.map(node =>
+        node.filePath?.replaceAll('\\', '/').replace(/^\.\//, '').split('/')[0]))
+      if (prefixes.some(prefix => !covered.has(prefix))) throw new Error('结构图没有覆盖全部仓库')
+    }
     if (structural.project?.gitCommitHash !== sha || raw.project?.gitCommitHash !== sha)
       throw new Error('图谱与当前提交不一致')
     const graph = projectBusinessGraph(raw)
@@ -264,7 +299,7 @@ export async function buildGraph({
     await writeFile(candidate, JSON.stringify({ context, graph, digest: hash(JSON.stringify(graph)) }), {
       mode: 0o600,
     })
-    const response = await publish({ graph, sha })
+    const response = await upload(graph)
     await rm(candidate, { force: true })
     await writeFile(baselinePath, JSON.stringify({ sha, configDigest }), { mode: 0o600 })
     return response

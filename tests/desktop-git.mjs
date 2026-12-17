@@ -58,6 +58,14 @@ const git = secureServer({ cert: readFileSync(cert), key: readFileSync(key) }, (
 git.listen(0, '127.0.0.1')
 await once(git, 'listening')
 const url = 'https://127.0.0.1:' + git.address().port + '/repo.git'
+const plain = createServer((req, res) => {
+  const path = new URL(req.url, 'http://localhost').pathname
+  if (!/^\/repo\.git\/(?:info\/refs|HEAD|objects\/[a-f0-9]{2}\/[a-f0-9]{38})$/.test(path))
+    return res.writeHead(404).end()
+  res.end(readFileSync(join(userHome, path)))
+})
+plain.listen(0, '127.0.0.1')
+await once(plain, 'listening')
 const admin = client()
 await admin('login', { username: 'admin', password })
 const { id } = await admin('systems', { code: 'TLS', name: '个人认证', description: '' })
@@ -119,6 +127,25 @@ try {
     url,
   )
   assert.equal(existsSync(join(home, 'repos')), false)
+  const manage = 'systems/' + id + '/manage/bind'
+  const extra = { operation: 'add', name: '前端', branch: 'main',
+    source: 'http://127.0.0.1:' + plain.address().port + '/repo.git' }
+  const other = await admin(manage, extra)
+  await admin(manage, extra, 409)
+  const httpCopy = await request(local + 'download', { bindingId: other.bindingId })
+  assert.notEqual(httpCopy.path, copy.path)
+  assert.equal((await request(local + 'sync', { bindingId: other.bindingId })).sha, copy.sha)
+  assert.equal((await request(local + 'status', { bindingId })).path, copy.path)
+  assert.equal((await request('systems/' + id + '/settings')).repos[1].name, '前端')
+  const rename = { ...extra, operation: 'replace', bindingId: other.bindingId, name: '管理前端' }
+  assert.equal((await admin(manage, rename)).bindingId, other.bindingId)
+  await admin(manage, { operation: 'remove', bindingId }, 409)
+  await admin(manage, { operation: 'primary', bindingId: other.bindingId })
+  assert.equal((await request('systems/' + id + '/settings')).repo.bindingId, other.bindingId)
+  await admin(manage, { operation: 'remove', bindingId })
+  await request(local + 'status', { bindingId }, 409)
+  assert.equal((await request(local + 'status', { bindingId: other.bindingId })).path, httpCopy.path)
+  console.log('PASS HTTP clone and sync alongside HTTPS, promotion and removal')
   await request('logout', {})
   await request(local + 'status', { bindingId }, 401)
   console.log(
@@ -126,5 +153,6 @@ try {
   )
 } finally {
   desktop.close()
+  plain.close()
   git.close()
 }

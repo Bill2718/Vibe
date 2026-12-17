@@ -60,7 +60,7 @@ export function mountDesignAnalysis(form, { num, getBase }) {
   panel.innerHTML = `
     <h2>方案设计助手</h2>
     <p class="analysis-help">桌面 DSH · DeepSeek V4 Flash 将收到所选需求、方案文字、讨论内容、授权文件名和相关源码片段。</p>
-    <p class="analysis-help">当前系统分支　${esc([state.system.repo?.branch || state.system.branch, state.system.sha?.slice(0, 10)].filter(Boolean).join(' · ') || '尚未绑定 Git')}</p>
+    <p class="analysis-help">系统仓库　${state.system.repos?.length > 1 ? state.system.repos.length + " 个仓库" : esc([state.system.repo?.branch || state.system.branch, state.system.sha?.slice(0, 10)].filter(Boolean).join(' · ') || '尚未绑定 Git')}</p>
     <div class="analysis-history"></div>
     <label>补充约束或回答问题<textarea rows="3" maxlength="8000" placeholder="例如，沿用现有筛选控件"></textarea></label>
     <label>局部修订范围<select class="analysis-scope"><option value="">选择段落</option></select></label>

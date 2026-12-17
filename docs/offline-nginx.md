@@ -1,4 +1,6 @@
-# Vibe 内网离线部署（Linux AMD64）
+# 可选成品镜像包的导入与手动部署
+
+仅用于 `WITH_NGINX=1` 生成的 Vibe-complete 包。普通 Dist 包请使用同目录的 README.md 一键部署。
 
 K8s 只部署一个应用容器。容器中 Nginx 监听 4671，转发给仅监听 127.0.0.1:4672 的 Vibe 服务。登录、数据库迁移、权限、附件和首页动态安全标记由内置 Node.js 完成。集群无需安装 Node、npm 或单独的后端镜像。不能直接将整个 dist 放到 Nginx 公开网页目录。
 
@@ -64,12 +66,12 @@ vi "$VALUES"
 
 ```yaml
 database:
-  url: "postgresql://pg.example.com:5432/vibe?sslmode=verify-full"
+  url: "postgresql://pg.example.com:5432/vibe?sslmode=disable"
   username: "vibe_app"
   password: "替换为数据库密码"
 ```
 
-按实际数据库 TLS 配置填写 URI。使用企业 CA 时，将根证书存入键为 ca.crt 的 Secret，设置 database.caSecret 为该 Secret 名称。
+示例默认使用 `sslmode=disable`，数据库连接未加密，仅用于允许明文的受控内网。需要 TLS 时改用 `sslmode=verify-full` 和与证书匹配的主机名。使用企业 CA 时，将根证书存入键为 ca.crt 的 Secret，设置 database.caSecret 为该 Secret 名称。
 
 工作台管理员在顶层 admin 段配置，只有用户表为空时创建。
 
@@ -103,4 +105,4 @@ echo "https://$VIBE_HOST/vibe/"
 
 ## 5. 后续版本的外网打包
 
-在能访问基础镜像、Debian 和 npm 软件源的源码构建机上，进入项目根目录，使用 Docker Buildx、Helm 3、Git、shasum 和 zip 执行 `bash scripts/package-offline.sh`。将生成的 dist 离线包带入内网，按方式 B 部署。若需同时生成包含 Nginx 的完整包，执行 `WITH_NGINX=1 bash scripts/package-offline.sh`。可用 NGINX_IMAGE 指定基础镜像，用 VIBE_OFFLINE_TAG 指定唯一的镜像标签。脚本不推送任何镜像。
+在联网构建机的源码根目录执行 `WITH_NGINX=1 bash scripts/package-offline.sh`。可用 NGINX_IMAGE 指定本地 AMD64 基础镜像，用 VIBE_OFFLINE_TAG 指定唯一标签。脚本不推送镜像。

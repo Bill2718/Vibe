@@ -164,7 +164,7 @@ window.__ModuleLoader__.load({
               autoFocus: true,
               spellCheck: false,
               autoComplete: 'off',
-              placeholder: 'https://vibe.example.com',
+              placeholder: 'http://vibe.internal:8080 或 https://vibe.example.com',
               value: address,
               readOnly: config.managed || busy,
               'aria-invalid': !!error,
@@ -199,12 +199,14 @@ window.__ModuleLoader__.load({
                 style: {
                   ...muted,
                   fontSize: 13,
-                  color: error ? '#b13726' : '#63766e',
+                  color: error ? '#b13726' : /^http:/i.test(address.trim()) ? '#8c510b' : '#63766e',
                   margin: 0,
                   minHeight: 23,
                 },
               },
-              error || (busy ? '正在检查服务是否可用…' : '可直接粘贴工作台登录页地址。'),
+              error || (busy ? '正在检查服务是否可用…' : /^http:/i.test(address.trim())
+                ? 'HTTP 会明文传输登录信息和业务数据，请仅在可信内网使用。'
+                : '支持 HTTP 和 HTTPS，可直接粘贴工作台登录页地址。'),
             ),
             h(
               'div',

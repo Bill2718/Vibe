@@ -33,7 +33,7 @@ import {
   text,
   transaction,
 } from './core.ts'
-import { bind, publicRepo } from './git.ts'
+import { bind, publicRepo, publicRepos } from './git.ts'
 import { record, designScope, developmentScope } from './records.ts'
 import { installAttachments, purgeUploads } from './attachments.ts'
 
@@ -189,7 +189,10 @@ api.get('/me', async (req, res) => {
     WHERE u.root OR (m.uid IS NOT NULL AND (s.enabled OR 'admin'=ANY(m.roles))) ORDER BY s.id`,
     [user.id],
   )
-  for (const system of systems) system.repo = system.sourceAccess ? publicRepo(system.repo) : null
+  for (const system of systems) {
+    system.repos = system.sourceAccess ? publicRepos(system.repo) : []
+    system.repo = system.repos[0] ?? null
+  }
   res.json({
     user,
     systems,
@@ -365,6 +368,8 @@ api.get('/systems/:sid/settings', async (req, res) => {
         users,
         maintainers,
         repo: publicRepo(s.repo),
+        repos: publicRepos(s.repo),
+        repositoryScopes: s.repository_scopes,
         directories: s.analysis_dirs,
         design: s.design_cloud,
         development: s.development_cloud,
@@ -383,7 +388,7 @@ api.post('/systems/:sid/manage/:action', async (req, res) => {
       switch (req.params.action) {
         case 'bind':
           check(s.enabled, '请先启用系统', 409)
-          return bind(c, sid, me, publicRepo(s.repo), req.body)
+          return bind(c, sid, me, s.repo, req.body)
         case 'profile': {
           const { name, description } = profile.parse(req.body)
           await c.query('UPDATE systems SET name=$1,description=$2 WHERE id=$3', [name, description, sid])
@@ -426,8 +431,8 @@ api.post('/systems/:sid/manage/:action', async (req, res) => {
         }
         case 'analysis': {
           check(analysisEnabled, '功能未启用', 404)
-          check(s.repo && s.enabled, '请先绑定仓库', 409)
-          const dirs = z
+          check(publicRepo(s.repo) && s.enabled, '请先绑定仓库', 409)
+          const directoryList = z
             .array(
               z
                 .string()
@@ -438,17 +443,21 @@ api.post('/systems/:sid/manage/:action', async (req, res) => {
                 ),
             )
             .max(24)
-            .parse(req.body.directories)
-          check(!dirs.length || req.body.deepseek === true, '请确认授权 DeepSeek 读取所选代码', 400)
-          await c.query(
+          const repos = publicRepos(s.repo)
+          const bindingId = z.uuid().parse(req.body.bindingId ?? repos[0].bindingId)
+          check(repos.some(r => r.bindingId === bindingId), '仓库已变化，请刷新', 409)
+          const directories = directoryList.parse(req.body.directories)
+          check(!directories.length || req.body.deepseek === true, '请确认授权 DeepSeek 读取所选代码', 400)
+          const setting = {
+            directories,
+            design: !!directories.length && req.body.design === true,
+            development: !!directories.length && req.body.development === true,
+          }
+          await c.query('UPDATE systems SET repository_scopes=jsonb_set(repository_scopes,ARRAY[$2::text],$3) WHERE id=$1',
+            [sid, bindingId, setting])
+          if (bindingId === repos[0].bindingId) await c.query(
             'UPDATE systems SET analysis_dirs=$2,analysis_cloud=$3,design_cloud=$4,development_cloud=$5 WHERE id=$1',
-            [
-              sid,
-              dirs,
-              !!dirs.length,
-              !!dirs.length && req.body.design === true,
-              !!dirs.length && req.body.development === true,
-            ],
+            [sid, directories, !!directories.length, setting.design, setting.development],
           )
           return { ok: true }
         }

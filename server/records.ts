@@ -8,32 +8,38 @@ import { parseDocument } from './document.ts'
 import type { AttachmentRef } from './blocknote.ts'
 import { publishFiles } from './attachments.ts'
 import { timing, linkTime } from './schedule.ts'
-import { publicRepo } from './git.ts'
+import { publicRepos } from './git.ts'
 
-export function designScope(system: {
+type ScopeSystem = {
   sourceAccess?: boolean
   repo: Record<string, string> | null
-  analysis_cloud: boolean
-  design_cloud: boolean
-  analysis_dirs: string[]
-}) {
-  const repo = system.sourceAccess === false ? null : publicRepo(system.repo)
-  const directories =
-    analysisEnabled && repo && system.analysis_cloud && system.design_cloud
-      ? system.analysis_dirs
-      : []
-  return { bindingId: repo?.bindingId ?? null, directories, scope: fingerprint([repo, directories]) }
+  repository_scopes: Record<string, { directories: string[], design: boolean, development: boolean }>
 }
-export function developmentScope(system: Parameters<typeof designScope>[0] & { development_cloud: boolean }) {
-  return designScope({ ...system, design_cloud: system.development_cloud })
+function analysisScope(system: ScopeSystem, stage: 'design' | 'development') {
+  const repos = system.sourceAccess === false ? [] : publicRepos(system.repo)
+  const repositories = repos.map(({ bindingId }) => {
+    const setting = system.repository_scopes[bindingId]
+    return { bindingId, directories: analysisEnabled && setting?.[stage] ? setting.directories : [] }
+  })
+  const first = repositories.find(r => r.directories.length) ?? repositories[0]
+  const directories = first?.directories ?? []
+  return { bindingId: first?.bindingId ?? null, directories, repositories,
+    scope: fingerprint(repos.length > 1 ? [stage, repos, repositories] : [repos[0] ?? null, directories]) }
 }
+export const designScope = (system: ScopeSystem) => analysisScope(system, 'design')
+export const developmentScope = (system: ScopeSystem) => analysisScope(system, 'development')
+
+const commitList = z.array(z.strictObject({
+  bindingId: z.uuid(), sha: z.string().regex(/^[a-f0-9]{40}(?:[a-f0-9]{24})?$/),
+})).optional()
 const sessionEvidence = z.strictObject({
+  commits: commitList,
   scope: z.string().regex(/^[a-f0-9]{64}$/),
   sha: z
     .string()
     .regex(/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/)
     .optional(),
-  references: z.array(z.strictObject({ path: z.string().min(1).max(1024), from: id, to: id })).max(80),
+  references: z.array(z.strictObject({ bindingId: z.uuid().optional(), path: z.string().min(1).max(1024), from: id, to: id })).max(80),
 })
 function validateReferences(
   references: z.infer<typeof sessionEvidence>['references'],
@@ -54,6 +60,23 @@ function validateReferences(
     400,
   )
 }
+function validateTrace(scope: ReturnType<typeof analysisScope>, trace: Partial<z.infer<typeof sessionEvidence>>) {
+  const active = scope.repositories.filter(r => r.directories.length)
+  const refs = trace.references ?? []
+  if (!trace.sha && !trace.commits && !refs.length) return
+  check(trace.sha && active.length, '代码授权已失效', 409)
+  if (scope.repositories.length === 1) {
+    check(!trace.commits && refs.every(r => !r.bindingId), '仓库范围不匹配', 409)
+    validateReferences(refs, trace.sha, scope.directories)
+    return
+  }
+  const commits = trace.commits
+  check(commits && commits.length === active.length && commits[0]?.sha === trace.sha &&
+    active.every((r,i) => commits[i].bindingId === r.bindingId), '联合分析基线不完整，请重新进入', 409)
+  check(refs.every(ref => active.some(r => r.bindingId === ref.bindingId)), '引用仓库未授权', 409)
+  for (const [i, repo] of active.entries())
+    validateReferences(refs.filter(ref => ref.bindingId === repo.bindingId), commits[i].sha, repo.directories)
+}
 const envelope = z.object({
   requestId: z.uuid().optional(),
   timing: timing.optional(),
@@ -61,6 +84,7 @@ const envelope = z.object({
   developmentSession: z
     .strictObject({
       scope: z.string().length(64),
+      commits: commitList,
       references: sessionEvidence.shape.references.optional(),
       sha: sessionEvidence.shape.sha.unwrap(),
     })
@@ -195,26 +219,20 @@ export async function record(sid: number, uid: number, input: unknown, token: st
       : null
     if (e.designSession) {
       check(kind === 'design' && !e.designAnalysis, '方案依据类型错误', 400)
-      const { scope, directories, bindingId } = designScope(system)
+      const scope = designScope(system)
       const trace = e.designSession
-      check(scope === trace.scope, '代码授权或仓库已变更，请重新打开方案', 409)
-      check(!trace.sha || directories.length > 0, '方案代码授权已失效', 409)
-      validateReferences(trace.references, trace.sha, directories)
+      check(scope.scope === trace.scope, '代码授权或仓库已变更，请重新打开方案', 409)
+      validateTrace(scope, trace)
+      const repos = publicRepos(system.repo)
       designEvidence = {
         parent: e.parent,
-        uses: [
-          {
-            skill: 'vibe-design',
-            engine: 'desktop-session',
-            reviewed: false,
-            source: 'client-reported',
-            bindingId,
-            branch: system.repo?.branch,
-            sha: trace.sha,
-            status: trace.references.length ? 'partial' : 'unverified',
-            references: trace.references,
-          },
-        ],
+        uses: (trace.commits ?? [{ bindingId: scope.bindingId, sha: trace.sha }]).map(({ bindingId, sha }) => {
+          const repo = repos.find(r => r.bindingId === bindingId)
+          const references = trace.references.filter(r => !r.bindingId || r.bindingId === bindingId)
+          return { skill: 'vibe-design', engine: 'desktop-session', reviewed: false, source: 'client-reported',
+            bindingId, branch: repo?.branch, name: repo?.name, sha, references,
+            status: references.length ? 'partial' : 'unverified' }
+        }),
       }
     }
     if (e.developmentSession) {
@@ -224,7 +242,9 @@ export async function record(sid: number, uid: number, input: unknown, token: st
         '开发授权已变化，请重新进入',
         409,
       )
+      validateTrace(scope, e.developmentSession)
       if (kind === 'dev') {
+        check(content.bindingId === scope.bindingId, '开发会话提交与编码目标仓库不符', 409)
         const latest = await c.query(
           "SELECT id,content FROM records WHERE sid=$1 AND num=$2 AND kind='devDesign' ORDER BY version DESC LIMIT 1",
           [sid, e.num],
@@ -234,14 +254,14 @@ export async function record(sid: number, uid: number, input: unknown, token: st
           row &&
             row.id === e.parent &&
             row.content.developmentSession?.scope === scope.scope &&
-            row.content.developmentSession.sha === e.developmentSession.sha,
+            row.content.developmentSession.sha === e.developmentSession.sha &&
+            fingerprint(row.content.developmentSession.commits ?? []) === fingerprint(e.developmentSession.commits ?? []),
           '开发设计或基线已变化',
           409,
         )
       }
       if (e.developmentSession.references) {
         check(kind === 'devDesign', '代码依据仅适用于开发设计', 400)
-        validateReferences(e.developmentSession.references, e.developmentSession.sha, scope.directories)
       }
       content.developmentSession = e.developmentSession
     }
@@ -302,8 +322,8 @@ export async function record(sid: number, uid: number, input: unknown, token: st
       )
     }
     if (kind === 'dev') {
-      const repo = publicRepo(system.repo)
-      check(repo && content.bindingId === repo.bindingId, '仓库绑定已更新，请刷新后重新选择提交', 409)
+      const repo = publicRepos(system.repo).find(r => r.bindingId === content.bindingId)
+      check(repo, '仓库绑定已更新，请刷新后重新选择提交', 409)
       // Client supplied metadata is a declaration, not server-verified Git history.
       content.git = {
         sha: content.sha,

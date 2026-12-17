@@ -20,38 +20,38 @@ Vibe 是可独立部署的研发管理系统。浏览器和 [DeepSeek Harness](h
 
 ## 桌面插件下载安装
 
-**[直接下载 Vibe 桌面插件 v0.5.0-rc.2（通用版 ZIP，预发布）](https://github.com/Bill2718/Vibe/releases/download/v0.5.0-rc.2/Vibe-Plugin-0.5.0-rc.2-universal.zip)** · [其他版本](https://github.com/Bill2718/Vibe/releases) · [详细安装与升级说明](docs/plugin-install.md)
+**[直接下载 Vibe 桌面插件 v0.5.0-rc.2（多仓库版 ZIP，预发布）](https://github.com/Bill2718/Vibe/releases/download/v0.5.0-rc.2-offline.4/Vibe-Plugin-0.5.0-rc.2-universal.zip)** · [其他版本](https://github.com/Bill2718/Vibe/releases) · [详细安装与升级说明](docs/plugin-install.md)
 
 适用于已部署同版本 Vibe 服务的团队。请先安装 DeepSeek Harness（DSH）桌面版，并向管理员获取服务地址。插件已包含四个 Skills。
 
 1. **完整解压** ZIP 到固定目录。安装后请保留整个解压目录。
 2. **添加插件**。打开 DSH 左侧「插件 → 添加插件」，粘贴解压后 `plugin` 子目录的完整路径。选对目录后，应能看到 `package.json`、`host.mjs` 和 `cordis.patch.yml`。
 3. **安装并启用**。点击「安装」，确认插件名称为 `@vibe/workbench`，再点「立即启用」。
-4. **连接服务**。从侧栏打开「Vibe 工作台」，粘贴管理员提供的 HTTPS 地址，点击「保存并连接」后登录。
+4. **连接服务**。从侧栏打开「Vibe 工作台」，粘贴管理员提供的 HTTP 或 HTTPS 地址，点击「保存并连接」后登录。
+
+同一系统可绑定多个 HTTP 或 HTTPS Git 仓库，联合建库并按各仓库授权目录分析代码。详情见[代码仓库配置](docs/git-operations.md)。HTTP 仅限可信内网。
 
 ## 内网离线部署
 
-### 一键部署
+面向 Linux AMD64 的 Kubernetes / Rancher。准备好 Harbor、企业 Nginx 基础镜像、外置 PostgreSQL、NFS 和 HTTPS Ingress。当前为预发布版。
 
-**Linux AMD64 · 纯 Bash 一键部署**。管理机需要 Bash、Docker、kubectl、Helm 3、curl 和常用系统命令，无需 Python、pip 或 jq。当前版本为预发布版。
+| 选择 | 获取部署包 |
+| --- | --- |
+| **直接部署 Dist** | 从 [Releases](https://github.com/Bill2718/Vibe/releases) 选择同一版本的 `Vibe-dist-…-amd64.zip` 和 `SHA256SUMS`，无需下载源码 |
+| **下载源码，自行打包** | [下载 main 源码 ZIP](https://github.com/Bill2718/Vibe/archive/refs/heads/main.zip) 或选择指定版本。在联网构建机解压后进入源码根目录，执行 `bash scripts/package-offline.sh`，取 `output/releases/<标签>/` 中的 ZIP 和校验文件。详见[源码打包](docs/build-dist.md) |
 
-| 使用场景 | 下载（任选其一） | 解压位置 |
-| --- | --- | --- |
-| 首次部署或升级 Vibe 应用 | **[完整包（约 67 MiB）](https://github.com/Bill2718/Vibe/releases/download/v0.5.0-rc.2-offline.3/Vibe-dist-nginx-d083a630c30e-1-amd64.zip)** | 解压到新目录。已包含应用依赖、部署脚本、配置模板和 Helm Chart，构建时使用企业 Nginx 基础镜像 |
-| 已有一键部署目录，只更新脚本 | **[纯 Shell 补丁包（约 6 KiB）](https://github.com/Bill2718/Vibe/releases/download/v0.5.0-rc.2-offline.3/Vibe-shell-patch.zip)** | 在原 `vibe.env` 所在目录替换 `deploy.sh`。补丁只含这一个文件，保留原配置、应用和镜像版本 |
+**两种方式共用以下步骤。** 将 ZIP 和校验文件带到内网，按[部署手册](docs/one-click.md)校验并解压到新目录。编辑包内的 [vibe.env](deploy/offline/vibe.env.example)，确认目标集群后在解压目录执行。
 
-1. **准备环境**。确认 Harbor 项目、目标集群权限、Ingress、域名与证书、外部 PostgreSQL 和可写的 NFS 目录已就绪。用下方 SHA256SUMS 核对所选 ZIP。
-2. **填写配置**。首次部署只改 [vibe.env](deploy/offline/vibe.env.example)，填写 Harbor、Nginx 基础镜像、`VIBE_HOST`、管理员账号密码、数据库、NFS 和集群配置。升级应用前备份数据库、附件和私有配置，再将原 `vibe.env` 复制到新版目录。只更新脚本时保留原配置。
-3. **检查并部署**。在 `deploy.sh` 所在目录执行。第一条命令只检查离线包和配置，确认通过后再执行第二条。
-
-```sh
+```bash
 bash deploy.sh --check
 bash deploy.sh
 ```
 
-脚本自动准备命名空间和凭据，按需构建镜像并推送 Harbor，通过 Helm 部署到 K8s，最后检查 HTTPS 并输出访问地址。若仅替换脚本，执行第一条命令即可验证补丁，无需重新部署。
+数据库连接默认使用 `sslmode=disable`，仅适用于允许明文的受控内网。要求 TLS 时使用 `sslmode=verify-full`。已有配置和外部 Secret 需单独核对。
 
-[一键部署手册](docs/one-click.md) · [配置模板](deploy/offline/vibe.env.example) · [SHA256SUMS](https://github.com/Bill2718/Vibe/releases/download/v0.5.0-rc.2-offline.3/SHA256SUMS) · [版本说明](https://github.com/Bill2718/Vibe/releases/tag/v0.5.0-rc.2-offline.3) · [手动部署与排障](docs/dist-deployment.md) · [维护者发布流程](CONTRIBUTING.md#服务端离线发布)
+第一条只做离线检查。第二条按需封装镜像并推送 Harbor，通过 Helm 安装或升级，最后验证 HTTPS。升级前备份数据库、附件和私有配置，将原 `vibe.env` 复制到新目录并对照模板检查。
+
+[手动部署与排障](docs/dist-deployment.md) · [其他部署方式](docs/README.md#部署和升级) · [发布与旧版补丁](CONTRIBUTING.md#服务端离线发布)
 
 ![设备运维系统甘特图，按需求展开分析、设计、开发和测试四个阶段](docs/acceptance/screens/gantt.png)
 
@@ -63,7 +63,8 @@ bash deploy.sh
 
 | 使用场景 | 下载文件 | 安装说明 |
 | --- | --- | --- |
-| 服务器部署、二次开发 | Vibe-DSH 完整包 | [部署应用和 PostgreSQL](docs/deployment.md#服务器部署) |
+| 内网 Kubernetes 服务 | Dist 或源码 ZIP | [内网离线部署](#内网离线部署) |
+| Docker Compose、二次开发 | Vibe-DSH 源码包 | [部署应用和 PostgreSQL](docs/deployment.md#服务器部署) |
 | 员工电脑接入已有服务 | Vibe-Plugin 桌面包，已包含四个 Skills | [下载插件并登录](#桌面插件下载安装) |
 | 阅读或复用技能 | Vibe-Skills 精简包 | [技能清单和依赖](plugin/skills/README.md) |
 
@@ -78,9 +79,7 @@ npm ci
 npm run start:web
 ```
 
-打开 [浏览器工作台](http://127.0.0.1:4671/vibe/)，首次账号见 `.local/access.txt`。执行 `npm stop` 停止。从源码上线请看[从 GitHub 克隆到 Rancher 上线](docs/kubernetes-from-clone.md)和[配置示例](deploy/examples/vibe-prod.example.yaml)。
-
-服务器可使用 [Kubernetes / Rancher](docs/kubernetes.md) 或 Docker Compose，详见[服务端与 DSH 插件部署](docs/deployment.md)。升级旧库前先[备份和验证迁移](docs/migrations.md)。
+打开 [浏览器工作台](http://127.0.0.1:4671/vibe/)，首次账号见 `.local/access.txt`。执行 `npm stop` 停止。正式部署见[部署和升级](docs/README.md#部署和升级)。
 
 **DSH 联合体验** 另需 pnpm 和 DSH。首次安装请看[环境准备](docs/getting-started.md)。
 
@@ -134,7 +133,7 @@ npm run demo
 
 ## 桌面 DSH 首次连接
 
-安装插件后，从图标打开 DSH。在「连接 Vibe 工作台」中粘贴管理员提供的 HTTPS 地址，点「保存并连接」，再登录。桌面分析和原生会话默认开启。换地址可点侧栏「Vibe 工作台」旁的「Vibe 服务设置」。详见[部署指南](docs/deployment.md#安装-dsh-插件)。
+安装插件后，从图标打开 DSH。在「连接 Vibe 工作台」中粘贴管理员提供的 HTTP 或 HTTPS 地址，点「保存并连接」，再登录。桌面分析和原生会话默认开启。换地址可点侧栏「Vibe 工作台」旁的「Vibe 服务设置」。详见[部署指南](docs/deployment.md#安装-dsh-插件)。
 
 [在 DSH 中完成开发设计、编码、自测和登记](docs/guide/development-session.md)。
 

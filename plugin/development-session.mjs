@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs'
 import { randomUUID } from 'node:crypto'
 import { template } from '../editor/templates.js'
 import { inspectSnapshot } from '../server/snapshot.mjs'
-import { localCopy, checkDesignProvider } from './design-session.mjs'
+import { analysisCopies, commitTrace, jointBasis, jointSnapshot, sourceReference, checkDesignProvider } from './design-session.mjs'
 import { runDevelopment } from './development.mjs'
 import { check, allowed, workspace, edit, test, seal } from './dev-workspace.mjs'
 const skill = readFileSync(new URL('./skills/vibe-development/SKILL.md', import.meta.url), 'utf8')
@@ -22,15 +22,17 @@ export async function authorizeDev(t, call, home) {
   check(design && req, '请先提交对应方案')
   const scope = await call(t, path(t) + 'development-session')
   check(
-    scope.directories.length && scope.bindingId === t.system.repo?.bindingId,
+    scope.directories.length,
     '请管理员在 Git 设置授权代码开发目录',
   )
   check(!t.scope || scope.scope === t.scope.scope, '开发授权已变化')
-  const copy = await localCopy(t, home, !t.scope && t.prepareCopy)
+  const copies = await analysisCopies(t, scope, home)
+  const copy = copies[0]?.copy
   check(copy && (!t.copy || copy.sha === t.copy.sha), '请先下载个人副本，基线变化后需重新进入')
   if (!t.scope) {
     Object.assign(t, {
       scope,
+      copies,
       copy,
       oldParent: td?.parent,
       designRow: design,
@@ -52,12 +54,13 @@ export async function loadDev(t, call, preview) {
   const design = await load(t.parent, 'design')
   const td = t.record && (await load(t.record, 'devDesign'))
   t.title = req.content.title
-  t.trace = { scope: t.scope.scope, sha: t.copy.sha }
+  t.trace = { scope: t.scope.scope, sha: t.copy.sha, commits: commitTrace(t) }
   t.document = td?.text
   t.ready = !!(
     td &&
     td.content.developmentSession?.sha === t.trace.sha &&
     td.content.developmentSession.scope === t.trace.scope &&
+    JSON.stringify(td.content.developmentSession.commits) === JSON.stringify(t.trace.commits) &&
     t.oldParent === t.parent
   )
   t.info = {
@@ -72,6 +75,7 @@ export async function loadDev(t, call, preview) {
     分支: t.copy.branch,
     提交: t.copy.sha,
     授权目录: t.scope.directories,
+    ...(t.trace.commits ? {联合分析仓库: jointBasis(t), 编码目标: t.copies[0].key + '，仅此仓库可写，编码操作使用仓内相对路径。设计需按仓库追踪调用、接口契约与影响范围。'} : {}),
   }
 }
 // Preserve the reviewed text. Only convert structurally unambiguous Markdown blocks.
@@ -209,22 +213,26 @@ export function registerDev(ctx, { tasks, authorize, call, commit, home, message
             t.title.slice(0, 20),
             ...(t.info.方案.match(/[a-zA-Z_][a-zA-Z_0-9]{3,}/g) ?? []),
           ]).slice(0, 16)
-          const source = await inspectSnapshot(t.copy.path, t.copy, { terms }, t.scope.directories, signal)
-          // Paths named by the selected scheme may not contain its Chinese search terms.
-          for (const path of source.files
-            .filter((f) => t.info.方案.includes(f) && !source.evidence.some((e) => e.path === f))
-            .slice(0, 3)) {
-            const extra = await inspectSnapshot(
-              t.copy.path,
-              t.copy,
-              { path, from: 1 },
-              t.scope.directories,
-              signal,
-            )
-            if (JSON.stringify([...source.evidence, ...extra.evidence]).length <= 48000)
-              source.evidence.push(...extra.evidence)
+          if (t.trace.commits) {
+            t.source = await jointSnapshot(t, {terms}, signal)
+          } else {
+            const source = await inspectSnapshot(t.copy.path, t.copy, { terms }, t.scope.directories, signal)
+            // Paths named by the selected scheme may not contain its Chinese search terms.
+            for (const path of source.files
+              .filter((f) => t.info.方案.includes(f) && !source.evidence.some((e) => e.path === f))
+              .slice(0, 3)) {
+              const extra = await inspectSnapshot(
+                t.copy.path,
+                t.copy,
+                { path, from: 1 },
+                t.scope.directories,
+                signal,
+              )
+              if (JSON.stringify([...source.evidence, ...extra.evidence]).length <= 48000)
+                source.evidence.push(...extra.evidence)
+            }
+            t.source = source
           }
-          t.source = source
           await authorize(t)
         }
         const verifyCode = async () => {
@@ -239,6 +247,16 @@ export function registerDev(ctx, { tasks, authorize, call, commit, home, message
         if (t.plan && !t.local && !t.pending && action !== 'submit') await verifyCode()
         const basis = () => JSON.stringify({ ...t.info, 代码: t.source.evidence })
         if (action === 'context' && args.path) {
+          if (t.trace.commits) {
+            const detail = await jointSnapshot(t, {path: args.path, from:1}, signal, 12000)
+            await authorize(t)
+            for (const row of detail.evidence) {
+              if (t.source.evidence.some(e => e.path === row.path && e.from === row.from)) continue
+              check(t.source.evidence.length < 80 && JSON.stringify([...t.source.evidence,row]).length <= 48000, '已达调查上限')
+              t.source.evidence.push(row)
+            }
+            return JSON.stringify(detail.evidence)
+          }
           check(allowed(t, args.path), '超出开发目录')
           const detail = await inspectSnapshot(
             t.copy.path,
@@ -427,7 +445,7 @@ export function registerDev(ctx, { tasks, authorize, call, commit, home, message
             }
             t.proposalTrace = {
               ...t.trace,
-              references: t.source.evidence.map(({ path, from, to }) => ({ path, from, to })),
+              references: t.source.evidence.map(sourceReference),
             }
             t.proposal = result.design
             t.proposedAt = n

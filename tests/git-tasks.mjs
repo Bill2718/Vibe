@@ -18,6 +18,10 @@ const local = (api, action, bindingId, status = 200) => api(system + 'local/' + 
 for (const branch of ['-bad', 'a..b', 'topic/.hidden', 'topic/abc.lock', 'a//b', 'HEAD']) {
   await admin(system + 'manage/bind', { source: remote, branch }, 422)
 }
+for (const source of ['http://user:pw@git.internal/app', 'http://git.internal/app?token=x',
+  'http://git.internal/app#main', 'file:///tmp/app', 'ssh://git.internal/app']) {
+  await admin(system + 'manage/bind', { source, branch: 'main' }, 422)
+}
 const bound = await bind('main')
 assert.equal(bound.source, remote)
 assert.equal((await bind('main')).bindingId, bound.bindingId)

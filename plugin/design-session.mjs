@@ -39,8 +39,7 @@ export function designDraft(t, args, patch) {
   }
 }
 
-export async function localCopy(t, home, prepare = false) {
-  const repo = t.system.repo
+export async function localCopy(t, home, prepare = false, repo = t.system.repo) {
   const copy = await operate({
     target: new URL(t.origin),
     session: t.cookie,
@@ -56,10 +55,87 @@ export async function localCopy(t, home, prepare = false) {
   ensure((await realpath(copy.path)).startsWith(root + sep), '本机副本路径无效')
   return copy
 }
+// Keep an immutable baseline per authorized binding. Never silently omit a missing checkout.
+export async function analysisCopies(t, scope, home) {
+  const repos = t.system.repos ?? [t.system.repo].filter(Boolean)
+  const ranges = scope.repositories ?? [scope]
+  ensure(repos.map(r => r.bindingId).join() === ranges.map(r => r.bindingId).join(), '仓库集合已变化，请重新进入')
+  const copies = []
+  for (const [i, range] of ranges.entries()) {
+    if (!range.directories.length) continue
+    const repo = repos[i]
+    const key = 'R' + (i + 1)
+    const copy = await localCopy(t, home, !t.scope && t.prepareCopy, repo)
+    if (!copy && ranges.length === 1 && !t.copies) return []
+    ensure(copy, '请先下载 ' + (repo.name || key) + ' 的个人副本，再进行联合分析')
+    if (t.copies) ensure(t.copies[copies.length]?.copy.sha === copy.sha, key + ' 本机提交已变化，请重新进入核对')
+    copies.push({ key, name: repo.name || new URL(repo.source).pathname.split('/').filter(Boolean).at(-1), ...range, copy })
+  }
+  return copies
+}
+export function commitTrace(t) {
+  return t.scope.repositories?.length > 1 && t.copies?.length
+    ? t.copies.map(({bindingId, copy}) => ({bindingId, sha: copy.sha})) : undefined
+}
+export function jointBasis(t) {
+  return t.copies.map(({key, name, directories, copy}) => ({key, name, directories, branch:copy.branch, sha:copy.sha}))
+}
+export async function jointSnapshot(t, action, signal, budget = 32000) {
+  const results = []
+  for (const item of t.copies) {
+    const { key, copy, directories } = item
+    if (action.path && !action.path.startsWith(key + '/')) continue
+    const query = action.path ? { ...action, path: action.path.slice(key.length + 1) } : action
+    const snapshot = await inspectSnapshot(copy.path, copy, query, directories, signal)
+    results.push({item, snapshot})
+  }
+  ensure(results.length, '请用 R编号/仓内路径 指定已授权的文件')
+  // Follow literal routes and event keys across boundaries, including repositories without UI vocabulary.
+  if (!action.path) {
+    const keys = new Set()
+    for (let round = 0; round < 2; round++) {
+      const next = new Set()
+      for (const {snapshot} of results) for (const row of snapshot.evidence) {
+        for (const [,key] of row.content.matchAll(/['"`](\/[\w/-]{3,90}|[a-zA-Z][\w-]+(?:[.:][\w-]+){1,4})['"`]/g)) {
+          if (!keys.has(key) && next.size < 16) next.add(key)
+        }
+      }
+      if (!next.size) break
+      for (const key of next) keys.add(key)
+      for (const {item, snapshot} of results) {
+        const extra = await inspectSnapshot(item.copy.path, item.copy, {terms:[...next]}, item.directories, signal)
+        for (const e of extra.evidence)
+          if (!snapshot.evidence.some(x => x.path === e.path && x.from === e.from)) snapshot.evidence.push(e)
+      }
+    }
+  }
+  const files = [], evidence = []
+  const matched = results.filter(x => x.snapshot.evidence.length).length
+  for (const {item, snapshot} of results) {
+    const {key, bindingId} = item
+    files.push(...snapshot.files.slice(0, Math.ceil(300/results.length)).map(path => key + '/' + path))
+    let remaining = Math.floor(budget / Math.max(1, matched))
+    for (const e of snapshot.evidence.slice(0, Math.max(1, Math.floor(60 / matched)))) {
+      if (evidence.length >= 80) break
+      if (!remaining) break
+      const content = e.content.slice(0, remaining)
+      remaining -= content.length
+      evidence.push({ ...e, id:'E' + (evidence.length + 1), bindingId, repository:key,
+        path:key + '/' + e.path, content, to:e.from + content.split('\n').length - 1 })
+    }
+  }
+  return { repositories:jointBasis(t), files, evidence,
+    omittedRepositories: results.filter(({item, snapshot}) =>
+      snapshot.evidence.length && !evidence.some(e => e.repository === item.key)).map(({item}) => item.key),
+    instruction:'按仓库编号和路径引用，追踪界面、接口、事件和模块之间的调用。未核实的关联标为待查，禁止仅凭同名推断。' }
+}
+export function sourceReference({ bindingId, path, from, to }) {
+  return bindingId ? {bindingId, path:path.slice(path.indexOf('/') + 1), from, to} : {path, from, to}
+}
 async function checkScope(t, call) {
   const scope = await call(t, prefix(t) + 'design-session')
   ensure(
-    scope.bindingId === (t.system.repo?.bindingId ?? null) && (!t.scope || scope.scope === t.scope.scope),
+    (scope.repositories ? scope.repositories.map(r => r.bindingId).join() === t.system.repos.map(r => r.bindingId).join() : scope.bindingId === (t.system.repo?.bindingId ?? null)) && (!t.scope || scope.scope === t.scope.scope),
     '方案代码授权或仓库已变化，请重新进入',
   )
   return scope
@@ -81,13 +157,13 @@ export async function authorizeDesign(t, call, home) {
   t.oldParent = latest?.parent !== t.parent ? latest?.parent : undefined
   const scope = await checkScope(t, call)
   if (!t.scope) {
+    if (scope.directories.length && !t.withoutGit) t.copies = await analysisCopies(t, scope, home)
     t.scope = scope
     t.references = []
     t.budget = 48000
-    if (scope.directories.length && !t.withoutGit) t.copy = await localCopy(t, home, t.prepareCopy)
+    t.copy = t.copies?.[0]?.copy
   } else if (t.copy && !t.pending) {
-    const copy = await localCopy(t, home)
-    ensure(copy?.sha === t.copy.sha, '本机提交已变化，请从工作台重新进入并核对方案')
+    await analysisCopies(t, scope, home)
   }
 }
 export async function loadDesign(t, call, preview) {
@@ -116,6 +192,18 @@ function keywords(text) {
 }
 async function investigate(t, action, call, signal) {
   ensure(t.copy && t.budget > 0 && t.references.length < 65, '代码未授权、未下载或已达本轮检索上限')
+  if (commitTrace(t)) {
+    const result = await jointSnapshot(t, action, signal, Math.min(t.budget, 32000))
+    await checkScope(t, call)
+    result.evidence = result.evidence.slice(0, 80 - t.references.length)
+    for (const e of result.evidence) {
+      t.budget -= e.content.length
+      const ref = sourceReference(e)
+      if (!t.references.some(r => r.bindingId === ref.bindingId && r.path === ref.path && r.from === ref.from && r.to === ref.to))
+        t.references.push(ref)
+    }
+    return result
+  }
   const snapshot = await inspectSnapshot(t.copy.path, t.copy, action, t.scope.directories, signal)
   await checkScope(t, call)
   const evidence = []

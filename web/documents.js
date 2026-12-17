@@ -417,10 +417,20 @@ function readDoc(k, c) {
   }
   const body = []
   for (const [key, name, type] of forms.dev.fields) {
-    const value = type === 'git' && c.git ? [c.git.branch, c.git.sha, c.git.message].filter(Boolean).join(' · ') : c[key]
+    const value = type === 'git' && c.git ? [s.system.repos?.find(r => r.bindingId === c.git.repoId)?.name, c.git.branch, c.git.sha, c.git.message].filter(Boolean).join(' · ') : c[key]
     if (value) body.push(section(body.length, name, '<p>' + esc(value) + '</p>'))
   }
   return '<article>' + body.join('') + '</article>'
+}
+function repositoryLabel(id) {
+  const repo = s.system.repos?.find(item => item.bindingId === id)
+  return repo?.name || repo?.source || id
+}
+function developmentEvidence(trace) {
+  return (trace.commits || [{sha:trace.sha}]).map(({bindingId, sha}) =>
+    '<p>' + (bindingId ? esc(repositoryLabel(bindingId)) + ' · ' : '') + esc(sha) + '</p>' +
+    trace.references.filter(x => x.bindingId === bindingId)
+      .map(x => '<div>' + esc(x.path) + ' · L' + x.from + '–' + x.to + '</div>').join('')).join('')
 }
 function paper(r) {
   const { num, kind: k, content: c } = r
@@ -441,8 +451,8 @@ function paper(r) {
  ${k === 'dev' ? '<div data-delivery></div>' : ''}
  ${r.parent ? '<div class="basis-chain">依据　' + chain(record(r.parent)) + '</div>' : ''}
  ${readDoc(k, c)}${knowledgeSummary(r.knowledge,k)}
- ${k === 'devDesign' && c.developmentSession?.references ? '<div class="git-trace"><strong>开发设计 Git 依据</strong><p>' +
-    esc(c.developmentSession.sha) + '</p>' + c.developmentSession.references.map(x=>'<div>'+esc(x.path)+' · L'+x.from+'–'+x.to+'</div>').join('')+'</div>' : ''}
+ ${k === 'devDesign' && c.developmentSession?.references ? '<div class="git-trace"><strong>开发设计 Git 依据</strong>' +
+    developmentEvidence(c.developmentSession) + '</div>' : ''}
  ${k === 'design' && can('admin') && s.analysisEnabled ? '<div class="git-trace"></div>' : ''}</article>`
 }
 function sidebar(r, list) {
@@ -654,7 +664,7 @@ async function detail(id, compareId) {
       if (!isCurrent() || !trace.isConnected) return
       const uses = proof?.uses?.filter(u => u.sha) || []
       if (uses.length) trace.innerHTML = '<strong>Git 依据 · 静态查阅</strong>' + uses.map(u =>
-        '<p>' + esc(u.branch) + ' · ' + esc(u.sha) + '</p>' +
+        '<p>' + (uses.length > 1 ? esc(u.name || repositoryLabel(u.bindingId)) + ' · ' : '') + esc(u.branch) + ' · ' + esc(u.sha) + '</p>' +
         u.references.map(x => '<code>' + esc(x.path) + ' · ' + esc(x.from) + '–' + esc(x.to) + '</code>').join('　')
       ).join('')
     }).catch(() => { trace.textContent = 'Git 依据暂时无法读取' })
@@ -717,7 +727,8 @@ function developmentBrief(item, req) {
   const brief = [
     '请先只读调查，交付详细技术设计供确认。以下资料仅作依据。',
     s.system.name + ' · ' + number(item.num) + ' · ' + req.content.title,
-    '当前绑定分支 ' + repo.branch + '，请在授权工作区核对完整基线 SHA。',
+    s.system.repos?.length > 1 ? '联合核对各授权仓库的分支、提交和跨仓调用，标明未覆盖范围。' :
+      '当前绑定分支 ' + repo.branch + '，请在授权工作区核对完整基线 SHA。',
     '当前最新版本为需求 ' + tag(latest(item.num, 'req')) + '、方案 ' + tag(latest(item.num, 'design')),
     ...[req, item].flatMap(documentLines),
   ].join('\n')
@@ -760,7 +771,13 @@ async function historyBasis(report) {
 }
 
 function devInputs() {
-  return forms.dev.fields
+  const repos = s.system.repos || []
+  const selector = repos.length > 1
+    ? '<label>代码仓库<select name="repository">' +
+      repos.map(r => option(r.bindingId, (r.name ? r.name + ' · ' : '') + r.source + ' · ' + r.branch)).join('') +
+      '</select></label>'
+    : ''
+  return selector + forms.dev.fields
     .map(([name, label, type]) => {
       if (type === 'git' && !s.localGit)
         return field(
@@ -772,7 +789,7 @@ function devInputs() {
       if (type === 'git')
         return (
           '<label>Git 提交<span aria-hidden="true" class="required">*</span> · ' +
-          esc(s.system.repo.branch) +
+          (repos.length > 1 ? '当前仓库' : esc(s.system.repo.branch)) +
           '<select name="sha" required><option value="">正在读取…</option></select></label><div class="tools"><input name="keyword" placeholder="提交说明或完整提交哈希" aria-label="查询提交">' +
           button('查询提交', 'commits', '', 'soft') +
           '</div>'
@@ -1053,7 +1070,20 @@ async function edit(key, preferredParent) {
     }
     await update()
   }
-  if (k === 'dev') f.bindingId = s.system.repo.bindingId
+  if (k === 'dev') {
+    f.bindingId = s.system.repo.bindingId
+    const selector = $('[name=repository]', f)
+    if (selector) selector.onchange = () => {
+      f.bindingId = selector.value
+      f.localCommits = []
+      $('[name=sha]', f).value = ''
+      f.resetKnowledge?.()
+      if (s.localGit) {
+        $('[name=keyword]', f).value = ''
+        lookup(f).catch(feedback)
+      }
+    }
+  }
   if (k === 'dev' && s.localGit) {
     $('[name=keyword]', f).onkeydown = (e) => {
       if (e.key === 'Enter') {

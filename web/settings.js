@@ -21,6 +21,11 @@ const manage = (act, v) => api(route('manage/' + act), v)
 const line = (key, value) =>
   '<div class="line"><span>' + key + '</span><div>' + esc(value || '—') + '</div></div>'
 const title = (text, action = '') => '<div class="between"><h2>' + text + '</h2>' + action + '</div>'
+let selectedRepo
+const repositories = () => s.settings?.repos ?? s.system.repos ?? []
+const currentRepo = () => repositories().find(r => r.bindingId === selectedRepo) ?? repositories()[0]
+const resetWarning = '<p>增删仓库或更换地址、分支会清空旧图谱，需重新初始化系统知识库。新增和换绑的仓库需单独授权 AI 分析。</p>'
+const selectedScope = () => s.settings.repositoryScopes[currentRepo().bindingId] ?? {}
 function showLocalCopy(container, copy) {
   container.innerHTML = copy?.path
     ? line('本机路径', copy.path) +
@@ -38,7 +43,7 @@ function showLocalCopy(container, copy) {
 }
 async function localCopy(action) {
   const container = $('#local-copy')
-  const { bindingId } = s.system.repo
+  const { bindingId } = currentRepo()
   container.innerHTML =
     '<p class="muted" role="status">' +
     { status: '正在检查本地副本…', download: '正在下载代码…', sync: '正在同步代码…' }[action] +
@@ -97,7 +102,8 @@ export function settings() {
       html +=
         '<section class="block">' +
         title('代码仓库', button('管理仓库', 'tab', 'git')) +
-        line('当前分支', (a.repo || p.repo)?.branch || '尚未绑定') +
+        line('仓库数量', String(repositories().length)) +
+        line('主仓库分支', (a.repo || p.repo)?.branch || '尚未绑定') +
         '</section>' +
         '<section class="block">' +
         title('系统成员', button('管理成员', 'tab', 'members')) +
@@ -107,15 +113,32 @@ export function settings() {
     }
   }
   if (tab === 'git') {
-    const r = a.repo || p?.repo
+    const repos = repositories()
+    const r = currentRepo()
+    const primary = r === repos[0]
     html += r
       ? '<section class="block">' +
-        title('Git 仓库', a.enabled && p ? button('重新绑定', 'bind') : '') +
+        title('Git 仓库', a.enabled && p ? button('添加仓库', 'addRepo', '', 'primary') : '') +
+        (repos.length > 1
+          ? '<label>选择仓库<select id="repo-select">' +
+            repos.map((item, i) => option(item.bindingId,
+              (i ? '' : '主仓库 · ') + (item.name || item.source) + ' · ' + item.branch, r.bindingId)).join('') +
+            '</select></label>'
+          : '') +
+        (r.name ? line('仓库名称', r.name) : '') +
         line('仓库地址', r.source) +
         line('绑定分支', r.branch) +
+        (r.source.startsWith('http:') ? '<p class="muted">HTTP 明文传输代码和凭据，请仅在可信网络中使用。</p>' : '') +
+        (a.enabled && p ? '<div class="tools">' + button('重新绑定', 'bind') +
+          (!primary ? button('设为主仓库', 'makePrimary') : '') +
+          (!primary || repos.length === 1 ? button('移除仓库', 'removeRepo', '', 'link danger') : '') + '</div>' : '') +
+        '<p class="muted">系统知识库联合分析全部仓库。AI 方案和开发设计会同时检索各仓库在对应阶段获授权的目录。</p>' +
         (s.analysisEnabled && a.enabled && p
           ? title('代码分析授权', button('配置技术阶段授权', 'analysisScope', '', 'soft')) +
-            line('方案设计', p.design ? p.directories.join('、') : '未授权') + line('代码开发',p.development?p.directories.join('、'):'未授权')
+            line('当前仓库 · 方案设计', selectedScope().design ? selectedScope().directories.join('、') : '未授权') +
+            line('当前仓库 · 代码开发', selectedScope().development ? selectedScope().directories.join('、') : '未授权') +
+            (repos.length > 1 ? line('联合分析范围', ['design', 'development'].map((key,i) =>
+              ['方案 ', '开发 '][i] + repos.filter(x => p.repositoryScopes[x.bindingId]?.[key]).length + '/' + repos.length + ' 个仓库').join(' · ')) : '')
           : '') +
         '</section><section class="block">' +
         title('本地副本') +
@@ -132,7 +155,7 @@ export function settings() {
       : empty(
           '尚未绑定仓库',
           p?.legacyRepo
-            ? '旧仓库使用本地路径，请配置可供成员访问的 HTTPS 地址。'
+            ? '旧仓库使用本地路径，请配置可供成员访问的 HTTP 或 HTTPS 地址。'
             : '由系统管理员配置仓库地址和分支。',
           a.enabled && p ? button('绑定仓库', 'bind', '', 'primary') : '',
         )
@@ -174,6 +197,10 @@ export function settings() {
   if ($('#system-graph')) void mountSystemGraph($('#system-graph'))
   if ($('#system-setup')) void mountSystemGraph($('#system-setup'), { setup: true })
   if ($('#knowledge')) void knowledgePanel($('#knowledge'), !!p)
+  if ($('#repo-select')) $('#repo-select').onchange = e => {
+    selectedRepo = e.target.value
+    settings()
+  }
   if ($('#local-copy')) void localCopy('status')
 }
 export function accounts() {
@@ -225,6 +252,37 @@ function systemForm(a) {
       }
     },
   )
+}
+function editRepo(r) {
+  return modal(
+    r ? '重新绑定' : repositories().length ? '添加仓库' : '绑定仓库',
+    field('仓库名称', 'name', r?.name, 'maxlength="80" placeholder="如前端、后端、订单模块"') +
+      field('仓库地址', 'source', r?.source, 'required type="url" maxlength="1000" placeholder="http://git.example.com/team/project.git"') +
+      field('分支', 'branch', r?.branch || 'main', 'required maxlength="160"') +
+      '<p class="muted">支持 HTTP 和 HTTPS。HTTP 明文传输代码和凭据，仅限可信网络。请勿在地址中填写账号或令牌。所有获源码授权的成员均可访问。</p>' +
+      (repositories().length ? resetWarning : ''),
+    '保存配置',
+    async v => {
+      const saved = await manage('bind', { ...v, operation: r ? 'replace' : 'add', bindingId: r?.bindingId })
+      selectedRepo = saved.bindingId
+      return '仓库配置已保存'
+    },
+    { cls: 'repo-dialog' },
+  )
+}
+function changeRepo(operation) {
+  const r = currentRepo()
+  const remove = operation === 'remove'
+  return modal(remove ? '移除仓库' : '设为主仓库',
+    line('仓库地址', r.source) + line('分支', r.branch) +
+      (remove ? '<p>移除后保留本地副本和历史记录，无法继续同步或交付该绑定。</p>' : '') +
+      (remove ? resetWarning : '<p>主仓库优先作为编码目标，切换不改变联合分析范围。</p>'),
+    remove ? '确认移除' : '确认切换',
+    async () => {
+      await manage('bind', { operation, bindingId: r.bindingId })
+      selectedRepo = undefined
+      return remove ? '已移除仓库' : '已切换主仓库'
+    }, { destructive: true })
 }
 export const settingsActions = {
   tab: (k) => {
@@ -366,22 +424,25 @@ export const settingsActions = {
   analysisScope: () =>
     modal(
       '方案与开发 · 本地 Git 授权',
-      '<p>启用相应技术阶段后，桌面 DSH 可将授权目录内的文件名及相关源码片段发送至 DeepSeek。请排除机密、个人信息和禁止外发的文件。</p>' +
+      line('授权仓库', currentRepo().name || currentRepo().source) +
+        line('分支', currentRepo().branch) +
+        '<p>启用相应技术阶段后，桌面 DSH 可将授权目录内的文件名及相关源码片段发送至 DeepSeek。请排除机密、个人信息和禁止外发的文件。</p>' +
         field(
           '允许的相对目录，每行一个',
           'scope',
-          s.settings.directories?.join('\n'),
+          selectedScope().directories?.join('\n'),
           'rows="5" placeholder="例如 src 或 tests"',
           true,
         ) +
         '<label><input type="checkbox" name="design" ' +
-        (s.settings.design ? 'checked' : '') +
+        (selectedScope().design ? 'checked' : '') +
         '> 授权方案设计使用上述范围</label>' +
-        '<label><input type="checkbox" name="development" '+(s.settings.development?'checked':'')+'> 授权开发会话将范围内的实现与测试文件、差异及运行结果发送至 DeepSeek。确认设计后在隔离副本编码、自测</label>' +
-        '<p class="muted">输入 . 代表全部可检索目录。留空关闭代码分析，重新绑定后需重新授权。</p>',
+        '<label><input type="checkbox" name="development" '+(selectedScope().development?'checked':'')+'> 授权开发会话将范围内的实现与测试文件、差异及运行结果发送至 DeepSeek。确认设计后在隔离副本编码、自测</label>' +
+        '<p class="muted">输入 . 代表全部可检索目录。留空关闭当前仓库的代码分析，重新绑定后需重新授权。</p>',
       '保存范围',
       async (v) => {
         await manage('analysis', {
+          bindingId: currentRepo().bindingId,
           deepseek: true,
           design: v.design === 'on', development:v.development==='on',
           directories: v.scope
@@ -392,21 +453,10 @@ export const settingsActions = {
         return '已更新分析范围'
       },
     ),
-  bind: () => {
-    const r = s.system.repo
-    return modal(
-      r ? '重新绑定' : '绑定仓库',
-      field('仓库地址', 'source', r?.source, 'required type="url" maxlength="1000" placeholder="https://…"') +
-        field('分支', 'branch', r?.branch || 'main') +
-        '<p class="muted">已获源码授权的成员可在 DSH 桌面插件中使用自己的 Git 凭据下载。</p>',
-      '保存配置',
-      async (v) => {
-        await manage('bind', v)
-        return '仓库配置已保存'
-      },
-      { cls: 'repo-dialog' },
-    )
-  },
+  bind: () => editRepo(currentRepo()),
+  addRepo: () => editRepo(),
+  makePrimary: () => changeRepo('primary'),
+  removeRepo: () => changeRepo('remove'),
   localStatus: () => localCopy('status'),
   localDownload: () => localCopy('download'),
   localSync: () => localCopy('sync'),

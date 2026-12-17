@@ -4,12 +4,9 @@
 
 ## 选择安装包
 
-0.5 候选版请使用同一批次构建的两个本地包。由维护者在 macOS 或 Linux 构建机运行 `npm ci --include=dev` 和 `npm run package:plugin`，需要 pnpm 10 和 zip。插件打包脚本固定 UA 源提交并按锁文件构建。候选版新连接检查服务协议 5，升级时先升级共享服务。正式发布版从 [GitHub Releases](https://github.com/Bill2718/Vibe/releases/latest) 获取同一版本的文件。下载后在解压前核对 SHA256SUMS.txt 中对应的校验值，macOS 可用下列命令计算已下载文件的摘要。
+在 [GitHub Releases](https://github.com/Bill2718/Vibe/releases) 选择与服务端匹配的版本，按对应校验清单核对下载文件。0.5 候选版插件检查服务协议 5，升级时请先升级共享服务。
 
-```sh
-shasum -a 256 Vibe-*.zip
-```
-
+- **Vibe-dist** 用于内网 Kubernetes。可以直接下载，也可以[从源码构建](build-dist.md)。按[一键部署手册](one-click.md)验证 SHA256SUMS、配置并安装。
 - **Vibe-DSH** 包含服务器、数据库迁移、桌面插件、四个 Skills、依赖锁、测试和文档。部署时进入解压后的项目根目录。
 - **Vibe-Plugin** 用于接入现有服务。内含插件、四个 Skills、模板、快照工具、内置 UA 2.10.6 和 TypeScript 依赖。完整解压到本机固定目录。请保留 node_modules 和所有相邻目录。
 - **Vibe-Skills** 仅提供技能、规则和脚本。需要工作台入口和对话回写时安装 Vibe-Plugin 即可。
@@ -27,13 +24,14 @@ npm run start:web
 
 ## Kubernetes 部署
 
-内网默认使用 [Dist 一键部署](one-click.md)，编辑 [vibe.env](../deploy/offline/vibe.env.example) 后运行 `./deploy.sh`。也可按[手动部署手册](dist-deployment.md)使用[生产配置示例](../deploy/examples/vibe-dist-prod.example.yaml)。
+1. 获取 Dist。可从 [Releases](https://github.com/Bill2718/Vibe/releases) 直接下载，也可[下载源码自行打包](build-dist.md)。
+2. 按[一键部署与升级](one-click.md)校验、配置并运行。需要手动操作时查阅[Dist 手动部署与排障](dist-deployment.md)。
 
-首次从源码部署请按[从克隆代码到上线的操作手册](kubernetes-from-clone.md)执行，并复制[生产配置示例](../deploy/examples/vibe-prod.example.yaml)。
-
-已有 Harbor、NFS、Ingress 和外部 PostgreSQL 时，使用 [Rancher 与 Helm 部署指南](kubernetes.md) 和 [配置模板](../deploy/helm/vibe/values.yaml)。
+其他环境可参考[联网直接构建 Node 镜像](kubernetes-from-clone.md)或[旧版 K8s 镜像包安装](kubernetes.md)。
 
 ## 服务器部署
+
+Compose 内置 PostgreSQL 连接默认使用 `sslmode=disable`，仅适用于允许明文的受控容器网络。网页仍使用 HTTPS。
 
 部署机需要 Docker、Compose、指向服务器的域名和可用的 HTTPS 证书。下例的 Caddy 负责 HTTPS。企业已有 HTTPS 网关时，可用该网关转发至应用端口，并保留外部 Host。数据库及 Node 应用通过容器网络访问。
 
@@ -70,14 +68,14 @@ docker compose --env-file "$envfile" -f deploy/compose.yaml exec app cat /var/li
 
 将账号信息保存在受控位置，首次登录后修改初始密码。后续部署继续使用首次设置的数据库密码。数据库和附件分别位于 Compose 的数据库卷与应用卷。升级前备份这两个卷，并验证旧文档、附件与版本链可读。
 
-公开入口 `VIBE_PUBLIC_ORIGIN` 必须与浏览器实际访问地址一致。HTTPS 入口使用 Secure、HttpOnly 的同源会话 Cookie。Compose 内的应用只接受一层网关转发，由网关写入客户端地址。自建代理时，只有确认应用端口限可信网关访问、且网关重写转发头后，才设置 `VIBE_TRUST_GATEWAY=1`。Git 凭据配置在使用 DSH 下载代码的用户电脑上。旧版使用绝对路径的绑定须由管理员更新为 HTTPS 仓库地址。
+公开入口 `VIBE_PUBLIC_ORIGIN` 必须与浏览器实际访问地址一致。HTTPS 入口使用 Secure、HttpOnly 的同源会话 Cookie。Compose 内的应用只接受一层网关转发，由网关写入客户端地址。自建代理时，只有确认应用端口限可信网关访问、且网关重写转发头后，才设置 `VIBE_TRUST_GATEWAY=1`。Git 凭据配置在使用 DSH 下载代码的用户电脑上。旧版使用绝对路径的绑定须由管理员更新为 HTTP 或 HTTPS 仓库地址。
 
 ## 安装 DSH 插件
 
 ### 桌面用户
 
 1. 安装或升级插件后，完全退出 DSH，再从图标打开。首次启动会显示「连接 Vibe 工作台」。选择「稍后设置」后可从侧栏「Vibe 工作台」重新进入。
-2. 粘贴管理员提供的 HTTPS 地址，如 `https://vibe.example.com` 或 `https://vibe.example.com/vibe/`。仅本机允许 HTTP。证书须受信任。请勿附带账号、密码或查询参数。
+2. 粘贴管理员提供的 HTTP 或 HTTPS 地址，如 `http://vibe.internal:8080/vibe/` 或 `https://vibe.example.com`。HTTP 明文传输登录信息和业务数据，仅限可信内网。HTTPS 证书须受信任。请勿附带账号、密码或查询参数。
 3. 点「保存并连接」。插件验证健康接口和工作台页面后才在本机保存地址并打开登录页。以后直接从侧栏进入，无需命令行。
 4. 换服务时点工作台旁的「Vibe 服务设置」。验证失败会保留原地址。切换成功后请重新登录并重新进入业务会话，旧会话不能向新服务提交。
 

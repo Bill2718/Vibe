@@ -1,7 +1,7 @@
 import type { Router } from 'express'
 import { z } from 'zod'
 import { authorize, check, id, transaction } from './core.ts'
-import { publicRepo } from './git.ts'
+import { publicRepos } from './git.ts'
 
 export function installDelivery(api: Router) {
   const path = '/systems/:sid/delivery/:record'
@@ -27,7 +27,7 @@ export function installDelivery(api: Router) {
           [record, sid],
         )
         check(row?.git, '开发记录没有可用的提交', 404)
-        const repo = publicRepo(system.repo)
+        const repo = publicRepos(system.repo).find(r => r.bindingId === row.git.repoId)
         const valid = repo && repo.bindingId === row.git.repoId
         const branch = 'vibe-delivery/' + repo?.bindingId + '/' + record
         if (action) {

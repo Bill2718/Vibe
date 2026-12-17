@@ -19,11 +19,11 @@
 | POST | `login` | `username`、`password`，成功后设置会话 |
 | POST | `logout` | 注销当前会话 |
 | POST | `password` | `current`、`next`，验证原密码，修改后使其他会话失效 |
-| GET | `me` | 返回 `user`、`localGit` 与有权访问的 `systems`。每个系统包含有效角色及 `repo`，仓库对象为 `{source,branch,bindingId,updated}` 或 `null` |
+| GET | `me` | 返回 `user`、`localGit` 与有权访问的 `systems`。每个系统包含有效角色、主仓库 `repo` 和主仓库排在首位的 `repos` 数组。对象为 `{source,branch,bindingId,updated,name?}`，未绑定或无源码权时返回 `null` 和 `[]` |
 | GET / POST | `users` | 超级管理员读取账号列表，或提交 `username`、`name`、`password` 创建账号 |
 | POST | `users/{id}` | `name`、`enabled` 和可选的新 `password`。停用或重置密码会清除该账号的会话 |
 | POST | `systems` | `code`、`name`、`description` 和可选的 `timing`。返回 `id`。编码唯一且创建后不可修改 |
-| GET | `systems/{sid}/settings` | 系统管理员读取仓库绑定和可配置的成员 |
+| GET | `systems/{sid}/settings` | 系统管理员读取主仓库 `repo`、全部绑定 `repos` 和可配置的成员 |
 | POST | `systems/{sid}/manage/{action}` | 见下表，需要该系统的管理角色 |
 | GET / POST | `systems/{sid}/records` | 读取全部正式历史，或按角色追加[成果记录](#记录) |
 | POST | `systems/{sid}/uploads/{kind}?name=` | 文件名用 URL 编码。上传原始文件流，返回 `id`、`name`、`type` 和 `url` |
@@ -37,11 +37,26 @@
 | `profile` | `name`、`description` | 修改系统档案 |
 | `enabled` | `enabled` | 启停系统 |
 | `member` | `uid`、`roles` | 保存完整角色集合，空数组表示移除 |
-| `bind` | `source`、`branch` | 保存 HTTPS 仓库配置，相同配置重复保存沿用绑定，返回 `{source,branch,bindingId,updated}` |
+| `bind` | `source`、`branch` | 兼容旧请求，保存 HTTP 或 HTTPS 主仓库，保留其他绑定，返回绑定对象 |
 
 `users.root` 标识超级管理员，初始账号为 `admin`。服务端为其返回全部系统及五项有效角色，包括未显式分配成员的系统。`settings.users[].root` 标识该成员的角色是否固定。对超级管理员调用 `manage/member` 返回 403。超级管理员可修订其他维护人的需求和代填实际时间，保留原归属、提交者及修订记录。
 
 账号停用使既有会话失效。管理员必须保留自己的系统管理角色。角色 admin、req、design、dev、test 在系统内叠加。系统停用后管理员仍可启用，业务访问暂停。仅有需求角色的成员可阅读正式内容，开发记录会省略 content.git。系统管理员、设计、开发或测试人员可读已登记的提交详情。系统摘要提供仓库配置和绑定标识。
+
+### 多仓库管理
+
+`POST systems/{sid}/manage/bind` 支持以下 operation。仅系统管理员可操作已启用系统，返回所操作的绑定对象。
+
+| operation | 其他字段 | 行为 |
+| --- | --- | --- |
+| add | source、branch、可选 name | 添加仓库。首个为主仓库，重复地址和分支返回 409 |
+| replace | bindingId、source、branch、可选 name | 编辑指定绑定。仅改名保留原 ID，更换地址或分支生成新 ID |
+| primary | bindingId | 将指定绑定设为主仓库 |
+| remove | bindingId | 移除绑定，保留历史。存在其他绑定时须先切换主仓库 |
+
+源码授权按系统生效。增删或换绑时重置联合图谱，技术阶段授权按 bindingId 隔离。普通开发登记可选任一有效绑定，每条记录对应一个提交。AI 会话联合分析所有已授权仓库，编码目标为首个获开发授权的绑定。
+
+管理设置的 repositoryScopes 以绑定 ID 为键，含 directories、design 和 development。两种技术会话的范围接口返回 repositories 数组，每项含 bindingId 和该阶段的 directories，空数组表示未授权。多仓库代码证据的 commits 按授权仓库顺序给出 bindingId 和 sha。每条引用含 bindingId、仓内相对路径 path 和行号 from、to。服务按仓逐项复核授权，拒绝遗漏基线、跨仓借用目录和失效会话。
 
 ### DSH 个人仓库操作
 
@@ -188,12 +203,12 @@ Git 在当前用户的电脑上运行，远端认证使用个人 Git 凭据。�
 | graph/source | 系统管理员提交 uid、allowed 管理源码授权。纯需求成员不可授予 |
 | graph/enabled、graph/aliases | 系统管理员提交 enabled 启停，或提交 term、aliases 配置同义词 |
 | GET 和 POST local/graph-environment | 仅 DSH 桌面，管理员检查本机环境，确认时提交 bindingId 并探测模型 |
-| graph/runner | 当前有源码权限的知识库管理员提交 bindingId，启用本系统内置执行器。移交或换绑失效 |
+| graph/runner | 当前有源码权限的知识库管理员提交 bindingId，多仓库还需按顺序提交全部 bindingIds，启用本系统内置执行器。移交或换绑失效 |
 | graph/update | 任一系统成员发起立即更新。重复触发返回现有任务，运行中合并为一次后续检查 |
 | graph/initialize、graph/rebuild、graph/cancel、graph/rollback | 有源码权限的知识库管理员操作。回滚需提交 version |
 | graph/search、graph/workflow、graph/rules、graph/related | 需求人员提交 version、base、可选 num 和 query。查询使用业务词，展开使用节点编号。响应包含 hits、warnings、version、ticket |
 | records | 原生需求会话随草稿提交 graph 对象，包含 version 和本轮 tickets。凭据有效期一小时，至少含一次 search。事务内复查登录、角色、维护人、需求基线和生效图谱版本。手工需求可省略 graph |
-| manage/analysis | 管理员配置方案与开发技术阶段共用的目录，使用 design 和 development 分别开通用途。非空 directories 最多 24 项且须提交 deepseek=true。需求会话不读取此范围 |
+| manage/analysis | 传 bindingId 选择仓库，省略时兼容主仓库。管理员配置该仓库的技术阶段目录，使用 design 和 development 分别开通用途。非空 directories 最多 24 项且须提交 deepseek=true。需求会话不读取此范围 |
 
 管理员插件沿用登录会话向 `/vibe/api/graph-agent/heartbeat` 与 `claim` 提交 sid。claim 返回 job 或 null。任务中的 lease 是一次性任务租约。同一账号多端登录只有一个进程能领取同一任务。无需注册设备。续租、候选上传、完成、失败分别向 `graph-agent/jobs/{id}/progress`、`upload`、`complete`、`fail` 提交 sid 和 lease，附带相应 stage、graph 与 sha、unchanged 或 reason。图谱上传 JSON 上限 12 MiB，其余 JSON 请求沿用 512 KiB。失去授权或租约失效时不能继续发布。
 

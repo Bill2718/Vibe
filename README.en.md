@@ -17,7 +17,11 @@ Vibe is a self-hosted web application with an optional plugin for [DeepSeek Harn
 
 ## Downloads
 
-Get the matching archives from [GitHub Releases](https://github.com/Bill2718/Vibe/releases/latest). Deploy Vibe-DSH once per team. Launch desktop DSH once and quit it before installing Vibe-Plugin on each desktop. All four Skills are included. Vibe-Skills is a separate reference archive. Upgrade the server first. Open DSH normally, paste the shared HTTPS address and sign in. Both desktop features are enabled by default. See the [deployment guide](docs/deployment.md).
+For Linux AMD64 Kubernetes, download the Dist ZIP and matching SHA256SUMS from [Releases](https://github.com/Bill2718/Vibe/releases), or extract the [source ZIP](https://github.com/Bill2718/Vibe/archive/refs/heads/main.zip) and run `bash scripts/package-offline.sh` on a connected builder. Take both files from `output/releases/<tag>/`. See [build requirements](docs/build-dist.md).
+
+PostgreSQL defaults to `sslmode=disable` for trusted networks that permit unencrypted connections. Use `sslmode=verify-full` when TLS is required. Existing settings and external Secrets remain unchanged.
+
+For either path, [verify and extract the package](docs/one-click.md), edit `vibe.env`, run `bash deploy.sh --check`, then `bash deploy.sh`. Upgrade the shared service before installing the matching Vibe-Plugin desktop archive. See the [Compose and plugin guide](docs/deployment.md).
 
 Requirements AI uses a business graph published by the designated maintainer through DSH. The Vibe server schedules jobs and searches snapshots without cloning code or calling a model. See the [setup guide](docs/graph-worker.md).
 

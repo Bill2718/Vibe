@@ -78,7 +78,7 @@ export function createGraphWorker({ home, getTarget, sessions, fetchApi = fetch,
     }, clock)
     try {
       await build({
-        directory: join(directory, job.repo.bindingId),
+        directory: join(directory, job.repos?.length > 1 ? 'joint-' + createHash('sha256').update(job.repos.map(r => r.bindingId).sort().join()).digest('hex') : job.repo.bindingId),
         job,
         runner: { command: config.command, args: config.args, version: config.version },
         signal: AbortSignal.any([signal, AbortSignal.timeout(90 * 60_000)]),
@@ -132,12 +132,13 @@ export function createGraphWorker({ home, getTarget, sessions, fetchApi = fetch,
           const payload = { sid }
           try {
             await api(target, cookie, 'graph-agent/heartbeat', payload)
-            const { job } = await api(target, cookie, 'graph-agent/claim', payload)
+            const { job } = await api(target, cookie, 'graph-agent/claim', { ...payload, multiRepository: true })
             if (
               job &&
               Number.isSafeInteger(job.id) &&
               uuid.test(job.lease) &&
-              job.repo?.bindingId === bindingId
+              job.repo?.bindingId === bindingId &&
+              JSON.stringify(job.repos?.map(r => r.bindingId) ?? [bindingId]) === JSON.stringify(system.repos?.map(r => r.bindingId) ?? [bindingId])
             )
               await execute(target, key, cookie, sid, directory, config, job)
           } catch {

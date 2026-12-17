@@ -9,6 +9,10 @@ unzip -q "$1" -d "$tmp/app"
 cd "$tmp/app"
 [[ -x deploy.sh && ! -e deploy.py ]]
 cmp vibe.env vibe.env.example
+grep -q '^DB_URL=.*?sslmode=disable$' vibe.env
+grep -q '?sslmode=disable"' vibe-dist-prod.example.yaml
+[[ -x push-image.sh && -f README.md && -f dist-deployment.md ]]
+if command -v sha256sum >/dev/null; then sha256sum -c SHA256SUMS; else shasum -a 256 -c SHA256SUMS; fi
 bin="$tmp/bin"
 mkdir "$bin"
 for tool in bash dirname chmod cp mkdir rm mktemp ln base64 tr cat; do
@@ -33,6 +37,7 @@ case "$tool" in
     [[ $body == *'"host":"vibe.test"'* && $body == *'"server":"10.0.0.20"'* ]]
     [[ $body == *'"username":"ops","password":"Fake-Pass#= $HOME $(touch unexpected) \"\\@"'* ]]
     [[ $body == *'"username":"vibe_app","password":"Fake-Pass#= $HOME $(touch unexpected) \"\\@"'* ]]
+    [[ $body == *'"url":"postgresql://db.test:5432/vibe?sslmode=disable"'* ]]
     echo "harbor.test/team/vibe:$(cat IMAGE_TAG)" >installed ;;
   kubectl)
     case " $* " in
@@ -80,7 +85,7 @@ cat >vibe.env <<'ENV'
 HARBOR=harbor.test
 HARBOR_USERNAME=robot$test
 HARBOR_PASSWORD=Fake-Pass#= $HOME $(touch unexpected) "\@
-DB_URL=postgresql://db.test:5432/vibe
+DB_URL=postgresql://db.test:5432/vibe?sslmode=disable
 DB_PASSWORD=Fake-Pass#= $HOME $(touch unexpected) "\@
 ADMIN_USERNAME=ops
 ADMIN_PASSWORD=Fake-Pass#= $HOME $(touch unexpected) "\@
@@ -94,7 +99,20 @@ execute 0 --check
 execute 0
 execute 0
 [[ $(grep -c '^docker push' events) == 1 && $(grep -c '^helm upgrade' events) == 2 && $(grep -c '^curl ' events) == 2 ]]
+echo 'IMAGE_MODE=reuse' >>vibe.env
+rm installed
+execute 0
+[[ $(grep -c '^docker push' events) == 1 && $(grep -c '^helm upgrade' events) == 3 ]]
+echo 'HARBOR_PROJECT=team' >>vibe.env
+PATH=$bin ./push-image.sh >log 2>&1
+[[ $(grep -c '^docker push' events) == 2 && $(grep -c '^helm upgrade' events) == 3 ]]
 cp events before
+cp IMAGE_TAG saved
+echo 'tampered' >>IMAGE_TAG
+execute 1 --check
+grep -q 'IMAGE_TAG 校验失败' log
+
+cp saved IMAGE_TAG
 echo 'VIBE_HOST=duplicate.test' >>vibe.env
 execute 1
 cmp events before

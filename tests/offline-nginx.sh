@@ -11,9 +11,9 @@ docker network create --internal "$name"
 trap cleanup EXIT
 export POSTGRES_PASSWORD=$(openssl rand -hex 24)
 export VIBE_ADMIN_PASSWORD=$(openssl rand -hex 18)
-export VIBE_DATABASE_URL="postgresql://postgres:$POSTGRES_PASSWORD@db:5432/vibe"
+export VIBE_DATABASE_URL="postgresql://postgres:$POSTGRES_PASSWORD@db:5432/vibe?sslmode=disable"
 docker run --pull never -d --name "$name-pg" --network "$name" --network-alias db \
-  -e POSTGRES_PASSWORD -e POSTGRES_DB=vibe postgres:18.6-bookworm
+  -e POSTGRES_PASSWORD -e POSTGRES_DB=vibe postgres:18.6-bookworm -c ssl=off
 for i in {1..60}; do
   if docker exec "$name-pg" pg_isready -h 127.0.0.1 -U postgres >/dev/null; then break; fi
   sleep 1

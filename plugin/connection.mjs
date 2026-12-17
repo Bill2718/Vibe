@@ -12,9 +12,7 @@ export function serviceUrl(value) {
     !['/', '/vibe', '/vibe/'].includes(url.pathname) ||
     url.port === '0'
   )
-    throw Error('请输入完整服务地址，例如 https://vibe.example.com')
-  if (url.protocol !== 'https:' && !['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname))
-    throw Error('企业服务请使用 HTTPS。仅本机服务可使用 HTTP。')
+    throw Error('请输入完整的 HTTP 或 HTTPS 服务地址，例如 http://vibe.internal:8080')
   return new URL(url.origin)
 }
 

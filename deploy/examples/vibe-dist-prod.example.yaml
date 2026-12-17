@@ -16,7 +16,8 @@ admin:
   existingSecret: "" # 或填预建 Secret 名，键 VIBE_ADMIN_PASSWORD，此时 password 留空
 
 database:
-  url: "postgresql://pg.example.com:5432/vibe?sslmode=verify-full"
+  # disable 仅用于允许明文的受控内网。要求 TLS 时使用 sslmode=verify-full。
+  url: "postgresql://pg.example.com:5432/vibe?sslmode=disable"
   username: "vibe_app"
   password: "" # 必填数据库密码，使用引号，直接填原始值
   existingSecret: "" # 如改用现有 Secret 则以上三项全留空，键 VIBE_DATABASE_URL

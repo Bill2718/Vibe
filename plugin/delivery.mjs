@@ -54,12 +54,12 @@ export async function prepareDelivery({ target, session, user, sid, recordId, ac
   )
   const url = new URL(repo.source)
   check(
-    url.protocol === 'https:' && !url.username && !url.password && !url.search && !url.hash,
+    ['https:', 'http:'].includes(url.protocol) && !url.username && !url.password && !url.search && !url.hash,
     '仓库地址无效',
   )
   let source = repo.source
   if (fixtures) {
-    const match = /^https:\/\/fixture\.invalid\/([a-zA-Z0-9_-]+)$/.exec(source)
+    const match = /^https?:\/\/fixture\.invalid\/([a-zA-Z0-9_-]+)$/.exec(source)
     check(match, '测试环境不访问外部仓库', 422)
     source = join(fixtures, match[1])
   }

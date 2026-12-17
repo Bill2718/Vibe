@@ -16,7 +16,7 @@ flowchart LR
     API --> DB[("PostgreSQL")]
     Host --> Repo["个人 Git 副本"]
     API --> Files["附件目录"]
-    Source["HTTPS 仓库"] -->|个人 Git 认证| Repo
+    Source["HTTP / HTTPS 仓库"] -->|个人 Git 认证| Repo
 ```
 
 [独立服务](../scripts/start-web.sh) 同时提供网页、API 与附件。生产部署见[部署指南](deployment.md)。开发时也可使用[联合启动脚本](../scripts/start.sh) 在独立 DSH Web profile 中链接 [plugin/](../plugin/package.json)。[插件客户端](../plugin/client.js) 注册侧栏和全屏 iframe。[宿主路由](../plugin/host.mjs) 把静态资源和 API 请求转到管理员配置的 Vibe 服务。直接访问 `/vibe/` 和从 DSH 打开共享同一个工作台。
@@ -74,7 +74,7 @@ sequenceDiagram
 | --- | --- | --- |
 | `users` | `id, username, root, enabled` | 全局账号与平台管理权限 |
 | `sessions` | `token, uid, expires` | 保存会话令牌的摘要和过期时间 |
-| `systems` | `id, code, counter, repo, analysis_dirs` | 系统标识、需求序号计数器和当前仓库绑定 |
+| `systems` | `id, code, counter, repo, analysis_dirs` | 系统标识、需求序号计数器和当前主仓库绑定，repo.additional 保存其余绑定 |
 | `schema_migrations` | `name,checksum,applied` | 升级记录 |
 | `requirements` | `sid,num,proposer,maintainer` | 原提出人和可移交的维护人 |
 | `submission_receipts` | `sid,uid,request_id,fingerprint,record_id` | 同一用户操作的提交回执 |

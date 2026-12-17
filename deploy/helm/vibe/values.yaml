@@ -19,7 +19,8 @@ admin:
 
 database:
   # 方式一：无凭据的地址 + 原始用户名、密码，或仅填含凭据的完整 URI
-  url: "" # postgresql://db.example.com:5432/vibe?sslmode=verify-full
+  # disable 仅用于允许明文的受控内网。要求 TLS 时使用 sslmode=verify-full。
+  url: "" # postgresql://db.example.com:5432/vibe?sslmode=disable
   username: ""
   password: ""
   # 方式二：已有 Secret，键 VIBE_DATABASE_URL。此时上面三项留空。

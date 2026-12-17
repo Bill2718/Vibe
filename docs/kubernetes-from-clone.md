@@ -1,6 +1,6 @@
 # Vibe 从 GitHub 源码到 Rancher 上线
 
-内网无法下载依赖时，请使用 [Nginx 单容器离线部署手册](offline-nginx.md)，可直接导入成品镜像或使用企业 Nginx 镜像封装 dist。
+本文介绍独立 Node 镜像流程。使用企业 Nginx 时，直接下载 Dist 或[从源码打包](build-dist.md)，再按[一键部署手册](one-click.md)操作。
 
 适用于已有 Harbor、Ingress、NFS 和外置 PostgreSQL 的环境。以下命令在同一台能访问 GitHub、Harbor 和集群的管理机上，用同一个 Bash 或 Zsh 终端按顺序执行。示例使用 Linux AMD64 节点。命令失败先处理，不继续上线。
 
@@ -82,7 +82,7 @@ GRANT USAGE, CREATE ON SCHEMA public TO vibe_app;
 | vibe-tls | TLS | 业务域名对应证书链及私钥 |
 | vibe-postgres | Opaque | 键 VIBE_DATABASE_URL，值为完整 PostgreSQL URI |
 
-数据库 URI 示例为 `postgresql://vibe_app:ENCODED_PASSWORD@pg.example.com:5432/vibe?sslmode=verify-full`。替换密码、主机、端口和数据库名，密码中的 @、#、/ 等特殊字符须按 URI 百分号编码。示例要求服务端支持 TLS 且证书主机名匹配。内部 CA 可另外创建 Secret，键 ca.crt，配置 database.caSecret 为其名称。数据库连接参数向 DBA 确认。
+数据库 URI 示例为 `postgresql://vibe_app:ENCODED_PASSWORD@pg.example.com:5432/vibe?sslmode=disable`。替换密码、主机、端口和数据库名，密码中的 @、#、/ 等特殊字符须按 URI 百分号编码。示例默认使用 `sslmode=disable`，数据库连接未加密，仅用于允许明文的受控内网。需要 TLS 时改用 `sslmode=verify-full` 和与证书匹配的主机名。内部 CA 可另外创建 Secret，键 ca.crt，配置 database.caSecret 为其名称。数据库连接参数向 DBA 确认。
 
 - **域名**。将 VIBE_HOST 解析到现有 Ingress 入口。保留 Host 和 /vibe 前缀，不设置路径重写。按控制器配置至少 110 MiB 请求体以容纳 100 MiB 附件。确保集群节点信任 Harbor 的证书。
 - **检查**。构建机执行 docker login 仅供推送。集群拉取私有镜像依赖自己的 harbor-pull。
@@ -133,7 +133,7 @@ storage:
 
 ```yaml
 database:
-  url: "postgresql://pg.example.com:5432/vibe?sslmode=verify-full"
+  url: "postgresql://pg.example.com:5432/vibe?sslmode=disable"
   username: "vibe_app"
   password: '替换成实际密码'
 ```
@@ -204,6 +204,7 @@ kubectl -n vibe rollout status deployment/vibe --timeout=10m
 |---|---|
 | ImagePullBackOff | Harbor 标签、拉取凭据、节点信任的 CA、镜像架构 |
 | FailedMount 或 EACCES | NFS 导出、节点访问、UID 1000 写权限、PVC 是否 Bound |
+| The server does not support SSL connections | 检查实际生效的 database.url 或外部 Secret 中的 VIBE_DATABASE_URL。确认允许明文后改为 `sslmode=disable`。外部 Secret 更新后重启工作负载 |
 | CrashLoopBackOff | kubectl -n vibe logs deployment/vibe --previous，核对数据库地址、权限、TLS |
 | 403 或 404 | 域名、IngressClass、原始 Host、/vibe 前缀 |
 | 上传 413 | Ingress 和前置网关请求体上限 |

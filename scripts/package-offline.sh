@@ -1,74 +1,64 @@
-#!/bin/bash
-# Use a networked Docker builder. Only the generated directory crosses into the intranet.
+#!/usr/bin/env bash
+# Build from a checkout or an extracted source ZIP. Never stage in an operator directory.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-out=${VIBE_OFFLINE_OUT:-"$PWD/output/offline-amd64"}
-tag=${VIBE_OFFLINE_TAG:-nginx-$(git rev-parse --short=12 HEAD)-1}
-[[ "$tag" =~ ^[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,127}$ ]] || exit 2
+for tool in docker helm zip; do
+  command -v "$tool" >/dev/null || { echo "缺少 $tool" >&2; exit 1; }
+done
+if command -v sha256sum >/dev/null; then hash=(sha256sum); else hash=(shasum -a 256); fi
+tag=${VIBE_OFFLINE_TAG:-}
+if [[ -z $tag ]]; then
+  revision=src
+  if [[ -e .git ]]; then revision=$(git rev-parse --short=12 HEAD 2>/dev/null || echo src); fi
+  tag="nginx-$revision-$(date -u +%Y%m%d%H%M%S)"
+fi
+[[ "$tag" =~ ^[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,127}$ ]] || { echo 'VIBE_OFFLINE_TAG 格式错误' >&2; exit 2; }
+out=${VIBE_OFFLINE_OUT:-"$PWD/output/releases/$tag"}
 mkdir -p "$out"
 out=$(cd "$out" && pwd)
-printf '%s\n' "$tag" > "$out/IMAGE_TAG"
-build="vibe-offline-builder:$(git rev-parse --short=12 HEAD)"
+[[ -z $(ls -A "$out") ]] || { echo "请指定空输出目录，已有文件：$out" >&2; exit 1; }
+stage=$(mktemp -d "$out/.build.XXXXXXXX")
+trap 'rm -rf -- "$stage"' EXIT
+build="vibe-offline-builder:$tag"
 docker buildx build --platform linux/amd64 --load -t "$build" -f deploy/Dockerfile .
 docker run --rm --platform linux/amd64 --user 0:0 --network none \
-  -v "$PWD/deploy/offline:/pack:ro" "$build" sh /pack/export.sh > "$out/dist.tar.gz.tmp"
-mv "$out/dist.tar.gz.tmp" "$out/dist.tar.gz"
-cp deploy/offline/Dockerfile deploy/examples/vibe-prod.example.yaml deploy/helm/vibe/values.yaml "$out/"
-helm package deploy/helm/vibe -d "$out"
-cp docs/offline-nginx.md "$out/offline-nginx.md"
-cp docs/one-click.md "$out/README.md"
-cp deploy/offline/{deploy.sh,vibe.env.example} "$out/"
-chmod +x "$out/deploy.sh"
-sed 's/(one-click.md)/(README.md)/g' docs/dist-deployment.md > "$out/dist-deployment.md"
-cp deploy/examples/vibe-dist-prod.example.yaml "$out/"
-chart="vibe-$(awk '/^version:/ {print $2}' deploy/helm/vibe/Chart.yaml).tgz"
-printf '*\n!dist.tar.gz\n!Dockerfile\n' > "$out/.dockerignore"
-cd "$out"
-files=(Dockerfile .dockerignore README.md offline-nginx.md deploy.sh vibe.env.example dist-deployment.md IMAGE_TAG dist.tar.gz values.yaml vibe-prod.example.yaml vibe-dist-prod.example.yaml "$chart")
+  -v "$PWD/deploy/offline:/pack:ro" "$build" sh /pack/export.sh > "$stage/dist.tar.gz"
+printf '%s\n' "$tag" > "$stage/IMAGE_TAG"
+printf '*\n!dist.tar.gz\n!Dockerfile\n' > "$stage/.dockerignore"
+cp deploy/offline/{Dockerfile,deploy.sh,push-image.sh,vibe.env.example} deploy/examples/vibe-dist-prod.example.yaml "$stage/"
+chmod +x "$stage/"*.sh
+helm package deploy/helm/vibe -d "$stage"
+cp docs/one-click.md "$stage/README.md"
+sed 's/(one-click.md)/(README.md)/g' docs/dist-deployment.md > "$stage/dist-deployment.md"
+root=$PWD
+cd "$stage"
+cp vibe.env.example vibe.env
+chmod 600 vibe.env
+files=(Dockerfile .dockerignore README.md deploy.sh push-image.sh vibe.env.example dist-deployment.md IMAGE_TAG dist.tar.gz vibe-dist-prod.example.yaml vibe-*.tgz)
+artifacts=()
 archive() {
-  local target="$out/../Vibe-$1-$tag-amd64.zip"
-  shasum -a 256 "${files[@]}" > SHA256SUMS
-  # Include only a fresh blank config, never an operator's existing vibe.env.
-  local staging
-  staging=$(mktemp -d "$out/.archive.XXXXXX")
-  cp vibe.env.example "$staging/vibe.env"
-  chmod 600 "$staging/vibe.env"
-  zip -0 -q "$staging/package.zip" SHA256SUMS "${files[@]}"
-  (cd "$staging" && zip -0 -q package.zip vibe.env)
-  mv "$staging/package.zip" "$target"
-  rm "$staging/vibe.env"
-  rmdir "$staging"
-  echo "$target"
+  local name="Vibe-$1-$tag-amd64.zip"
+  "${hash[@]}" "${files[@]}" > SHA256SUMS
+  zip -0 -q "$name" SHA256SUMS "${files[@]}" vibe.env
+  artifacts+=("$name")
 }
 archive dist
-# Always ship a launcher-only patch. The legacy bootstrap add-on is opt-in.
-artifacts=("Vibe-dist-$tag-amd64.zip" Vibe-shell-patch.zip)
-(
-  staging=$(mktemp -d "$out/.addon.XXXXXX")
-  zip -q "$staging/patch.zip" deploy.sh
-  mv "$staging/patch.zip" "$out/../Vibe-shell-patch.zip"
-  if [[ ${WITH_LEGACY_ADDON:-0} == 1 ]]; then
-    cp vibe.env.example "$staging/vibe.env"
-    chmod 600 "$staging/vibe.env"
-    zip -q "$staging/addon.zip" deploy.sh vibe.env.example README.md
-    (cd "$staging" && zip -q addon.zip vibe.env)
-    mv "$staging/addon.zip" "$out/../Vibe-one-click-addon.zip"
-    rm "$staging/vibe.env"
-  fi
-  rmdir "$staging"
-)
+if [[ ${WITH_SHELL_PATCH:-0} == 1 ]]; then
+  zip -q Vibe-shell-patch.zip deploy.sh
+  artifacts+=(Vibe-shell-patch.zip)
+fi
 if [[ ${WITH_LEGACY_ADDON:-0} == 1 ]]; then
+  zip -q Vibe-one-click-addon.zip deploy.sh vibe.env.example README.md vibe.env
   artifacts+=(Vibe-one-click-addon.zip)
-  echo "$out/../Vibe-one-click-addon.zip"
 fi
 if [[ ${WITH_NGINX:-0} == 1 ]]; then
   docker build --network=none --pull=false --platform linux/amd64 \
     --build-arg NGINX_IMAGE="${NGINX_IMAGE:-nginx:stable-alpine}" -t "vibe:$tag" .
   docker save --platform linux/amd64 "vibe:$tag" | gzip > vibe-nginx-amd64.tar.gz
-  files+=(vibe-nginx-amd64.tar.gz)
+  cp "$root/docs/offline-nginx.md" "$root/deploy/helm/vibe/values.yaml" "$root/deploy/examples/vibe-prod.example.yaml" .
+  files+=(vibe-nginx-amd64.tar.gz offline-nginx.md values.yaml vibe-prod.example.yaml)
   archive complete
-  artifacts+=("Vibe-complete-$tag-amd64.zip")
 fi
-(cd "$out/.." && shasum -a 256 "${artifacts[@]}" > SHA256SUMS)
-echo "$out/../Vibe-shell-patch.zip"
-echo "$out/../SHA256SUMS"
+"${hash[@]}" "${artifacts[@]}" > SHA256SUMS
+mv "${artifacts[@]}" SHA256SUMS "$out/"
+for file in "${artifacts[@]}" SHA256SUMS; do echo "$out/$file"; done

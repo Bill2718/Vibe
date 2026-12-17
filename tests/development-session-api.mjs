@@ -6,7 +6,7 @@ import { client, home, password } from '../scripts/local-client.mjs'
 import { fixture } from './design-session-fixture.mjs'
 const api = client()
 await api('login', { username: 'admin', password })
-const { id } = await api('systems', { code: 'GUARD', name: '开发会话边界', description: '需求提交' })
+const { id } = await api('systems', { code: 'DEVGUARD', name: '开发会话边界', description: '需求提交' })
 const root = 'systems/' + id
 const origin = process.env.VIBE_SERVER_URL
 const response = await fetch(origin + '/vibe/api/login', {
@@ -37,7 +37,7 @@ const create = () => {
         type: 'user/message',
         data: { source: { kind, rpcId: randomUUID() }, content: [{ type: 'text', text }] },
       }),
-    connect: (args) => tools.get('vibe_connect')({ code: 'GUARD', ...args }, exec),
+    connect: (args) => tools.get('vibe_connect')({ code: 'DEVGUARD', ...args }, exec),
     call: (args) => tools.get('vibe_dev')(args, exec),
   }
 }
@@ -51,7 +51,7 @@ const scheme = await api(root + '/records', {
 })
 await upgrade()
 const a = create()
-a.say('Vibe GUARD-0001 开发设计')
+a.say('Vibe DEVGUARD-0001 开发设计')
 await assert.rejects(a.connect({ action: 'develop', num: 1 }), /管理员/)
 await api(root + '/manage/analysis', { ...scope, development: true })
 await a.connect({ action: 'develop', num: 1 })
@@ -96,7 +96,7 @@ assert.deepEqual((await api(root + '/board/records/' + saved.id)).content.develo
   submitted.developmentSession)
 await assert.rejects(a.call({ action: 'context' }), /已更新/)
 const b = create()
-b.say('Vibe GUARD-0001 编码和自测')
+b.say('Vibe DEVGUARD-0001 编码和自测')
 await b.connect({ action: 'develop', num: 1 })
 await assert.rejects(b.call({ action: 'design' }), /当前为编码会话/)
 const dev = {

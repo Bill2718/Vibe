@@ -4,7 +4,7 @@ import type { PoolClient } from 'pg'
 import { z } from 'zod'
 import { authorize, check, db, id, Problem, transaction } from './core.ts'
 import { audit } from './administration.ts'
-import { publicRepo } from './git.ts'
+import { publicRepo, publicRepos } from './git.ts'
 import { searchGraph, validateGraph, type Graph } from './graph-search.ts'
 
 const hash = (raw: string) => createHash('sha256').update(raw).digest('hex')
@@ -182,6 +182,8 @@ async function manage(c: PoolClient, sid: number, uid: number, action: string, b
   if (action === 'runner') {
     const repo = publicRepo(system.repo)
     check(repo && repo.bindingId === b.bindingId, '仓库已更换，请重新检查', 409)
+    const ids = publicRepos(system.repo).map(r => r.bindingId)
+    if (ids.length > 1) check(JSON.stringify(b.bindingIds) === JSON.stringify(ids), '仓库集合已变化，请重新检查全部仓库', 409)
     await c.query('UPDATE system_graphs SET runner_enabled=true WHERE sid=$1', [sid])
     return { ok: true }
   }
@@ -211,7 +213,9 @@ async function agent(c: PoolClient, uid: number, action: string, b: Record<strin
   check(g, '当前账号没有可用的管理授权')
   await c.query('UPDATE system_graphs SET owner_seen=now() WHERE sid=$1', [sid])
   if (action === 'heartbeat') return { ok: true }
+  const repos = publicRepos(system.repo)
   if (action === 'claim') {
+    if (repos.length > 1) check(b.multiRepository === true, '请升级支持联合建库的桌面插件', 409)
     const lease = randomUUID()
     const {
       rows: [job],
@@ -224,7 +228,7 @@ async function agent(c: PoolClient, uid: number, action: string, b: Record<strin
     const {
       rows: [v],
     } = await c.query('SELECT sha FROM graph_versions WHERE sid=$1 AND version=$2', [sid, g.version])
-    return { job: { ...job, lease, repo, sha: v?.sha ?? null } }
+    return { job: { ...job, lease, repo, repos, sha: v?.sha ?? null } }
   }
   const {
     rows: [job],
@@ -247,6 +251,9 @@ async function agent(c: PoolClient, uid: number, action: string, b: Record<strin
       .string()
       .regex(/^[0-9a-f]{40}(?:[0-9a-f]{24})?$/)
       .parse(b.sha)
+    const commits = repos.length === 1 ? [{ bindingId: repo.bindingId, sha }] :
+      z.array(z.strictObject({ bindingId: z.uuid(), sha: z.string().regex(/^[a-f0-9]{40}(?:[a-f0-9]{24})?$/) })).length(repos.length).parse(b.commits)
+    check(repos.every(r => commits.some(item => item.bindingId === r.bindingId)), '仓库提交清单不完整', 409)
     let graph: Graph
     try {
       graph = validateGraph(b.graph)
@@ -255,7 +262,7 @@ async function agent(c: PoolClient, uid: number, action: string, b: Record<strin
     }
     await c.query("UPDATE graph_jobs SET candidate=$2,sha=$3,stage='候选版本已检查' WHERE id=$1", [
       job.id,
-      graph,
+      { graph, commits },
       sha,
     ])
   } else if (action === 'complete') {
@@ -266,7 +273,7 @@ async function agent(c: PoolClient, uid: number, action: string, b: Record<strin
       const {
         rows: [candidate],
       } = await c.query('SELECT candidate,sha FROM graph_jobs WHERE id=$1', [job.id])
-      const graph: Graph = candidate.candidate
+      const graph: Graph = candidate.candidate?.graph ?? candidate.candidate
       check(graph, '请先上传候选版本', 409)
       const stats = {
         domains: graph.nodes.filter((n) => n.type === 'domain').length,
@@ -281,8 +288,8 @@ async function agent(c: PoolClient, uid: number, action: string, b: Record<strin
       )
       version = Math.max(g.last_version, g.version ?? 0) + 1
       await c.query(
-        'INSERT INTO graph_versions(sid,version,graph,stats,sha,digest) VALUES($1,$2,$3,$4,$5,$6)',
-        [sid, version, graph, stats, candidate.sha, hash(JSON.stringify(graph))],
+        'INSERT INTO graph_versions(sid,version,graph,stats,sha,digest,commits) VALUES($1,$2,$3,$4,$5,$6,$7)',
+        [sid, version, graph, stats, candidate.sha, hash(JSON.stringify(graph)), JSON.stringify(candidate.candidate.commits ?? [])],
       )
       await c.query(
         'DELETE FROM graph_versions WHERE sid=$1 AND version NOT IN (SELECT version FROM graph_versions WHERE sid=$1 ORDER BY version DESC LIMIT 3)',
@@ -438,6 +445,9 @@ export function installGraphs(api: Router) {
           online: false,
           ...g,
           hasRepo: !!publicRepo(system.repo),
+          ...(system.sourceAccess && g?.version ? {
+            commits: (await c.query('SELECT commits FROM graph_versions WHERE sid=$1 AND version=$2', [sid, g.version])).rows[0]?.commits,
+          } : {}),
           job: jobs[0] ?? null,
         }
       }),

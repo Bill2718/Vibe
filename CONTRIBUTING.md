@@ -57,10 +57,14 @@ node tests/gantt.mjs
 
 ## 服务端离线发布
 
-默认交付两个 ZIP 和一份外层 `SHA256SUMS`。完整包用于首次部署和应用升级，脚本补丁只替换 `deploy.sh`，不得覆盖用户配置。
+1. 按[源码打包](docs/build-dist.md)从干净的发布提交构建。默认只交付本次 `output/releases/<标签>/` 中的 Dist ZIP 和 SHA256SUMS。自定义 `VIBE_OFFLINE_OUT` 现在指向放置 ZIP 和校验文件的空目录，使用旧路径的流水线需同步调整。
+2. 核对外层和包内 SHA256SUMS，执行 `bash tests/one-click.sh 路径/Dist包.zip`。该测试使用真实 Helm 渲染，模拟外部服务。按[手工部署第 3 步](docs/dist-deployment.md)禁网构建镜像后，执行 `VIBE_IMAGE=本地镜像标签 bash tests/offline-nginx.sh`。测试机需预装脚本中指定的 PostgreSQL 和 Node 镜像。
+3. 下载对应版本源码 ZIP 到无 .git 的新目录，重复打包和验收。发布时仅上传清单内文件与 SHA256SUMS，回下载核对摘要。历史版本保留原始校验文件。
 
-1. 在安装了 Docker Buildx、Git、Helm 3、zip 和 shasum 的联网构建机上，从发布提交执行 `bash scripts/package-offline.sh`。同一提交再次构建可通过 `VIBE_OFFLINE_TAG` 指定新标签。只有需要兼容首版 Dist 或交付成品镜像时，才分别设置 `WITH_LEGACY_ADDON=1` 或 `WITH_NGINX=1`。
-2. 以本次生成的 `output/SHA256SUMS` 为文件清单。确认 `Vibe-dist-…-amd64.zip` 中的 `vibe.env` 与空白模板一致，`Vibe-shell-patch.zip` 仅包含 `deploy.sh`，且与完整包中的脚本一致。不要上传历史残留文件或生产凭据。
-3. 执行 `bash tests/one-click.sh 路径/Dist包.zip` 检查一键部署流程（模拟远端服务）。按[部署手册](docs/dist-deployment.md)禁网构建后，执行 `VIBE_IMAGE=本地镜像标签 bash tests/offline-nginx.sh` 验证应用。测试机需预装脚本使用的 PostgreSQL 和 Node 客户端镜像。
-4. 在上一版一键部署目录副本中填入测试配置，替换补丁脚本，执行 `bash deploy.sh --check`，确认原配置未被修改。
-5. 将清单列出的 ZIP 和 `SHA256SUMS` 上传到对应提交的 GitHub Release。同步更新 README 的完整包、补丁包、校验文件和版本说明链接，核对部署步骤。发布后从首页直链回下载并校验摘要。保留历史版本及其原始校验文件。
+### 可选交付物
+
+以下变量在调用打包脚本时设置，按需启用。
+
+- `WITH_NGINX=1` 额外生成[含 Nginx 的成品镜像包](docs/offline-nginx.md)，本地需有对应 AMD64 基础镜像。
+- `WITH_SHELL_PATCH=1` 额外生成仅含 deploy.sh 的补丁。先校验旧包和补丁，在旧版一键部署目录副本中只替换 deploy.sh，执行 `bash deploy.sh --check`。保留原配置、模板和应用。旧清单中的脚本摘要仍指向旧版。
+- `WITH_LEGACY_ADDON=1` 为缺少启动器的早期 Dist 生成补充包。仅在无私有配置的新解压目录使用，禁止覆盖已填写的 vibe.env。

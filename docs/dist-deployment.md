@@ -2,7 +2,7 @@
 
 **优先使用[一键部署](one-click.md)。** 含 deploy.sh 的包只需编辑 vibe.env 并执行 `./deploy.sh`。下文保留给需要手动操作或排查故障的人员。
 
-适用于 Linux AMD64、企业 Nginx 基础镜像、Harbor、Rancher 管理的 Kubernetes 集群、外置 PostgreSQL 和 NFS。首个 Dist 版本约 67 MiB。后续请按文件名 `Vibe-dist-…-amd64.zip` 识别版本，大小可能变化。
+适用于 Linux AMD64、企业 Nginx 基础镜像、Harbor、Rancher 管理的 Kubernetes 集群、外置 PostgreSQL 和 NFS。全程使用同一版包内文件。
 
 **发布流程**　外网下载并校验 → 内网用企业 Nginx 镜像封装 → 推送 Harbor → 填写独立生产配置 → Helm 安装 → 验收。
 
@@ -10,23 +10,7 @@ Dist 已内置前端、Node.js 运行时、API、依赖和 SQL 迁移。Nginx �
 
 ## 1. 下载并转入内网
 
-在外网从 [Vibe Releases](https://github.com/Bill2718/Vibe/releases) 选择同一版本的 Dist ZIP 和 SHA256SUMS。另取[生产配置示例](https://github.com/Bill2718/Vibe/blob/main/deploy/examples/vibe-dist-prod.example.yaml)，通过 Raw 下载原始 YAML。首次发布的 67 MiB ZIP 仅含通用配置，需单独获取这份生产示例。新版包内可直接使用同名示例。
-
-将文件带入内网管理机的空目录。以下示例使用 Linux Bash，在同一个终端执行。每步失败时先排查，再继续。管理机需具备 Docker、unzip、sha256sum、kubectl、Helm 3、curl 和目标集群 kubeconfig。
-
-```bash
-# 目录里只放一个版本的 Dist ZIP
-ZIP=$(ls Vibe-dist-*-amd64.zip)
-grep -F "  $ZIP" SHA256SUMS | sha256sum -c -
-mkdir release
-unzip -q "$ZIP" -d release
-cd release
-sha256sum -c SHA256SUMS
-cat IMAGE_TAG
-ls -l Dockerfile .dockerignore dist.tar.gz vibe-*.tgz
-```
-
-外层校验只检查所选 ZIP，内层校验检查包内全部交付文件。两次都应显示 OK。保留 `dist.tar.gz` 原样，Dockerfile 的 ADD 会自动解包。当前 67 MiB 包的标签为 `nginx-c980eef23098-1`，Chart 为 `vibe-0.2.0.tgz`。
+从 [Vibe Releases](https://github.com/Bill2718/Vibe/releases) 获取同版 Dist ZIP 和 SHA256SUMS，或使用自行构建的这两个文件。按[部署前准备](one-click.md)校验并解压，进入 release 目录，确认有 IMAGE_TAG、Dockerfile、.dockerignore、dist.tar.gz、vibe-dist-prod.example.yaml 和一个 vibe-*.tgz。以下步骤在同一 Bash 终端执行，失败时先排查。
 
 ## 2. 准备集群及外部资源
 
@@ -97,13 +81,10 @@ docker push "$IMAGE"
 umask 077
 mkdir -p "$HOME/vibe-config"
 EXAMPLE=vibe-dist-prod.example.yaml
-if [ ! -f "$EXAMPLE" ]; then EXAMPLE="../vibe-dist-prod.example.yaml"; fi
 test -e "$VALUES" || cp "$EXAMPLE" "$VALUES"
 chmod 600 "$VALUES"
 vi "$VALUES"
 ```
-
-如果只有原版 ZIP，也可以复制包内 `vibe-prod.example.yaml`。它默认引用 `vibe-postgres`，请按下表配置 Secret，或将整个 database 段替换为下方示例。
 
 | 字段 | 如何填写 |
 | --- | --- |
@@ -116,7 +97,7 @@ vi "$VALUES"
 | storage.nfs | NFS 服务器和绝对导出路径。已有绑定 NFS 的 PVC 时将整个 storage 段替换为 `storage: {existingClaim: "vibe-data"}` |
 | resources | 示例申请 500m CPU、512 MiB 内存，上限为 2 核和 2 GiB。按实测负载和集群配额调整 |
 
-**直接填入私有配置文件**时，下面两段与 image、ingress、storage 同级。必须替换数据库密码。请按 DBA 提供的 TLS 参数填写 URL，使用 verify-full 时证书须匹配主机名。内部 CA 可将根证书以 ca.crt 为键存入 Secret 并设置 database.caSecret。
+**直接填入私有配置文件**时，下面两段与 image、ingress、storage 同级。必须替换数据库密码。示例默认使用 `sslmode=disable`，数据库连接未加密，仅用于允许明文的受控内网。需要 TLS 时改用 `sslmode=verify-full` 和与证书匹配的主机名。内部 CA 可将根证书以 ca.crt 为键存入 Secret 并设置 database.caSecret。
 
 ```yaml
 admin:
@@ -124,7 +105,7 @@ admin:
   password: ""
   existingSecret: ""
 database:
-  url: "postgresql://pg.example.com:5432/vibe?sslmode=verify-full"
+  url: "postgresql://pg.example.com:5432/vibe?sslmode=disable"
   username: "vibe_app"
   password: "" # 必填，填写原始密码，由模板转义
   existingSecret: ""
@@ -186,6 +167,7 @@ kubectl -n vibe rollout status deployment/vibe --timeout=10m
 | --- | --- |
 | ImagePullBackOff | `kubectl -n vibe describe pods`，检查标签、拉取凭据和 Harbor 证书 |
 | FailedMount、EACCES | 检查 NFS 导出、节点挂载权限、UID 1000 写权限和 PVC 状态 |
+| The server does not support SSL connections | 检查实际生效的 database.url 或外部 Secret 中的 VIBE_DATABASE_URL。确认允许明文后改为 `sslmode=disable`。外部 Secret 更新后重启工作负载 |
 | CrashLoopBackOff | `kubectl -n vibe logs deployment/vibe --previous`，检查数据库连通性、证书、权限和 Nginx 兼容性 |
 | 403、404、413 | 核对域名、原始 Host、路径前缀和上传限制 |
 

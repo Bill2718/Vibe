@@ -7,8 +7,14 @@ import { Readable } from 'node:stream'
 import { connection, serviceUrl } from '../plugin/connection.mjs'
 
 assert.equal(serviceUrl(' https://VIBE.example.org:443/vibe/ ').origin, 'https://vibe.example.org')
+assert.equal(serviceUrl('http://vibe.example.org/vibe/').origin, 'http://vibe.example.org')
+assert.equal(serviceUrl('http://192.168.1.10:8080/vibe').origin, 'http://192.168.1.10:8080')
 for (const bad of [
-  'http://vibe.example.org',
+  'http://alice:password@vibe.internal',
+  'http://vibe.internal?token=x',
+  'http://vibe.internal:0',
+  'http://vibe.internal/admin',
+  'ftp://vibe.internal',
   'https://a:b@vibe.example.org',
   'https://vibe.example.org/?a',
   'https://vibe.example.org/#',
@@ -31,7 +37,7 @@ const server = createServer((req, res) => {
 })
 try {
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
-  const address = 'http://127.0.0.1:' + server.address().port
+  const address = 'http://[::ffff:7f00:1]:' + server.address().port
   for (const key of ['VIBE_SERVER_URL', 'VIBE_ANALYSIS', 'VIBE_SESSIONS', 'VIBE_HOME'])
     delete process.env[key]
   const config = () => connection(home, true, () => changes++)
@@ -67,7 +73,7 @@ try {
   assert.equal(changes, 1)
   assert.equal(config().target.origin, address)
   assert.equal(statSync(join(home, 'server-url')).mode & 0o777, 0o600)
-  process.env.VIBE_SERVER_URL = 'https://managed.example.org'
+  process.env.VIBE_SERVER_URL = 'http://managed.example.org:8080'
   const managed = config()
   assert.equal(managed.target.origin, process.env.VIBE_SERVER_URL)
   assert.equal(await save(managed), 403)

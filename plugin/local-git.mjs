@@ -36,11 +36,11 @@ async function access(target, session, user, sid, bindingId, action) {
   requireLocal(system?.enabled && Number.isSafeInteger(data.user.id), '系统不可用或已撤销权限', 403)
   requireLocal(action !== 'commits' || system.roles.includes('dev'), '需要开发角色才能查询提交', 403)
   requireLocal(system.sourceAccess === true, '需要本系统源码访问授权', 403)
-  const repo = system.repo
+  const repo = (system.repos ?? [system.repo]).find(r => r?.bindingId === bindingId)
   requireLocal(repo && repo.bindingId === bindingId, '仓库配置已更改，请刷新工作台')
   const url = URL.parse(repo.source)
   requireLocal(
-    url?.protocol === 'https:' &&
+    (url?.protocol === 'https:' || url?.protocol === 'http:') &&
       !url.username &&
       !url.password &&
       !url.search &&
@@ -87,7 +87,7 @@ async function git(cwd, args, source) {
           GH_PROMPT_DISABLED: '1',
           GIT_TERMINAL_PROMPT: '0',
           GCM_INTERACTIVE: 'never',
-          GIT_ALLOW_PROTOCOL: source.startsWith('https://') ? 'https' : 'file',
+          GIT_ALLOW_PROTOCOL: source.startsWith('https://') ? 'https' : source.startsWith('http://') ? 'http' : 'file',
         },
       },
     )
@@ -135,7 +135,7 @@ export async function operate({ target, home, fixtures, session, user, sid, acti
   let source = repo.source
   // Only isolated non-desktop tests use synthetic repositories.
   if (fixtures) {
-    const match = /^https:\/\/fixture\.invalid\/([a-zA-Z0-9_-]+)$/.exec(source)
+    const match = /^https?:\/\/fixture\.invalid\/([a-zA-Z0-9_-]+)$/.exec(source)
     requireLocal(match, '测试环境不访问外部仓库', 422)
     source = join(fixtures, match[1])
   }

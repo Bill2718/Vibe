@@ -98,6 +98,9 @@ export async function mountSystemGraph(panel, { compact = false, setup = false }
       (ownerId
         ? fact('知识库管理员', ownerName) +
           fact('管理员建库服务', online ? '在线' : '离线') +
+          (state.system.repos?.length > 1 ? fact('联合建库', state.system.repos.length + ' 个仓库') +
+            state.system.repos.map((r, i) => fact('仓库 ' + (i + 1), (r.name || r.source) + ' · ' + r.branch + ' · ' +
+              (graph.commits?.find(c => c.bindingId === r.bindingId)?.sha.slice(0, 12) || '待建库'))).join('') : '') +
           fact('最近检查', formatTime(graph.checkedAt)) +
           fact('最近发布', formatTime(graph.updatedAt)) +
           fact('自动更新', '每天 00:00（北京时间）') +
@@ -144,7 +147,7 @@ export async function mountSystemGraph(panel, { compact = false, setup = false }
     update: () => change('update'),
     initialize: async () => {
       const environmentPath = path.replace(/graph$/, 'local/graph-environment')
-      const { ready, checks, engine, bindingId } = await api(environmentPath)
+      const { ready, checks, engine, bindingId, bindingIds } = await api(environmentPath)
       if (!panel.isConnected) return
       const details = '<ul>' + checks.map(({ name, ok, detail }) =>
         '<li><strong>' + esc(name) + '</strong> ' +
@@ -160,7 +163,7 @@ export async function mountSystemGraph(panel, { compact = false, setup = false }
         ' 分析仓库源码。请确认该模型获准处理本系统源码。后续更新将在你登录 DSH 时自动执行。</p>',
         resume ? '确认并继续' : '确认并初始化',
         async () => {
-          await api(environmentPath, { bindingId })
+          await api(environmentPath, { bindingId, bindingIds })
           if (resume) return '已启用自动建库'
           await api(path + '/initialize', {})
           return '已提交初始化任务'

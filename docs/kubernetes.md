@@ -1,6 +1,6 @@
 # 在 Rancher 管理的 Kubernetes 集群部署 Vibe
 
-内网无法下载依赖时，请使用 [Nginx 单容器离线部署手册](offline-nginx.md)，可直接导入成品镜像或使用企业 Nginx 镜像封装 dist。
+本文介绍独立 Node 镜像流程。使用企业 Nginx 时，直接下载 Dist 或[从源码打包](build-dist.md)，再按[一键部署手册](one-click.md)操作。
 
 从 GitHub 克隆代码开始部署时，请使用[逐步操作手册](kubernetes-from-clone.md)和[生产配置示例](../deploy/examples/vibe-prod.example.yaml)。下文介绍离线包安装。
 
@@ -37,11 +37,11 @@ docker buildx build --platform linux/amd64 -f deploy/Dockerfile -t harbor.exampl
 
 数据库配置三选一。
 
-- 分开填写时，地址示例为 `postgresql://db.example.com:5432/vibe?sslmode=verify-full`，username 和 password 用 YAML 引号包裹，填写原始值。模板自动转义特殊字符并生成 Secret。
+- 分开填写时，地址示例为 `postgresql://db.example.com:5432/vibe?sslmode=disable`，username 和 password 用 YAML 引号包裹，填写原始值。模板自动转义特殊字符并生成 Secret。
 - 已有完整连接串时，直接填入 database.url，用户名和密码在 URI 内须已按百分号编码。其余两个字段留空。
 - 推荐生产使用 Rancher 已有 Secret。将完整连接串放入同命名空间的 Secret，键名为 `VIBE_DATABASE_URL`，仅填写 database.existingSecret，留空 url、username、password。这样凭据不进入 Helm 配置和发布历史。采用前两种方式时，限制对配置文件、Helm 发布记录和渲染结果的访问。参见 [Helm 存储说明](https://helm.sh/docs/topics/advanced/#storage-backends)。
 
-数据库启用 TLS 时使用匹配证书的主机名和 verify-full。使用企业 CA 时，将根证书以 ca.crt 为键存入 Secret 并设置 database.caSecret。不要把真实配置放在源码、Chart 或共享包里。
+示例默认使用 `sslmode=disable`，数据库连接未加密，仅用于允许明文的受控内网。需要 TLS 时改用 `sslmode=verify-full` 和与证书匹配的主机名。使用企业 CA 时，将根证书以 ca.crt 为键存入 Secret 并设置 database.caSecret。不要把真实配置放在源码、Chart 或共享包里。
 
 ### 初始管理员
 

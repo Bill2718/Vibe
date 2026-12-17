@@ -1,4 +1,5 @@
 import { loadTesting, registerTesting } from './testing-session.mjs'
+import { commitTrace } from './design-session.mjs'
 import { authorizeDev, loadDev, registerDev } from './development-session.mjs'
 import {
   checkDesignProvider,
@@ -572,6 +573,7 @@ export function installSessions(ctx, endpoint, home, desktopSessions) {
                     designSession: {
                       scope: t.scope.scope,
                       sha: t.copy?.sha,
+                      commits: commitTrace(t),
                       references: structuredClone(t.references),
                     },
                   }
