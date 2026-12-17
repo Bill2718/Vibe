@@ -1,0 +1,37 @@
+# 仅在受控目录中填写真实配置。不要将含密码的文件上传至 Git 或传入镜像。
+image:
+  repository: "harbor.example.com/team/vibe" # 与构建时的 REPO 一致，不带版本
+  pullSecret: "harbor-pull" # Rancher 中的镜像拉取凭据
+
+ingress:
+  host: "vibe.example.com" # 域名，不含协议和路径
+  className: "nginx" # kubectl get ingressclass 返回的 NAME
+  tlsSecret: "vibe-tls"
+  annotations: # 仅 ingress-nginx 使用，其他控制器按实际配置
+    nginx.ingress.kubernetes.io/proxy-body-size: "110m"
+
+admin:
+  username: "admin"
+  password: "" # 空值自动生成；如指定则填 8–128 位非全空白密码
+  existingSecret: "" # 或填预建 Secret 名，键 VIBE_ADMIN_PASSWORD，此时 password 留空
+
+database:
+  url: "postgresql://pg.example.com:5432/vibe?sslmode=verify-full"
+  username: "vibe_app"
+  password: "" # 必填数据库密码，使用引号，直接填原始值
+  existingSecret: "" # 如改用现有 Secret 则以上三项全留空，键 VIBE_DATABASE_URL
+  caSecret: "" # 使用企业 CA 时填存放 ca.crt 的 Secret 名
+
+storage:
+  nfs:
+    server: "nfs.example.com"
+    path: "/exports/vibe"
+
+# 资源示例，按实际并发、负载和命名空间配额调整
+resources:
+  requests:
+    cpu: "500m"
+    memory: "512Mi"
+  limits:
+    cpu: "2"
+    memory: "2Gi"

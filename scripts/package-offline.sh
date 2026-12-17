@@ -16,9 +16,11 @@ mv "$out/dist.tar.gz.tmp" "$out/dist.tar.gz"
 cp deploy/offline/Dockerfile deploy/examples/vibe-prod.example.yaml deploy/helm/vibe/values.yaml "$out/"
 helm package deploy/helm/vibe -d "$out"
 cp docs/offline-nginx.md "$out/README.md"
+cp docs/dist-deployment.md deploy/examples/vibe-dist-prod.example.yaml "$out/"
+chart="vibe-$(awk '/^version:/ {print $2}' deploy/helm/vibe/Chart.yaml).tgz"
 printf '*\n!dist.tar.gz\n!Dockerfile\n' > "$out/.dockerignore"
 cd "$out"
-files=(Dockerfile .dockerignore README.md IMAGE_TAG dist.tar.gz values.yaml vibe-prod.example.yaml vibe-0.2.0.tgz)
+files=(Dockerfile .dockerignore README.md dist-deployment.md IMAGE_TAG dist.tar.gz values.yaml vibe-prod.example.yaml vibe-dist-prod.example.yaml "$chart")
 archive() {
   local target="$out/../Vibe-$1-$tag-amd64.zip"
   shasum -a 256 "${files[@]}" > SHA256SUMS

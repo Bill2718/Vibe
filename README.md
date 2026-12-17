@@ -8,7 +8,7 @@
 
 <p align="center">
   <a href="#桌面插件下载安装">插件下载安装</a> ·
-  <a href="#内网离线部署">内网离线部署</a> ·
+  <a href="#内网离线部署">Dist 离线部署</a> ·
   <a href="#快速开始">快速开始</a> ·
   <a href="#跟踪一条需求">功能导览</a> ·
   <a href="docs/README.md">文档</a> ·
@@ -31,25 +31,28 @@ Vibe 是可独立部署的研发管理系统。浏览器和 [DeepSeek Harness](h
 
 ## 内网离线部署
 
-**Linux AMD64 · Vibe 0.5.0-rc.2 离线预发布版**。两个包任选其一，都已包含 Node.js 运行时、应用依赖、数据库迁移脚本、Helm Chart 和配置示例。K8s 只运行一个应用容器，使用外部 PostgreSQL 和 NFS。
+**默认发布方式为 Dist 离线包。** 在内网使用企业 Nginx 基础镜像封装，推送 Harbor，再通过 Helm 部署到 Rancher 管理的 K8s 集群。包内已包含 Node.js、应用依赖和数据库迁移脚本。当前预发布版适用于 Linux AMD64，使用外部 PostgreSQL 和 NFS。
+
+**[67 MiB Dist 详细部署与升级手册](docs/dist-deployment.md)** · **[生产配置文件示例](deploy/examples/vibe-dist-prod.example.yaml)** · [下载原始 YAML](https://raw.githubusercontent.com/Bill2718/Vibe/main/deploy/examples/vibe-dist-prod.example.yaml)
 
 | 部署方式 | 下载 | 内网操作 |
 | --- | --- | --- |
 | 使用企业 Nginx 基础镜像 | [Dist 离线包（67 MiB）](https://github.com/Bill2718/Vibe/releases/download/v0.5.0-rc.2-offline.1/Vibe-dist-nginx-c980eef23098-1-amd64.zip) | 用包内 Dockerfile 和本地 Nginx 镜像离线构建 |
 | 直接导入成品镜像 | [完整镜像包（161 MiB）](https://github.com/Bill2718/Vibe/releases/download/v0.5.0-rc.2-offline.1/Vibe-complete-nginx-c980eef23098-1-amd64.zip) | 已含 Nginx，执行 `docker load -i vibe-nginx-amd64.tar.gz` |
 
-1. 下载所选 ZIP，按 [SHA256SUMS](https://github.com/Bill2718/Vibe/releases/download/v0.5.0-rc.2-offline.1/SHA256SUMS) 核对该文件的摘要。解压后进入包目录，执行 `shasum -a 256 -c SHA256SUMS` 校验内容。
-2. 按[离线部署手册](docs/offline-nginx.md)构建或导入镜像，使用包内 `IMAGE_TAG` 指定的标签推送到内网 Harbor。请勿将 dist 直接放到 Nginx 公开网页目录。
-3. 将 `vibe-prod.example.yaml` 复制到 `~/vibe-prod.yaml`，填写 Harbor 仓库、拉取凭据、Ingress、外部数据库、初始管理员和 NFS 配置。确认目标集群已创建 `vibe` 命名空间和所需 Secret。
-4. 在解压目录执行以下命令。等待 Pod 就绪后访问 `https://你的域名/vibe/api/health`，确认 `ok` 为 `true`，再打开 `/vibe/` 登录。
+1. 下载 Dist ZIP、同版本的 [SHA256SUMS](https://github.com/Bill2718/Vibe/releases/download/v0.5.0-rc.2-offline.1/SHA256SUMS) 和上方生产配置示例。当前 67 MiB 包需单独下载该示例。按手册校验 ZIP 和解压内容。
+2. 用企业 Nginx 镜像和包内 Dockerfile 离线构建，按 `IMAGE_TAG` 中的标签推送到内网 Harbor。
+3. 将 `vibe-dist-prod.example.yaml` 复制到 `~/vibe-config/vibe-prod.yaml`，填写镜像、Ingress、管理员、数据库和 NFS 配置。确认集群、命名空间和 Secret 后，在解压目录执行以下命令。
 
 ```sh
 helm upgrade --install vibe ./vibe-0.2.0.tgz -n vibe \
-  -f "$HOME/vibe-prod.yaml" --set-string image.tag="$(cat IMAGE_TAG)" \
+  -f "$HOME/vibe-config/vibe-prod.yaml" --set-string image.tag="$(cat IMAGE_TAG)" \
   --wait --timeout 10m
 ```
 
-[离线版本说明](https://github.com/Bill2718/Vibe/releases/tag/v0.5.0-rc.2-offline.1) · [完整操作手册](docs/offline-nginx.md) · [生产配置示例](deploy/examples/vibe-prod.example.yaml)
+确认 Pod 为 1/1，访问 `https://你的域名/vibe/api/health` 检查 `ok` 为 `true`，再登录 `/vibe/` 验证附件上传和下载。
+
+[离线版本说明](https://github.com/Bill2718/Vibe/releases/tag/v0.5.0-rc.2-offline.1) · [备用完整镜像导入方法](docs/offline-nginx.md) · [维护者发布流程](CONTRIBUTING.md#服务端离线发布)
 
 ![设备运维系统甘特图，按需求展开分析、设计、开发和测试四个阶段](docs/acceptance/screens/gantt.png)
 

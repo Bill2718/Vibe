@@ -27,6 +27,8 @@ npm run start:web
 
 ## Kubernetes 部署
 
+内网默认按 [Dist 离线包部署与升级](dist-deployment.md)发布，使用[生产配置示例](../deploy/examples/vibe-dist-prod.example.yaml)。
+
 首次从源码部署请按[从克隆代码到上线的操作手册](kubernetes-from-clone.md)执行，并复制[生产配置示例](../deploy/examples/vibe-prod.example.yaml)。
 
 已有 Harbor、NFS、Ingress 和外部 PostgreSQL 时，使用 [Rancher 与 Helm 部署指南](kubernetes.md) 和 [配置模板](../deploy/helm/vibe/values.yaml)。

@@ -6,6 +6,8 @@
 
 ## 部署和升级
 
+默认使用 [Dist 离线包部署与升级](dist-deployment.md) · [生产配置示例](../deploy/examples/vibe-dist-prod.example.yaml)
+
 [独立 Web 服务与 DSH 插件](deployment.md) · [数据库迁移与人员交接](migrations.md) · [Git 任务](git-operations.md) · [看板读取](queries.md) · [管理版验收](acceptance/management-0.4.md)
 
 ## 使用工作台

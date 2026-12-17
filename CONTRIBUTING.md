@@ -54,3 +54,12 @@ node tests/gantt.mjs
 - 涉及写入时，覆盖同一用户重复提交、其他角色、其他系统和旧版本读取。涉及数据结构时，说明旧库如何升级与回退。
 - 公开行为变化时，同步更新[使用指南](docs/README.md)。接口或数据模型变化时，对照[接口约定](docs/management.md)、[数据库迁移](server/migrations)和相关测试。
 - 核对暂存内容，排除本机账号、日志、仓库副本、业务附件、输出包和生成文件。参见[数据与安全](SECURITY.md)。
+
+## 服务端离线发布
+
+默认交付 Linux AMD64 Dist ZIP。外网准备应用依赖，内网使用企业 Nginx 基础镜像封装后推送 Harbor。大小随版本变化，首版约 67 MiB。
+
+1. 从本次发布的源码提交构建，在具备 Docker Buildx、Git、Helm 3、zip 和 shasum 的联网构建机上执行 `bash scripts/package-offline.sh`。新构建使用唯一的 IMAGE_TAG，同一提交再次发布可用 `VIBE_OFFLINE_TAG` 指定新标签。仅在需要备用成品镜像时设置 `WITH_NGINX=1`。
+2. 检查 `output/Vibe-dist-…-amd64.zip` 包含 `dist-deployment.md`、`vibe-dist-prod.example.yaml`、Dockerfile、dist.tar.gz、IMAGE_TAG、Chart 和内部 SHA256SUMS。不要打包生产凭据。
+3. 在空目录解压并校验，按[部署手册](docs/dist-deployment.md)用预先准备好的 Nginx 镜像禁网构建。使用测试配置验证 Helm 渲染，再从仓库根目录执行 `VIBE_IMAGE=本地镜像标签 bash tests/offline-nginx.sh`。测试机需预装脚本使用的 PostgreSQL 和 Node 客户端镜像。
+4. 为 ZIP 单独生成外层 SHA256SUMS，将 Dist ZIP 和校验文件上传到对应提交的 GitHub Release。更新首页的下载地址、版本及 Chart 文件名，回下载核对校验值。保留历史版本和原始校验文件。
