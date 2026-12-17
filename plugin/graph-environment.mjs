@@ -7,7 +7,7 @@ import { join } from 'node:path'
 import { GraphConfigError, graphRuntime, readGraphWorkerConfig, runGraphCommand } from './graph-build.mjs'
 import { requestVibe } from './vibe-record.mjs'
 
-export async function inspectEnvironment(home, sid, primary, repos = [primary], graphAgent) {
+export async function inspectEnvironment(home, sid, primary, repos = [primary], graphAgent, tracker) {
   const checks = []
   const check = async (name, detail, test) => {
     try {
@@ -25,7 +25,7 @@ export async function inspectEnvironment(home, sid, primary, repos = [primary], 
     if (!config) throw new GraphConfigError('当前加载的插件缺少 vendor/ua/manifest.json，请核对 DSH 实际链接的 plugin 目录')
     if (config.systems && !config.systems.includes(sid))
       throw new GraphConfigError('graph-worker.json 的 systems 未包含当前系统，请联系配置管理员')
-    config = await graphRuntime(config)
+    config = await graphRuntime(config, undefined, tracker)
   })
   if (config?.builtin && config.runtime) {
     checks.push({ name: 'UA 加载', ok: true, detail: config.runtime })
@@ -40,7 +40,7 @@ export async function inspectEnvironment(home, sid, primary, repos = [primary], 
     await runGraphCommand(
       'git',
       ['ls-remote', '--exit-code', '--heads', '--', repo.source, 'refs/heads/' + repo.branch],
-      { operation: 'ls-remote', signal: AbortSignal.timeout(30000) },
+      { operation: 'ls-remote', tracker, signal: AbortSignal.timeout(30000) },
     )
   })
   return {
@@ -89,7 +89,11 @@ export async function handleGraphEnvironment(req, res, { home, graphAgent, targe
     const key = createHash('sha256').update(JSON.stringify([target.origin, session, sid])).digest('hex')
     if (req.method === 'GET') {
       reviewed.delete(key)
-      const { model, ...result } = await inspectEnvironment(home, sid, system.repo, system.repos, graphAgent)
+      probe = checking?.(system, true)
+      const preflight = probe
+      const { model, ...result } = await inspectEnvironment(home, sid, system.repo, system.repos, graphAgent, preflight)
+      preflight?.finish(result.ready ? 'succeeded' : 'failed',
+        result.ready ? '建库环境检查通过' : '建库环境检查失败，请查看检查结果')
       if (model && result.ready) {
         if (reviewed.size >= 64) reviewed.delete(reviewed.keys().next().value)
         reviewed.set(key, model)
@@ -112,13 +116,14 @@ export async function handleGraphEnvironment(req, res, { home, graphAgent, targe
       probe = checking?.(system)
       let confirmation
       try {
-        await graphRuntime(config)
+        await graphRuntime(config, undefined, probe)
         const model = graphAgent.selection()
         const shown = reviewed.get(key)
         if (shown?.model !== model.model || shown?.provider !== model.provider)
           return send(409, { error: '请重新检查并确认当前桌面模型' })
         confirmation = approval(home, target, user.id, system, model)
-        await checkProfile(graphAgent, model)
+        if (probe) await probe.trace('DSH 原生会话 · 模型探测 VIBE_OK', () => checkProfile(graphAgent, model))
+        else await checkProfile(graphAgent, model)
       } catch (error) {
         if (error instanceof GraphConfigError)
           return send(409, { error: error.message })
@@ -126,7 +131,9 @@ export async function handleGraphEnvironment(req, res, { home, graphAgent, targe
           error: '桌面原生会话检查失败，请确认默认模型能在新会话中正常回复，并检查企业登录和网络。尚未下载源码。',
         })
       }
-      await call('systems/' + sid + '/graph/runner', { bindingId, bindingIds })
+      const register = () => call('systems/' + sid + '/graph/runner', { bindingId, bindingIds })
+      if (probe) await probe.trace('POST /vibe/api/systems/' + sid + '/graph/runner', register)
+      else await register()
       await confirmation.save()
       reviewed.delete(key)
     }

@@ -42,7 +42,7 @@ export function trackBuild({ system, job, model }, now = Date.now) {
     id: job.id, sid: system.id, name: system.name || system.code || '系统 ' + system.id,
     trigger: job.trigger, model: model?.model, start, last: start, contact: start,
     status: 'running', steps: Object.entries(stages).map(([id, label]) => ({ id, label })),
-    repos: job.repos?.length || 1, events: [], tools: 0, replies: 0,
+    repos: job.repos?.length || 1, commands: [], events: [], tools: 0, replies: 0,
   }
   let current
   function activity(text, kind = text) {
@@ -61,9 +61,36 @@ export function trackBuild({ system, job, model }, now = Date.now) {
     delete data.git
     activity(current.label)
   }
+  function begin(text) {
+    const row = { text, time: now(), stage: data.stage }
+    data.commands.unshift(row)
+    if (data.commands.length > 30) {
+      // Keep the outer native session visible while many short tools run.
+      const done = data.commands.findLastIndex(item => item.end != null)
+      data.commands.splice(done < 0 ? 29 : done, 1)
+    }
+    data.last = row.time
+    return (outcome, code) => {
+      if (row.end || data.end) return
+      row.end = data.last = now()
+      row.outcome = outcome
+      if (Number.isInteger(code)) row.code = code
+    }
+  }
   stage('prepare')
   return {
-    data, activity, stage,
+    data, activity, stage, begin,
+    async trace(text, invoke) {
+      const finish = begin(text)
+      try {
+        const result = await invoke()
+        finish('ok')
+        return result
+      } catch (error) {
+        finish('error', error.status ?? error.code)
+        throw error
+      }
+    },
     contact(ok) {
       if (data.end) return
       if (ok) data.contact = now()
@@ -88,6 +115,10 @@ export function trackBuild({ system, job, model }, now = Date.now) {
     finish(status, message) {
       if (data.end) return
       activity(message)
+      for (const row of data.commands) if (!row.end) {
+        row.end = now()
+        row.outcome = 'stopped'
+      }
       data.status = status
       data.message = message
       current.end = data.end = now()

@@ -9,6 +9,8 @@ import { gitError, gitOptions, graphDiagnostics } from '../plugin/graph-diagnost
 import { runGraphCommand, buildGraph } from '../plugin/graph-build.mjs'
 import { inspectEnvironment } from '../plugin/graph-environment.mjs'
 
+import { toolDisplay } from '../plugin/graph-commands.mjs'
+assert.equal(toolDisplay('bash', {command:'node /private/scan-project.mjs --token fake-token'}), 'bash · node <UA>/scan-project.mjs <参数> <参数>')
 const args = ['checkout', '--detach', 'abc']
 assert.deepEqual(gitOptions(args, 'win32'), ['-c', 'core.longpaths=true', ...args])
 assert.deepEqual(gitOptions(args, 'darwin'), args)
@@ -66,7 +68,7 @@ try {
   delete process.env.VIBE_HOME
   process.chdir(desktop)
   const result = await inspectEnvironment(home, 3, repo)
-  assert.match(result.checks.at(-1).detail, /git ls-remote.*认证/)
+  assert.match(result.checks.at(-1).detail, /git ls-remote.*认证.*命令 git .*ls-remote/)
   let handler
   const { apply } = await import('../plugin/host.mjs')
   await apply({ effect: fn => effects.push(fn()), webServer: { register: route => { handler = route.handler } } })
@@ -85,11 +87,16 @@ try {
   const progress = async cookie => (await fetch(bridge + '/vibe/_graph-progress', { headers: { cookie } })).json()
   const local = await progress('desktop=test')
   assert.equal(local.jobs[0].status, 'failed')
+  const cmd = local.jobs[0].commands[0]
+  assert.match(cmd.text, /git .*fetch .*<仓库地址> refs\/heads\/<基准分支>/)
+  assert.equal(cmd.code, 128)
+  assert.equal(cmd.outcome, 'error')
   assert.match(local.jobs[0].message, /git fetch/)
   assert.doesNotMatch(JSON.stringify(local), /private-repo|fake-token|lease|fixture/)
   assert.deepEqual(await progress('desktop=other'), { jobs: [] })
   const path = 'systems/3/graph'
   const status = (await request(path)).job
+  assert.ok(status.stage.endsWith(cmd.text))
   assert.match(status.stage, /git fetch.*认证/)
   assert.deepEqual((await request(path + '/jobs')).jobs.map(j => j.stage), [status.stage, record.stage])
   assert.equal((await request(path, 8)).job.stage, record.stage)

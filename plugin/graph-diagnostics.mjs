@@ -96,7 +96,7 @@ export function graphDiagnostics() {
       for (const job of jobs) {
         if (job.status !== 'failed') continue
         const row = rows.find(r => r?.id === job.id)
-        if (row) job.stage = describe(row) || job.stage
+        if (row && describe(row)) job.stage = describe(row) + (row.command ? ' · 命令 ' + row.command : '')
       }
     },
   }

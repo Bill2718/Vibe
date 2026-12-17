@@ -18,7 +18,7 @@
 .vg-root dialog {
   border: 0; position: fixed; inset: 0; padding: 0; margin: auto; width: min(850px,95vw);
   max-height: 93vh; background: white; box-shadow: 0 18px 80px #0f293633;
-  border-radius: 18px; overflow: auto; overscroll-behavior: contain;
+  border-radius: 18px; overflow: auto; overscroll-behavior: contain; overflow-anchor: none;
 }
 .vg-root dialog[open] { animation: vg-show .2s ease-out; }
 .vg-root dialog::backdrop { background: #102c3c66; }
@@ -82,4 +82,22 @@
 @media(prefers-reduced-motion:reduce) {
  .vg-root dialog[open] { animation: none; }
  .vg-root * { transition: none !important; }
+}
+.vg-command { background: #f3f7f7; color: #50666a; padding: 12px 16px; margin-bottom: 16px; border-radius: 10px; font-size: 12px; }
+.vg-command .vg-row { flex-wrap: wrap; justify-content: start; gap: 6px 12px; }
+.vg-command strong { color: var(--vg-accent); font-size: 13px; }
+.vg-command span { margin-right: auto; }
+.vg-command button { border: 1px solid #c9dcdc; border-radius: 6px; color: #006854; background: white; padding: 3px 9px; }
+.vg-command button:hover { background: #e3f5ee; }
+.vg-command code, .vg-command textarea { display: block; margin-top: 6px; font: 13px/1.5 Consolas, monospace; color: #153e41; overflow-wrap: anywhere; white-space: pre-wrap; user-select: text; width: 100%; }
+.vg-command summary { cursor: pointer; margin-top: 6px; color: #006854; }
+.vg-command details > div { max-height: 200px; overflow: auto; user-select: text; }
+.vg-command details > div > div { border-top: 1px solid #dce6e6; padding: 8px 0; }
+@media (min-width: 681px) and (max-height: 880px) {
+  .vg-body { padding-block: 14px; }
+  .vg-summary, .vg-notice, .vg-command { margin-bottom: 10px; }
+  .vg-grid { padding-block: 12px; }
+  .vg-events { height: 142px; }
+  .vg-command { padding-block: 8px; }
+  .vg-footer { padding-top: 10px; }
 }

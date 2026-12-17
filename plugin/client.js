@@ -247,6 +247,49 @@ window.__ModuleLoader__.load({
       }
       const ago = ms => ms < 2000 ? '刚刚' : ms < 60000 ? Math.floor(ms / 1000) + ' 秒前' : Math.floor(ms / 60000) + ' 分钟前'
       const clock = stamp => new Date(stamp).toLocaleTimeString('zh-CN', { hour12: false })
+      function CommandPanel({ job, now, state, headline }) {
+        const [copy, setCopy] = useState('')
+        const rows = job.commands || []
+        const running = rows.find(row => !row.end)
+        const failed = job.status === 'failed'
+        const error = (failed || job.queueError) && rows.find(row => row.stage === job.stage && row.outcome === 'error')
+        const row = running || error || rows[0]
+        const label = running ? '正在执行' : error ? '失败命令' : '最近执行'
+        const describe = r => [
+          clock(r.time), duration((r.end || now) - r.time),
+          ({ ok: '成功', error: '失败', stopped: '已停止' })[r.outcome] || '执行中',
+          r.code != null && (/^POST /.test(r.text) ? 'HTTP ' : '退出码 ') + r.code,
+        ].filter(Boolean).join(' · ')
+        const hint = !row ? '尚无外部命令记录' : failed && !error ? '当前步骤未记录到命令失败' : ''
+        const diagnostics = [
+          '建库 ' + (job.id > 0 ? '#' + job.id : '检查') + ' · ' + state + ' · ' + headline,
+          job.message, job.queueError, hint, job.events[0]?.text, '执行记录（已脱敏）',
+          ...rows.map(r => describe(r) + '  ' + r.text),
+        ].filter((v,i,a) => v && a.indexOf(v) === i).join('\n')
+        const write = async (value, name) => {
+          try {
+            await navigator.clipboard.writeText(value)
+            setCopy(name)
+          } catch { setCopy('manual') }
+        }
+        useEffect(() => {
+          if (!copy || copy === 'manual') return
+          const timer = setTimeout(() => setCopy(''), 1800)
+          return () => clearTimeout(timer)
+        }, [copy])
+        if (!row && !failed && now - job.last < 90000) return null
+        return h('section', { className: 'vg-command', 'aria-label': '执行诊断' },
+          h('div', { className: 'vg-row' },
+            h('strong', null, row ? label + ' · 已脱敏' : '执行诊断'),
+            row && h('span', null, describe(row)),
+            row && h('button', { onClick: () => write(row.text, 'cmd') }, copy === 'cmd' ? '已复制' : '复制命令'),
+            h('button', { onClick: () => write(diagnostics, 'all') }, copy === 'all' ? '已复制' : '复制诊断')),
+          hint && h('div', null, hint),
+          row && h('code', null, row.text),
+          copy === 'manual' && h('textarea', { readOnly: true, value: diagnostics, 'aria-label': '请手动复制诊断', onFocus: e => e.target.select() }),
+          rows.length > 1 && h('details', null, h('summary', null, '查看最近 ' + rows.length + ' 条执行记录'),
+            h('div', null, rows.map((r, i) => h('div', { key: i }, describe(r), h('code', null, r.text))))))
+      }
       function GraphProgress() {
         const [jobs, update] = useState([])
         const [selected, select] = useState(null)
@@ -277,7 +320,10 @@ window.__ModuleLoader__.load({
           return () => { stopped = true; clearInterval(ticker); clearTimeout(timer) }
         }, [])
         useEffect(() => {
-          if (expanded) dialog.current?.showModal()
+          if (expanded && dialog.current) {
+            dialog.current.showModal()
+            dialog.current.scrollTop = 0
+          }
           else dialog.current?.close()
         }, [expanded])
         const latest = jobs.find(item => item.status === 'running') || jobs.find(item => !item.end) || jobs[0]
@@ -288,19 +334,20 @@ window.__ModuleLoader__.load({
         const waiting = status === 'queued'
         const lost = !end && !waiting && (job.disconnected || now - contact > 105000)
         const quiet = !end && now - last >= 90000
-        const warning = offline || lost || quiet
+        const queueError = waiting && !job.remote && job.queueError
+        const warning = offline || lost || quiet || !!queueError
         const failed = status === 'failed'
         const color = failed ? '#b63432' : warning ? '#985607' : status === 'stopped' ? '#626d7a' : '#007b60'
-        const state = offline ? '连接中断' : lost ? '服务连接异常' : quiet ? '等待进展' :
+        const state = offline ? '连接中断' : lost ? '服务连接异常' : queueError ? '等待重试' : quiet ? '等待进展' :
           ({ running: '进行中', succeeded: '已完成', failed: '失败', stopped: '已停止', queued: job.remote ? '其他执行端' : '排队中' })[status]
         const headline = waiting ? (job.remote ? '服务端已开始执行' : '等待领取任务') : end && (!failed || !active.start) ? job.message : active.label
         const lastEvent = job.events[0]
         const notice = offline ? '无法获取插件状态，正在重连。下方保留上次收到的数据。'
           : lost ? '服务端暂未确认任务状态，请检查网络和登录。'
-          : quiet ? (waiting ? (job.remote ? '请在执行建库的桌面端查看详细进度。' : '任务尚未领取，请检查管理员登录、模型确认和其他建库任务。')
+          : queueError || (quiet ? (waiting ? (job.remote ? '请在执行建库的桌面端查看详细进度。' : '任务尚未领取，请检查管理员登录、模型确认和其他建库任务。')
             : '最近一次活动在 ' + ago(now - last) + '。请检查网络、工具授权或模型响应。')
-          : failed ? job.message : ''
-        const mode = { probe: '模型检查', initialize: '首次建库', rebuild: '全量重建', update: '手动更新', scheduled: '定时更新' }[job.trigger]
+          : failed ? job.message : '')
+        const mode = { probe: '建库检查', initialize: '首次建库', rebuild: '全量重建', update: '手动更新', scheduled: '定时更新' }[job.trigger]
         const block = (cls, ...children) => h('div', { className: 'vg-' + cls }, ...children)
         const badge = h('span', { className: 'vg-badge' }, h('i'), state)
         const elapsed = duration((end || now) - start)
@@ -325,6 +372,7 @@ window.__ModuleLoader__.load({
                     block('title', h('h2', null, headline), badge)),
                   block('elapsed', h('small', null, end ? '总耗时' : '已用时间'), h('strong', null, elapsed))),
                 notice && h('div', { className: 'vg-notice', role: 'status' }, notice),
+                h(CommandPanel, { key: job.id + '-' + start, job, now, state, headline }),
                 block('grid',
                   block('phases', h('h3', null, '建库流程'),
                     h('ol', null, steps.map((step, index) => {

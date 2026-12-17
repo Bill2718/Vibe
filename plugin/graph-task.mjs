@@ -1,6 +1,12 @@
 import { access, readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 
+export function graphInstruction(stage, mode) {
+  return stage === 'structural'
+    ? '/understand . --no-auto-update --language zh --exclude **/*.glb,**/*.blend,dist/**,repo-*/dist/**' + (mode === 'full' ? ' --full' : '')
+    : '/understand-domain .'
+}
+
 // Only packaged skill paths and fixed stage flags enter the prompt.
 export async function graphTask(root, stage, mode) {
   const structure = stage === 'structural'
@@ -9,9 +15,7 @@ export async function graphTask(root, stage, mode) {
   await Promise.all(
     [file, join(root, 'dist/index.js'), join(root, 'packages/core/dist/index.js')].map((p) => access(p)),
   )
-  const instruction = structure
-    ? '/understand . --no-auto-update --language zh --exclude **/*.glb,**/*.blend,dist/**,repo-*/dist/**' + (mode === 'full' ? ' --full' : '')
-    : '/understand-domain .'
+  const instruction = graphInstruction(stage, mode)
   return [
     'Follow the installed Understand Anything skill at ' + file + ' (plugin root ' + root + ').',
     'Run ' + instruction + ' on this checkout using the existing compiled UA scripts.',

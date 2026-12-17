@@ -1,6 +1,7 @@
+import { gitDisplay, nodeProbe, runnerDisplay } from './graph-commands.mjs'
 import { gitProgress } from './graph-progress.mjs'
 import { GraphGitError, gitError, gitOptions } from './graph-diagnostics.mjs'
-import { graphTask, checkArtifact } from './graph-task.mjs'
+import { graphTask, checkArtifact, graphInstruction } from './graph-task.mjs'
 import { createHash } from 'node:crypto'
 import { dshCommand } from './dsh-command.mjs'
 import { spawn } from 'node:child_process'
@@ -9,16 +10,27 @@ import { delimiter, isAbsolute, join } from 'node:path'
 
 const hash = (value) => createHash('sha256').update(value).digest('hex')
 
-export function runGraphCommand(command, args, { cwd, signal, input, capture = false, node, operation, repo, onProgress } = {}) {
+export function runGraphCommand(command, args, { cwd, signal, input, capture = false, node, operation, repo, onProgress, tracker, display } = {}) {
   return new Promise((resolve, reject) => {
     signal?.throwIfAborted()
     const group = process.platform !== 'win32'
     const [program, params] = command === 'dsh' ? dshCommand(args) : [command, args]
     const executable = program === 'node' ? (node || process.execPath) : program
     const git = command === 'git' && operation
-    const child = spawn(executable, git ? gitOptions(params) : params, {
+    const argv = git ? gitOptions(params) : params
+    const line = git ? gitDisplay(argv) : display
+    const finish = line && tracker?.begin(line)
+    const fail = error => {
+      finish?.(signal?.aborted && signal.reason?.name !== 'TimeoutError' ? 'stopped' : 'error', error.info?.exit ?? error.code)
+      if (line && error instanceof GraphGitError) {
+        error.info.command = line
+        error.message += ' · 命令 ' + line
+      }
+      reject(error)
+    }
+    const child = spawn(executable, argv, {
       cwd, detached: group, stdio: ['pipe', 'pipe', git ? 'pipe' : 'ignore'],
-      ...(git ? { env: { ...process.env, LC_ALL: 'C' } } : {}),
+      ...(git ? { env: { ...process.env, LC_ALL: 'C', GIT_TERMINAL_PROMPT: '0', GCM_INTERACTIVE: 'never', GH_PROMPT_DISABLED: '1' } } : {}),
     })
     let stderr = ''
     const parse = onProgress && gitProgress(onProgress)
@@ -41,13 +53,13 @@ export function runGraphCommand(command, args, { cwd, signal, input, capture = f
     })
     child.stdin.on('error', () => {})
     child.stdin.end(input)
-    child.on('error', error => reject(git ? gitError(operation, error.code, '', repo) : error))
+    child.on('error', error => fail(git ? gitError(operation, error.code, '', repo) : error))
     child.on('close', (code) => {
       signal?.removeEventListener('abort', cancel)
-      if (signal?.aborted) reject(git && signal.reason?.name === 'TimeoutError'
+      if (signal?.aborted) fail(git && signal.reason?.name === 'TimeoutError'
         ? new GraphGitError(operation, 'timeout', undefined, repo) : signal.reason)
-      else if (code === 0) resolve(output.trim())
-      else reject(git ? gitError(operation, code, stderr, repo) : new Error('建库命令执行失败'))
+      else if (code === 0) { finish?.('ok', code); resolve(output.trim()) }
+      else fail(git ? gitError(operation, code, stderr, repo) : Object.assign(new Error('建库命令执行失败'), { code }))
     })
   })
 }
@@ -55,7 +67,7 @@ export function runGraphCommand(command, args, { cwd, signal, input, capture = f
 export class GraphConfigError extends Error {}
 
 // Probe only for an explicit check or a claimed job, never on the idle worker timer.
-export async function graphRuntime(config, paths = (process.env.PATH || '').split(delimiter)) {
+export async function graphRuntime(config, paths = (process.env.PATH || '').split(delimiter), tracker) {
   if (!config.builtin) return config
   const ua = config.args[1]
   const { files } = JSON.parse(await readFile(join(ua, 'manifest.json'), 'utf8'))
@@ -79,7 +91,7 @@ export async function graphRuntime(config, paths = (process.env.PATH || '').spli
     let reason
     try {
       const output = await runGraphCommand(command, [join(import.meta.dirname, 'graph-node-check.cjs'), ua],
-        { cwd: ua, capture: true, signal: AbortSignal.timeout(20000) })
+        { cwd: ua, capture: true, tracker, display: nodeProbe, signal: AbortSignal.timeout(20000) })
       const match = /^VIBE_NODE (\d+\.\d+\.\d+) (\w+) (OK|OLD|UA|CORE|NO_MANIFEST)(?: ([A-Za-z_0-9]+))?$/m.exec(output)
       if (!match) reason = '探测未返回有效结果'
       else {
@@ -96,7 +108,7 @@ export async function graphRuntime(config, paths = (process.env.PATH || '').spli
     }
     failures.add(reason)
   }
-  throw new GraphConfigError('本机 Node.js ' + (failures.size ? [...failures].join('、') : '未找到，请将 Node.js 24 或以上版本加入 PATH 后重启 DSH'))
+  throw new GraphConfigError('本机 Node.js ' + (failures.size ? [...failures].join('、') + ' · 命令 ' + nodeProbe : '未找到，请将 Node.js 24 或以上版本加入 PATH 后重启 DSH'))
 }
 
 export async function readGraphWorkerConfig(home) {
@@ -244,7 +256,7 @@ export async function buildGraph({
       run('git', ['-c', 'core.hooksPath=/dev/null', '-c', 'protocol.file.allow=never', ...args], {
         cwd: directory,
         onProgress: ['fetch', 'checkout'].includes(args[0]) ? tracker?.git : undefined,
-        input, signal, repo: repoIndex, operation: args[0] === '-c' ? 'commit-tree' : args[0],
+        input, signal, tracker, repo: repoIndex, operation: args[0] === '-c' ? 'commit-tree' : args[0],
         capture: true,
       })
     await progress('sync')
@@ -341,11 +353,16 @@ export async function buildGraph({
       if (runner.native) {
         const text = await graphTask(runner.args[1], stage, mode)
         tracker?.activity('正在创建桌面原生会话')
-        await graphAgent.run({ cwd: directory, text, model: runner.model, signal, onEvent: tracker?.event })
+        const runSession = () => graphAgent.run({
+          cwd: directory, text, model: runner.model, signal, onEvent: tracker?.event, begin: tracker?.begin,
+        })
+        if (tracker) await tracker.trace('DSH 原生会话 · ' + graphInstruction(stage, mode), runSession)
+        else await runSession()
         const count = await checkArtifact(directory, stage)
         tracker?.activity((stage === 'domain' ? '业务图谱' : '结构图') + '已生成，共 ' + count + ' 个节点')
       } else {
-        await run(runner.command, [...runner.args, stage, mode], { cwd: directory, signal })
+        const args = [...runner.args, stage, mode]
+        await run(runner.command, args, { cwd: directory, signal, tracker, display: runnerDisplay(runner.command, args) })
       }
     }
     reason = 'validation'

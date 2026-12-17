@@ -137,7 +137,7 @@ export async function apply(ctx) {
         const environment = /^\/vibe\/api\/systems\/([1-9]\d*)\/local\/graph-environment$/.exec(req.url)
         if (environment && desktop && key) return handleGraphEnvironment(req, res, {
           home, graphAgent, target, session, sid: Number(environment[1]), kick: graphWorker.kick,
-          checking: system => graphWorker.checking(key, session, system),
+          checking: (system, preflight) => graphWorker.checking(key, session, system, preflight),
         })
         const delivery = /^\/vibe\/api\/systems\/([1-9]\d*)\/local\/delivery\/([1-9]\d*)\/(push|verify)$/.exec(req.url)
         if (delivery && local) return handleDelivery(req, res, {

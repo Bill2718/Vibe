@@ -61,13 +61,16 @@ export function createGraphWorker({ home, graphAgent, getTarget, sessions, fetch
       const attempts = ['progress', 'upload'].includes(name) ? 3 : 1
       for (let attempt = 1; ; attempt++) {
         try {
-          const response = await api(
+          const request = () => api(
             target,
             cookie,
             'graph-agent/jobs/' + job.id + '/' + name,
             { ...base, ...payload },
             signal,
           )
+          const response = ['upload', 'complete'].includes(name)
+            ? await tracker.trace('POST /vibe/api/graph-agent/jobs/' + job.id + '/' + name, request)
+            : await request()
           tracker.contact(true)
           return response
         } catch (error) {
@@ -95,7 +98,7 @@ export function createGraphWorker({ home, graphAgent, getTarget, sessions, fetch
       }
     }, clock)
     try {
-      const runtime = await graphRuntime(config)
+      const runtime = await graphRuntime(config, undefined, tracker)
       signal.throwIfAborted()
       await build({
         directory: join(directory, job.repos?.length > 1 ? 'joint-' + createHash('sha256').update(job.repos.map(r => r.bindingId).sort().join()).digest('hex') : job.repo.bindingId),
@@ -110,7 +113,7 @@ export function createGraphWorker({ home, graphAgent, getTarget, sessions, fetch
           if (!stillAuthorized()) throw new Error('登录或服务已更改')
           tracker.stage(next)
           stage = next
-          await step('progress', { stage })
+          await tracker.trace('POST /vibe/api/graph-agent/jobs/' + job.id + '/progress', () => step('progress', { stage }))
         },
         publish: async (payload) => {
           if (!stillAuthorized()) throw new Error('登录或服务已更改')
@@ -126,7 +129,7 @@ export function createGraphWorker({ home, graphAgent, getTarget, sessions, fetch
         },
       })
     } catch (error) {
-      const detail = error.cause instanceof GraphGitError ? error.cause.message
+      const detail = error.cause instanceof GraphGitError ? error.cause.message.split(' · 命令 ')[0]
         : deadline.aborted || error.cause?.name === 'TimeoutError' ? '建库超时，请检查当前步骤后重试'
         : error.reason === 'model' ? '分析未完成，请检查桌面模型、工具权限和 UA 产物'
         : error.reason === 'validation' ? '图谱校验未通过，请检查分析结果和仓库版本'
@@ -168,11 +171,29 @@ export function createGraphWorker({ home, graphAgent, getTarget, sessions, fetch
           const bindingId = system.repo?.bindingId
           if (!uuid.test(bindingId)) continue
           const payload = { sid }
+          const pending = history.get(key)?.cookie === cookie && history.get(key).jobs.find(
+            item => item.sid === sid && item.status === 'queued' && !item.remote)
+          const request = async (name, body) => {
+            if (!pending) return api(target, cookie, 'graph-agent/' + name, body)
+            const row = { text: 'POST /vibe/api/graph-agent/' + name, time: Date.now(), stage: 'prepare' }
+            pending.commands.unshift(row)
+            pending.commands.length = Math.min(30, pending.commands.length)
+            try {
+              const result = await api(target, cookie, 'graph-agent/' + name, body)
+              row.outcome = 'ok'
+              return result
+            } catch (error) {
+              row.outcome = 'error'
+              row.code = error.status
+              throw error
+            } finally { row.end = Date.now() }
+          }
           try {
             const model = config.builtin ? graphAgent.selection() : null
             if (model && !(await approval(home, target, member.user.id, system, model).valid())) continue
-            await api(target, cookie, 'graph-agent/heartbeat', payload)
-            const { job } = await api(target, cookie, 'graph-agent/claim', { ...payload, multiRepository: true })
+            await request('heartbeat', payload)
+            const { job } = await request('claim', { ...payload, multiRepository: true })
+            if (pending) delete pending.queueError
             if (
               job &&
               Number.isSafeInteger(job.id) &&
@@ -182,7 +203,9 @@ export function createGraphWorker({ home, graphAgent, getTarget, sessions, fetch
             )
               await execute(target, key, cookie, system, directory, config, job, model)
           } catch {
-            // Lease expiry and fresh login recover interrupted work.
+            if (pending) pending.queueError = pending.commands[0]?.outcome === 'error'
+              ? '领取任务失败，请检查服务连接和登录。插件将自动重试。'
+              : '尚未领取任务，请检查桌面模型及授权。'
           }
         }
       }
@@ -199,10 +222,10 @@ export function createGraphWorker({ home, graphAgent, getTarget, sessions, fetch
       const item = history.get(key)
       return item && item.cookie === sessions.get(key) ? item.jobs : []
     },
-    checking(key, cookie, system) {
+    checking(key, cookie, system, preflight) {
       const tracker = trackBuild({ system, job: { id: -system.id, trigger: 'probe', repos: system.repos } })
-      tracker.data.steps[0].label = '检查桌面模型'
-      tracker.activity('正在验证原生会话，尚未下载源码')
+      tracker.data.steps[0].label = preflight ? '检查建库环境' : '检查桌面模型'
+      tracker.activity(preflight ? '正在检查运行环境和远程分支' : '正在验证原生会话，尚未下载源码')
       remember(key, cookie, tracker)
       return tracker
     },

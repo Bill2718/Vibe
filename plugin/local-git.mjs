@@ -1,3 +1,4 @@
+import { gitDisplay } from './graph-commands.mjs'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import { createHash } from 'node:crypto'
@@ -52,18 +53,13 @@ async function access(target, session, user, sid, bindingId, action) {
 }
 
 async function git(cwd, args, source) {
+  const argv = [
+    '-c', 'core.hooksPath=/dev/null', '-c', 'core.fsmonitor=false', '-c', 'submodule.recurse=false', ...args,
+  ]
   try {
     const { stdout } = await run(
       'git',
-      [
-        '-c',
-        'core.hooksPath=/dev/null',
-        '-c',
-        'core.fsmonitor=false',
-        '-c',
-        'submodule.recurse=false',
-        ...args,
-      ],
+      argv,
       {
         cwd,
         timeout: 120000,
@@ -101,7 +97,7 @@ async function git(cwd, args, source) {
     else if (/authentication|could not read|repository not found|denied|401|403/i.test(stderr))
       message = '本机 Git 无法访问该仓库，请检查仓库地址和当前账号的 Git 权限。'
     else if (args[0] === 'merge-base') message = '提交不在当前分支历史中，无法选择或快进同步。'
-    throw new LocalError(422, message)
+    throw new LocalError(422, message + ' · 命令 ' + gitDisplay(argv))
   }
 }
 
