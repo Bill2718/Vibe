@@ -101,3 +101,11 @@
   .vg-command { padding-block: 8px; }
   .vg-footer { padding-top: 10px; }
 }
+.vg-estimate { margin-bottom: 14px; padding: 12px 16px; border: 1px solid #dce9e5; border-radius: 10px; }
+.vg-estimate .vg-row { flex-wrap: wrap; gap: 4px 12px; font-size: 13px; }
+.vg-estimate .vg-row span { margin-right: auto; color: #53696e; }
+.vg-estimate b { color: var(--vg-accent); }
+.vg-estimate progress, .vg-segments { display: flex; width: 100%; gap: 4px; height: 7px; margin: 9px 0; accent-color: #008366; border: none; border-radius: 6px; overflow: hidden; }
+.vg-estimate progress::-webkit-progress-bar, .vg-segments i { flex: 1; background: #e1ebeb; }
+.vg-estimate progress::-webkit-progress-value, .vg-segments i.done { background: #008366; }
+.vg-segments i.here { background: var(--vg-accent); opacity: .48; }

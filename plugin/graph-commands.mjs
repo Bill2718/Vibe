@@ -3,7 +3,7 @@
 const options = new Set((
   '-c core.longpaths=true core.hooksPath=/dev/null protocol.file.allow=never core.fsmonitor=false ' +
   'submodule.recurse=false user.name=Vibe user.email=graph@vibe.invalid commit.gpgSign=false ' +
-  'ls-remote init fetch checkout rev-parse ls-tree update-ref mktree commit-tree log status ' +
+  'diff --shortstat ls-remote init fetch checkout rev-parse ls-tree update-ref mktree commit-tree log status ' +
   'clone merge merge-base branch config --get remote.origin.url --show-current --single-branch --no-local ' +
   '--branch --exit-code --heads -- --progress --no-tags --no-recurse-submodules --verify --quiet --detach ' +
   '--name-only --porcelain --untracked-files=no --untracked-files=normal --format=%s --format=%H%x09%as%x09%s ' +

@@ -247,6 +247,45 @@ window.__ModuleLoader__.load({
       }
       const ago = ms => ms < 2000 ? '刚刚' : ms < 60000 ? Math.floor(ms / 1000) + ' 秒前' : Math.floor(ms / 60000) + ' 分钟前'
       const clock = stamp => new Date(stamp).toLocaleTimeString('zh-CN', { hour12: false })
+      function WorkEstimate({ job, now, warning }) {
+        if (job.trigger === 'probe' || job.status === 'queued') return null
+        const active = job.steps.findIndex(step => step.id === job.stage)
+        const completed = job.steps.filter(s => s.end && (s.id !== job.stage || job.status === 'succeeded')).length
+        const b = job.batch
+        const batch = job.stage === 'analysis' && b
+        const git = job.git && ['sync','checkout'].includes(job.stage) && job.git
+        const current = job.steps[active]
+        const remaining = job.history?.[job.stage] - (now - current.start)
+        const range = ms => {
+          if (!(ms > 0) || warning) return '正在估算'
+          const mins = ms / 60000
+          return mins < 0.75 ? '约 1 分钟内' : '约 ' + Math.max(1, Math.floor(mins * .75)) + '–' + Math.ceil(mins * 1.4) + ' 分钟'
+        }
+        const eta = batch && b.done < b.batches ? ['本轮分批剩余', b.eta - now]
+          : git ? [git.label + '剩余', git.eta - now]
+          : ['本阶段剩余', remaining]
+        const later = job.steps.slice(active + 1).map(s => job.history?.[s.id])
+        const overall = job.history && later.every(Number.isFinite) && remaining > 0 &&
+          (!batch || b.done === b.batches || b.eta > now) &&
+          Math.max(remaining, batch && b.eta > now ? b.eta - now : 0) + later.reduce((a,c) => a + c, 0)
+        const title = batch ? b.done === b.batches ? (job.end ? '批次已完成' : '批次已完成 · 正在汇总') : '已校验 ' + b.done + ' / ' + b.batches + ' 批'
+          : '已完成 ' + completed + ' / ' + job.steps.length + ' 个阶段'
+        const summary = b ? b.files + ' / ' + b.total + ' 个文件 · ' + Math.floor(100 * b.files / b.total) + '%' + (b.reused ? ' · 复用 ' + b.reused + ' 批' : '')
+          : job.files != null ? '扫描到 ' + job.files + ' 个文件' : ''
+        return h('section', { className:'vg-estimate', 'aria-label':'实测进度和时间估算' },
+          h('div', {className:'vg-row'}, h('strong', null, title),
+            h('span', null, summary),
+            !job.end && h('b', null, eta[0] + ' · ' + range(eta[1]))),
+          batch ? h('progress', { max:b.total, value:b.files, 'aria-label':'批次文件覆盖率' })
+            : h('div', { className:'vg-segments', 'aria-hidden':true }, job.steps.map((s,i) =>
+              h('i',{key:s.id, className:s.end && (s !== current || job.status === 'succeeded') ? 'done' : i === active ? 'here' : ''}))),
+          !job.end && h('div', {className:'vg-row'}, h('small', null,
+            overall > 0 ? '预计总剩余 · ' + range(overall) + '（参考上次同模式建库）'
+              : batch && b.size ? '本批 ' + b.size + ' 个文件 · 还剩 ' + (b.total - b.files) + ' 个待校验'
+              : '总剩余时间暂无足够样本'),
+            job.deadline && h('small', {title:'有新进展时自动续时，总上限 ' + Math.round((job.cap-job.start)/60000) + ' 分钟'},
+              (job.deadline === job.cap ? '总时限' : '无进展超时') + ' · ' + duration(job.deadline - now))))
+      }
       function CommandPanel({ job, now, state, headline }) {
         const [copy, setCopy] = useState('')
         const rows = job.commands || []
@@ -263,7 +302,7 @@ window.__ModuleLoader__.load({
         const hint = !row ? '尚无外部命令记录' : failed && !error ? '当前步骤未记录到命令失败' : ''
         const diagnostics = [
           '建库 ' + (job.id > 0 ? '#' + job.id : '检查') + ' · ' + state + ' · ' + headline,
-          job.message, job.queueError, hint, job.events[0]?.text, '执行记录（已脱敏）',
+          job.message, job.queueError, job.batch && ('已校验 ' + job.batch.done + '/' + job.batch.batches + ' 批 · ' + job.batch.files + '/' + job.batch.total + ' 个文件'), hint, job.events[0]?.text, '执行记录（已脱敏）',
           ...rows.map(r => describe(r) + '  ' + r.text),
         ].filter((v,i,a) => v && a.indexOf(v) === i).join('\n')
         const write = async (value, name) => {
@@ -333,19 +372,20 @@ window.__ModuleLoader__.load({
         const active = steps.find(step => step.id === job.stage)
         const waiting = status === 'queued'
         const lost = !end && !waiting && (job.disconnected || now - contact > 105000)
-        const quiet = !end && now - last >= 90000
+        const stall = now - (waiting ? last : job.progressAt || last)
+        const quiet = !end && (now - last >= 90000 || stall >= 180000)
         const queueError = waiting && !job.remote && job.queueError
         const warning = offline || lost || quiet || !!queueError
         const failed = status === 'failed'
         const color = failed ? '#b63432' : warning ? '#985607' : status === 'stopped' ? '#626d7a' : '#007b60'
-        const state = offline ? '连接中断' : lost ? '服务连接异常' : queueError ? '等待重试' : quiet ? '等待进展' :
+        const state = offline ? '连接中断' : lost ? '服务连接异常' : queueError ? '等待重试' : quiet ? (stall >= 600000 ? '疑似卡住' : stall >= 180000 ? '进展缓慢' : '等待进展') :
           ({ running: '进行中', succeeded: '已完成', failed: '失败', stopped: '已停止', queued: job.remote ? '其他执行端' : '排队中' })[status]
         const headline = waiting ? (job.remote ? '服务端已开始执行' : '等待领取任务') : end && (!failed || !active.start) ? job.message : active.label
         const lastEvent = job.events[0]
         const notice = offline ? '无法获取插件状态，正在重连。下方保留上次收到的数据。'
           : lost ? '服务端暂未确认任务状态，请检查网络和登录。'
           : queueError || (quiet ? (waiting ? (job.remote ? '请在执行建库的桌面端查看详细进度。' : '任务尚未领取，请检查管理员登录、模型确认和其他建库任务。')
-            : '最近一次活动在 ' + ago(now - last) + '。请检查网络、工具授权或模型响应。')
+            : '最近一次有效进展在 ' + ago(stall) + '。请检查网络、工具授权或模型响应。')
           : failed ? job.message : '')
         const mode = { probe: '建库检查', initialize: '首次建库', rebuild: '全量重建', update: '手动更新', scheduled: '定时更新' }[job.trigger]
         const block = (cls, ...children) => h('div', { className: 'vg-' + cls }, ...children)
@@ -359,7 +399,7 @@ window.__ModuleLoader__.load({
             h('svg', { width: 20, height: 20, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 2, strokeLinecap: 'round' },
               h('path', { d: 'M3 13h4l3-9 4 16 3-10 2 3h2' })),
             h('strong', null, '建库进度'), h('span', null, warning || end ? state : currentGit ? git.label : headline),
-            h('b', null, currentGit && !warning ? git.percent + '%' : elapsed), '›'),
+            h('b', null, currentGit && !warning ? git.percent + '%' : work && job.batch && job.stage === 'analysis' ? job.batch.done + '/' + job.batch.batches + ' 批' : elapsed), '›'),
           h('dialog', { ref: dialog, 'aria-label': '建库进度', onClose: () => expand(false),
             onClick: e => { if (e.target === dialog.current) expand(false) } },
             block('sheet',
@@ -372,6 +412,7 @@ window.__ModuleLoader__.load({
                     block('title', h('h2', null, headline), badge)),
                   block('elapsed', h('small', null, end ? '总耗时' : '已用时间'), h('strong', null, elapsed))),
                 notice && h('div', { className: 'vg-notice', role: 'status' }, notice),
+                h(WorkEstimate, { job, now, warning }),
                 h(CommandPanel, { key: job.id + '-' + start, job, now, state, headline }),
                 block('grid',
                   block('phases', h('h3', null, '建库流程'),

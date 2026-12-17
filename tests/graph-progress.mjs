@@ -92,6 +92,23 @@ try {
   await expect(panel.locator('.vg-counts')).toContainText('模型回复6')
   await expect(panel).toContainText('正在搜索代码')
   await snap('analysis')
+  at = Date.now() - 80000
+  test.plan(125, 5, 25, 1)
+  for (let i = 0; i < 2; i++) {
+    test.batchStart(25)
+    at += 40000
+    test.batchDone(25)
+  }
+  test.batchStart(25)
+  test.data.commands[0].text = 'DSH 原生会话 · UA file-analyzer · 批次 4'
+  test.data.commands[0].time = at - 4000
+  test.data.deadline = at + 45 * 60000
+  test.data.cap = at + 8 * 3600000
+  await page.setViewportSize({ width: 1200, height: 940 })
+  await expect(panel).toContainText('已校验 3 / 5 批')
+  await expect(panel).toContainText('75 / 125 个文件')
+  await expect(panel).toContainText('本轮分批剩余 · 约')
+  await snap('batch')
   const before = test.data.last
   test.contact(true)
   assert.equal(test.data.last, before)
@@ -102,6 +119,7 @@ try {
   for (const event of test.data.events) event.time -= 120000
   test.data.start -= 120000
   test.data.last -= 120000
+  test.data.progressAt -= 120000
   at = Date.now()
   test.contact(true)
   await expect(panel).toContainText('等待进展')

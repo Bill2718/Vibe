@@ -1,3 +1,4 @@
+import { analyzeBatches, checkpoint, BatchError } from './graph-batches.mjs'
 import { gitDisplay, nodeProbe, runnerDisplay } from './graph-commands.mjs'
 import { gitProgress } from './graph-progress.mjs'
 import { GraphGitError, gitError, gitOptions } from './graph-diagnostics.mjs'
@@ -98,7 +99,7 @@ export async function graphRuntime(config, paths = (process.env.PATH || '').spli
         const [, version, arch, stage, code] = match
         const label = version + ' (' + arch + ')'
         if (stage === 'OLD' || Number(version.split('.')[0]) < 24) reason = label + ' 版本过低，需 24 或以上'
-        else if (stage === 'OK') return { ...config, command, runtime: '本机 Node.js ' + version }
+        else if (stage === 'OK') return { ...config, command, inventory: hash(JSON.stringify(files)), runtime: '本机 Node.js ' + version }
         else if (stage === 'NO_MANIFEST') reason = label + ' 无法读取 UA 清单'
         else reason = label + (stage === 'CORE' ? ' UA 核心模块' : ' UA 入口') + '加载失败 ' + (code || '')
       }
@@ -293,6 +294,7 @@ export async function buildGraph({
     }
     const upload = graph => publish({ graph, sha, ...(joint ? { commits } : {}) })
     const configDigest = hash(JSON.stringify(joint ? ['joint-v1', runner] : runner))
+    const timings = join(directory, '.git', 'vibe-timings.json')
     const baselinePath = join(directory, '.git', 'vibe-graph-baseline.json')
     const baseline = await readFile(baselinePath, 'utf8')
       .then(JSON.parse)
@@ -314,6 +316,7 @@ export async function buildGraph({
       .then(JSON.parse)
       .catch(() => null)
     const context = hash(JSON.stringify([sha, configDigest, job.repo.bindingId, source, branch, job.sha]))
+    const point = runner.native && await checkpoint(directory, context)
     if (
       pending?.context === context &&
       pending.digest === hash(JSON.stringify(pending.graph ?? null)) &&
@@ -323,23 +326,32 @@ export async function buildGraph({
     ) {
       reason = 'unknown'
       await progress('upload')
+      tracker?.activity('已恢复校验通过的上传快照')
       const result = await upload(pending.graph)
+      if (point) await point.clear()
       await writeFile(baselinePath, JSON.stringify({ sha, configDigest }), { mode: 0o600 })
       await rm(candidate, { force: true })
       return result
     }
     await rm(candidate, { force: true })
-    const full =
+    let full =
       !['update', 'scheduled'].includes(job.trigger) ||
       !graphDirectory ||
       baseline?.sha !== job.sha ||
       (joint && await git(['rev-parse', 'HEAD']) !== job.sha) ||
       baseline?.configDigest !== configDigest
     if (!full && sha === job.sha) return await publish({ unchanged: true })
+    if (runner.native && !full) {
+      const stat = await git(['diff', '--shortstat', job.sha, sha, '--'])
+      if (Number.parseInt(stat, 10) >= 100) full = true
+    }
+    const history = await readFile(timings, 'utf8').then(JSON.parse).catch(() => null)
+    if (tracker && history?.configDigest === configDigest && history.full === full)
+      tracker.data.history = history.ms
     const tree = await git(['ls-tree', '--name-only', sha, '--', ...artifacts])
     if (tree) throw new GraphGitError('workspace', 'reserved')
     operation = 'clean'
-    if (full) for (const name of artifacts) await rm(join(directory, name), { force: true, recursive: true })
+    if (full && !point?.resume) for (const name of artifacts) await rm(join(directory, name), { force: true, recursive: true })
     tracker?.stage('checkout')
     await git(['checkout', '--progress', '--detach', sha])
     tracker?.activity('代码已检出')
@@ -351,14 +363,42 @@ export async function buildGraph({
       signal?.throwIfAborted()
       const mode = full ? 'full' : 'incremental'
       if (runner.native) {
-        const text = await graphTask(runner.args[1], stage, mode)
-        tracker?.activity('正在创建桌面原生会话')
-        const runSession = () => graphAgent.run({
-          cwd: directory, text, model: runner.model, signal, onEvent: tracker?.event, begin: tracker?.begin,
+        if (stage === 'structural' && point.ready) {
+          tracker?.activity('断点续建 · 已复用校验通过的结构图')
+          continue
+        }
+        const session = async (text, label) => {
+          signal.throwIfAborted()
+          const invoke = () => graphAgent.run({
+            cwd: directory, text, model: runner.model, signal, onEvent: tracker?.event, begin: tracker?.begin,
+          })
+          if (tracker) await tracker.trace('DSH 原生会话 · ' + label, invoke)
+          else await invoke()
+          signal.throwIfAborted()
+        }
+        const batched = stage === 'structural' && full && await analyzeBatches({
+          directory, runner, run, session, point, tracker, signal,
         })
-        if (tracker) await tracker.trace('DSH 原生会话 · ' + graphInstruction(stage, mode), runSession)
-        else await runSession()
+        tracker?.activity(batched ? '批次已合并，正在生成架构和导览' : '正在创建桌面原生会话')
+        const text = await graphTask(runner.args[1], stage, mode, batched)
+        await session(text, batched ? 'UA · 完成结构图' : graphInstruction(stage, mode))
         const count = await checkArtifact(directory, stage)
+        if (stage === 'structural') {
+          const graph = JSON.parse(await readFile(join(directory, '.ua', 'knowledge-graph.json'), 'utf8'))
+          if (graph.project?.gitCommitHash !== sha || graph.analysisStatus === 'partial')
+            throw new BatchError('结构图版本或完整性校验未通过')
+          if (batched) {
+            const report = await run(runner.command, [join(runner.args[1], 'skills/understand/validate-full-analysis.mjs'),
+              directory, join(directory, '.ua/knowledge-graph.json')], { cwd: directory, signal, capture: true, tracker,
+              display: 'node <UA>/validate-full-analysis.mjs . .ua/knowledge-graph.json' })
+            if (!report.includes('(complete)')) throw new BatchError('批次覆盖校验未通过')
+          }
+          if (joint) {
+            const roots = new Set(graph.nodes.map(n => n.filePath?.replaceAll('\\', '/').replace(/^\.\//, '').split('/')[0]))
+            if (prefixes.some(p => !roots.has(p))) throw new BatchError('结构图没有覆盖全部仓库')
+          }
+          await point.analyzed()
+        }
         tracker?.activity((stage === 'domain' ? '业务图谱' : '结构图') + '已生成，共 ' + count + ' 个节点')
       } else {
         const args = [...runner.args, stage, mode]
@@ -401,7 +441,13 @@ export async function buildGraph({
     await writeFile(candidate, JSON.stringify({ context, graph, digest: hash(JSON.stringify(graph)) }), {
       mode: 0o600,
     })
+    signal?.throwIfAborted()
     const response = await upload(graph)
+    if (point) await point.clear().catch(() => {})
+    if (tracker && !point?.resume) {
+      const ms = Object.fromEntries(tracker.data.steps.filter(s => s.end && s.start).map(s => [s.id, s.end - s.start]))
+      await writeFile(timings, JSON.stringify({ configDigest, full, ms }), { mode: 0o600 }).catch(() => {})
+    }
     await rm(candidate, { force: true })
     await writeFile(baselinePath, JSON.stringify({ sha, configDigest }), { mode: 0o600 })
     return response

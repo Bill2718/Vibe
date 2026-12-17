@@ -1,4 +1,5 @@
-import { trackBuild } from './graph-progress.mjs'
+import { BatchError } from './graph-batches.mjs'
+import { trackBuild, buildDeadline } from './graph-progress.mjs'
 import { graphDiagnostics, GraphGitError } from './graph-diagnostics.mjs'
 import { approval } from './graph-session.mjs'
 import { createHash } from 'node:crypto'
@@ -84,7 +85,9 @@ export function createGraphWorker({ home, graphAgent, getTarget, sessions, fetch
     let renewing = false
     let committed = false
     const stillAuthorized = () => getTarget()?.origin === target.origin && sessions.get(key) === cookie
-    const deadline = AbortSignal.timeout(90 * 60_000)
+    const watchdog = buildDeadline(tracker.data)
+    const deadline = watchdog.signal
+    const monitor = setInterval(() => watchdog.check(), 5000)
     const timer = setInterval(async () => {
       if (!stillAuthorized()) return controller.abort()
       if (renewing || committed) return
@@ -105,23 +108,26 @@ export function createGraphWorker({ home, graphAgent, getTarget, sessions, fetch
         job,
         runner: {
           command: runtime.command, args: config.args, version: config.version,
-          ...(config.builtin ? { native: true, model } : {}),
+          ...(config.builtin ? { native: true, model, inventory: runtime.inventory } : {}),
         },
         graphAgent, tracker,
         signal: AbortSignal.any([signal, deadline]),
         progress: async (next) => {
           if (!stillAuthorized()) throw new Error('登录或服务已更改')
           tracker.stage(next)
+          watchdog.check()
           stage = next
           await tracker.trace('POST /vibe/api/graph-agent/jobs/' + job.id + '/progress', () => step('progress', { stage }))
         },
         publish: async (payload) => {
           if (!stillAuthorized()) throw new Error('登录或服务已更改')
+          deadline.throwIfAborted()
           if (!payload.unchanged) {
             tracker.activity('上传业务图谱，共 ' + payload.graph.nodes.length + ' 个节点')
             await step('upload', payload)
             tracker.activity('服务端校验通过，正在发布')
           }
+          deadline.throwIfAborted()
           const result = await step('complete', { unchanged: !!payload.unchanged })
           committed = true
           tracker.finish('succeeded', payload.unchanged ? '代码无变化，沿用已有版本' : '已发布 V' + result.version)
@@ -129,8 +135,10 @@ export function createGraphWorker({ home, graphAgent, getTarget, sessions, fetch
         },
       })
     } catch (error) {
-      const detail = error.cause instanceof GraphGitError ? error.cause.message.split(' · 命令 ')[0]
-        : deadline.aborted || error.cause?.name === 'TimeoutError' ? '建库超时，请检查当前步骤后重试'
+      const detail = deadline.aborted ? (tracker.data.deadline === tracker.data.cap ? '已到建库总时限' : '长时间没有有效进展，建库已超时') + '，请重新发起以复用有效断点'
+        : error.cause instanceof BatchError ? error.cause.message
+        : error.cause instanceof GraphGitError ? error.cause.message.split(' · 命令 ')[0]
+        : error.cause?.name === 'TimeoutError' ? '建库超时，请检查当前步骤后重试'
         : error.reason === 'model' ? '分析未完成，请检查桌面模型、工具权限和 UA 产物'
         : error.reason === 'validation' ? '图谱校验未通过，请检查分析结果和仓库版本'
         : tracker.data.stage === 'prepare' ? '环境准备失败，请重新检查本机 Node.js 和 UA'
@@ -142,6 +150,7 @@ export function createGraphWorker({ home, graphAgent, getTarget, sessions, fetch
         await step('fail', { reason: error.reason ?? 'unknown' }).catch(() => {})
       }
     } finally {
+      clearInterval(monitor)
       clearInterval(timer)
       active = null
     }

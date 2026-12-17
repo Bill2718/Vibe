@@ -36,15 +36,32 @@ const events = {
   'tool/call': '正在执行分析工具', 'tool/result': '分析工具已返回', 'turn/end': '模型本轮结束',
 }
 
+// Renewal follows useful work, never the lease heartbeat or repeated polling.
+export function buildDeadline(data, minutes = Number(process.env.VIBE_GRAPH_MAX_MINUTES)) {
+  const limit = Number.isInteger(minutes) && minutes >= 90 && minutes <= 1440 ? minutes : 480
+  data.cap = data.start + limit * 60000
+  const controller = new AbortController()
+  const check = (now = Date.now()) => {
+    const window = data.stage === 'sync' || data.stage === 'checkout' ? 30 : 45
+    data.deadline = Math.min(data.cap, data.progressAt + window * 60000)
+    if (now >= data.deadline) controller.abort(new DOMException('建库超时', 'TimeoutError'))
+  }
+  check(data.start)
+  return { signal: controller.signal, check }
+}
+
 export function trackBuild({ system, job, model }, now = Date.now) {
   const start = now()
   const data = {
     id: job.id, sid: system.id, name: system.name || system.code || '系统 ' + system.id,
-    trigger: job.trigger, model: model?.model, start, last: start, contact: start,
+    trigger: job.trigger, model: model?.model, start, progressAt: start, last: start, contact: start,
     status: 'running', steps: Object.entries(stages).map(([id, label]) => ({ id, label })),
     repos: job.repos?.length || 1, commands: [], events: [], tools: 0, replies: 0,
   }
   let current
+  const samples = []
+  let transfer
+  function advance() { data.progressAt = now() }
   function activity(text, kind = text) {
     if (data.end) return
     data.last = now()
@@ -58,6 +75,7 @@ export function trackBuild({ system, job, model }, now = Date.now) {
     current = data.steps.find(step => step.id === id)
     current.start = now()
     data.stage = id
+    advance()
     delete data.git
     activity(current.label)
   }
@@ -80,6 +98,37 @@ export function trackBuild({ system, job, model }, now = Date.now) {
   stage('prepare')
   return {
     data, activity, stage, begin,
+    inventory(total) {
+      data.files = total
+      advance()
+      activity('扫描完成 · ' + total + ' 个文件')
+    },
+    plan(total, batches, files, done) {
+      data.files = total
+      data.batch = { total, batches, files, done, reused: done }
+      advance()
+      activity((done ? '已复用 ' + done + ' 批，' : '') + '共 ' + batches + ' 批 · ' + total + ' 个文件')
+    },
+    batchStart(size) {
+      const b = data.batch
+      b.size = size
+      b.start = now()
+      activity('正在分析第 ' + (b.done + 1) + ' / ' + b.batches + ' 批 · ' + size + ' 个文件')
+    },
+    batchDone(size) {
+      const b = data.batch
+      samples.push({ size, time: Math.max(1, now() - b.start) })
+      if (samples.length > 6) samples.shift()
+      b.files += size
+      b.done++
+      b.size = 0
+      if (samples.length >= 2) {
+        b.eta = now() + Math.round((b.total - b.files) * samples.reduce((n,s) => n + s.time, 0) /
+          samples.reduce((n,s) => n + s.size, 0))
+      }
+      advance()
+      activity('第 ' + b.done + ' 批已校验 · 累计 ' + b.files + ' 个文件')
+    },
     async trace(text, invoke) {
       const finish = begin(text)
       try {
@@ -102,12 +151,19 @@ export function trackBuild({ system, job, model }, now = Date.now) {
       activity('开始下载仓库 ' + index + ' / ' + data.repos)
     },
     git(progress) {
+      if (data.git?.label !== progress.label || progress.count > data.git.count || progress.size !== data.git?.size) advance()
+      if (!data.git || data.git.label !== progress.label || data.git.total !== progress.total || progress.count < data.git.count)
+        transfer = { time: now(), count: progress.count }
+      const elapsed = now() - transfer.time
+      if (elapsed >= 3000 && progress.count > transfer.count && progress.count < progress.total)
+        progress.eta = now() + elapsed * (progress.total - progress.count) / (progress.count - transfer.count)
       data.git = progress
       activity(progress.label + ' ' + progress.count + ' / ' + progress.total, 'git-' + progress.label)
     },
     event(type, name) {
       if (type === 'tool/start' && Object.hasOwn(tools, name)) return activity(tools[name])
       if (!Object.hasOwn(events, type)) return
+      if (type === 'tool/result' || type === 'assistant/message') advance()
       if (type === 'tool/result') data.tools++
       if (type === 'assistant/message') data.replies++
       activity(events[type])
