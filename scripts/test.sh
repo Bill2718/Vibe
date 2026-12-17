@@ -1,6 +1,7 @@
 #!/bin/bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
+node tests/connection.mjs
 mkdir -p .local
 VIBE_HOME=$(mktemp -d "$PWD/.local/run.XXXXXX")
 export VIBE_HOME VIBE_PORT=${VIBE_TEST_PORT:-4681} VIBE_WEB_PORT=${VIBE_TEST_WEB_PORT:-4680}
@@ -27,7 +28,8 @@ node tests/schedule-api.mjs
 node tests/schedule-browser.mjs
 node tests/gantt-browser.mjs
 bash scripts/stop.sh
-bash scripts/start.sh
+# Recovery also covers administrators explicitly disabling the analysis UI.
+VIBE_ANALYSIS=0 bash scripts/start.sh
 node tests/schedule-restart.mjs
 node tests/migrations-legacy.mjs
 node tests/migrations.mjs

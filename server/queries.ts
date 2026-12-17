@@ -28,6 +28,51 @@ async function slots(c: PoolClient, sid: number, num: number | null) {
   return rows.map(({ value }) => value)
 }
 export function installQueries(api: express.Router) {
+  // Keep the model's context independent of the board's size and revision depth.
+  api.get('/systems/:sid/board/requirement-context', async (req, res) => {
+    const sid = id.parse(req.params.sid)
+    const { keyword, num, before, mine } = z.strictObject({
+      mine: z.literal('1').optional(),
+      keyword: z.string().trim().min(1).max(64).optional(),
+      num: id.max(2147483647).optional(),
+      before: id.max(2147483647).optional(),
+    }).parse(req.query)
+    check(!num || (!keyword && !mine), '请按标题搜索或按编号查看历史', 400)
+    const limit = 5
+    res.json(await transaction(async (c) => {
+      await c.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ')
+      const system = await authorize(c, res.locals.user.id, sid, mine ? undefined : 'req')
+      const { rows } = num
+        ? await c.query(
+            `SELECT num,version,left(content->>'title',100) AS title,created,
+                left((SELECT string_agg(part #>> '{}', ' ') FROM jsonb_path_query(content->'doc',
+                  'strict $.** ? (exists (@.text)).text') AS part), 400) AS excerpt
+             FROM records WHERE sid=$1 AND kind='req' AND num=$2 AND ($3::int IS NULL OR version<$3)
+             ORDER BY version DESC LIMIT $4`,
+            [sid, num, before, limit + 1],
+          )
+        : await c.query(
+            `SELECT q.num,r.version,left(r.title,100) AS title,r.created
+             FROM requirements q CROSS JOIN LATERAL (
+               SELECT version,content->>'title' AS title,created FROM records
+               WHERE sid=q.sid AND num=q.num AND kind='req' ORDER BY version DESC LIMIT 1
+             ) r WHERE q.sid=$1 AND ($2::int IS NULL OR q.num<$2)
+               AND ($4::int IS NULL OR q.proposer=$4)
+               AND ($3::text IS NULL OR strpos(lower(r.title),lower($3))>0)
+             ORDER BY q.num DESC LIMIT $5`,
+            [sid, before, keyword, mine ? res.locals.user.id : null, limit + 1],
+          )
+      const items = rows.slice(0, limit).map((row) => ({
+        ...row, number: system.code + '-' + String(row.num).padStart(4, '0'),
+      }))
+      return {
+        systemTotal: system.counter,
+        items,
+        nextBefore: rows.length > limit ? items.at(-1)[num ? 'version' : 'num'] : null,
+      }
+    }))
+  })
+
   api.get(mount, async (req, res) => {
     const sid = id.parse(req.params.sid)
     const cursor = req.query.before === undefined ? null : id.parse(req.query.before)

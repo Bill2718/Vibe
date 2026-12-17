@@ -693,7 +693,7 @@ function developmentBrief(item, req) {
   ].join('\n')
   return '<details><summary>代码开发助手 · 准备技术设计</summary>' +
     '<p>在获授权的 DSH 项目中选择 vibe-development，核对后复制下方文字。图片和附件需另行核对。不会自动发送。</p>' +
-    '<textarea readonly rows="8" aria-label="开发依据" style="width:100%">' + esc(brief) + '</textarea>' +
+    '<textarea readonly rows="8" aria-label="开发依据" class="vibe-brief">' + esc(brief) + '</textarea>' +
     '<button type="button" class="soft copy-brief">复制开发依据</button></details>'
 }
 

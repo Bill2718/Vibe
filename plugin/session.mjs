@@ -156,7 +156,8 @@ const utterance = (message) =>
         .trim()
     : ''
 
-export function installSessions(ctx, origin, home, desktopSessions) {
+export function installSessions(ctx, endpoint, home, desktopSessions) {
+  const currentOrigin = typeof endpoint === 'function' ? endpoint : () => endpoint
   const tasks = new Map()
   function prune() {
     const expiry = Date.now() - 12 * 3600_000
@@ -168,10 +169,13 @@ export function installSessions(ctx, origin, home, desktopSessions) {
   const designRoot = join(home, 'designs')
   mkdirSync(designRoot, { recursive: true, mode: 0o700 })
   mkdirSync(root, { recursive: true, mode: 0o700 })
-  const call = (t, path) => requestVibe(origin, t.cookie, t.uid, path)
+  const call = (t, path) => requestVibe(t.origin, t.cookie, t.uid, path)
   async function authorize(t) {
     if (desktopSessions)
-      check([...desktopSessions.values()].includes(t.cookie), '登录已切换，请从 Vibe 重新进入')
+      check(
+        currentOrigin() === t.origin && [...desktopSessions.values()].includes(t.cookie),
+        '登录已切换，请从 Vibe 重新进入',
+      )
     const { user, systems } = await call(t, 'me')
     const system = systems.find((s) => s.id === t.sid)
     if (t.development) {
@@ -185,6 +189,19 @@ export function installSessions(ctx, origin, home, desktopSessions) {
       return authorizeDesign(t, call, home)
     }
     check(user.id === t.uid && system?.enabled && system.roles.includes('req'), '当前账号无需求权限')
+    const roleNames = {
+      admin: '系统管理员',
+      req: '需求人员',
+      design: '设计人员',
+      dev: '开发人员',
+      test: '测试人员',
+    }
+    t.viewer = {
+      username: user.username,
+      name: user.name,
+      superAdmin: user.root,
+      roles: system.roles.map((role) => roleNames[role] ?? role),
+    }
     if (t.num) {
       const { records } = await call(t, 'systems/' + t.sid + '/board/requirements/' + t.num)
       const latest = records.find((r) => r.kind === 'req')
@@ -211,10 +228,22 @@ export function installSessions(ctx, origin, home, desktopSessions) {
     t.started = Date.now()
     tasks.set(id, t)
   }
-  const context = (t) =>
+  const lookup = (t, { keyword, num, before } = {}) => {
+    const query = new URLSearchParams()
+    if (keyword !== undefined) query.set('keyword', keyword)
+    if (num !== undefined) query.set('num', num)
+    if (before !== undefined) query.set('before', before)
+    return call(t, 'systems/' + t.sid + '/board/requirement-context?' + query)
+  }
+  const context = async (t) =>
     JSON.stringify({
       skill,
+      code: t.system.code,
       system: t.system.name,
+      businessScope:
+        t.system.description?.match(/(?:^|[；;。\n])\s*业务范围[：:]\s*([^\n]+)/u)?.[1]?.trim() || null,
+      viewer: t.viewer,
+      requirements: await lookup(t),
       description: t.system.description,
       requirement: label(t),
       version: t.base,
@@ -247,16 +276,19 @@ export function installSessions(ctx, origin, home, desktopSessions) {
             type: 'string',
             enum: ['connect', 'mine', 'new', 'edit', 'design', 'designs', 'develop', 'developments'],
           },
+          before: { type: 'integer', minimum: 1, description: 'mine 每页最多5条，用户要求继续时传 nextBefore' },
           code: { type: 'string', description: '系统代码，如 EAM' },
           version: { type: 'integer', description: '仅用户明确指定依据需求 V 几时填写' },
           num: { type: 'integer', description: '需求序号，如 2' },
         },
       },
       output: { schema: str, render: (_, text) => [{ type: 'text', text }] },
-      async execute({ action, code, num, version }, exec) {
+      async execute({ action, code, num, version, before }, exec) {
         const session = exec.agent?.session
         const prompt = session && utterance(messagesOf(session).at(-1))
         check(prompt && /vibe/i.test(prompt), '请本人明确说明 Vibe 操作')
+        const origin = currentOrigin()
+        check(origin, '请先在 Vibe 工作台配置服务地址')
         check(desktopSessions.size === 1, '请先在 Vibe 工作台登录唯一账号')
         const cookie = desktopSessions.values().next().value
         const { user, systems } = await requestVibe(origin, cookie, '', 'me')
@@ -335,12 +367,10 @@ export function installSessions(ctx, origin, home, desktopSessions) {
           return designContext(t, { action: 'context' }, exec, call, preview, label)
         }
         if (action === 'mine') {
-          const { records } = await call(t, 'systems/' + t.sid + '/board/records')
-          const mine = new Map()
-          for (const [id, num, kind, version, , uid, , , title, , , proposer] of records)
-            if (kind === 'req' && (proposer ?? uid) === user.id && !mine.has(num))
-              mine.set(num, { num, version, title })
-          return JSON.stringify({ system: system.code, 我提出的需求: [...mine.values()] })
+          const query = new URLSearchParams({ mine: '1' })
+          if (before !== undefined) query.set('before', before)
+          const { items, nextBefore } = await call(t, 'systems/' + t.sid + '/board/requirement-context?' + query)
+          return JSON.stringify({ system: system.code, 我提出的需求: items, nextBefore })
         }
         if (action === 'edit') {
           check(
@@ -358,7 +388,7 @@ export function installSessions(ctx, origin, home, desktopSessions) {
           t.record = records.find((row) => row.kind === 'req')?.id
         } else check(action === 'new' && /新建|新增|提一个需求/.test(prompt), '请明确说“Vibe 新建需求”')
         await bind(t, session.id)
-        return context(t)
+        return await context(t)
       },
     })
   for (const design of [false, true])
@@ -366,7 +396,7 @@ export function installSessions(ctx, origin, home, desktopSessions) {
       name: design ? 'vibe_design' : 'vibe_requirement',
       description: design
         ? 'Vibe 方案设计。context 加载需求、现有方案与授权代码，investigate 检索，draft 新建五章，edit 局部编辑，submit 提交已展示方案。'
-        : '仅供 Vibe 需求专用会话使用。context 读取，draft 新建草稿，edit 局部修改，submit 提交已展示稿。',
+        : '仅供 Vibe 需求专用会话使用。context 读取系统和需求概览，lookup 按标题关键词搜索或按数字编号查历史版本，draft 新建草稿，edit 局部修改，submit 提交已展示稿。',
       parameters: {
         type: 'object',
         required: ['action'],
@@ -374,11 +404,14 @@ export function installSessions(ctx, origin, home, desktopSessions) {
         properties: {
           action: {
             type: 'string',
-            enum: ['context', 'draft', 'edit', 'submit', ...(design ? ['investigate'] : [])],
+            enum: ['context', 'draft', 'edit', 'submit', ...(design ? ['investigate'] : ['lookup'])],
           },
           ...(design
             ? designFields
             : {
+                keyword: { type: 'string', maxLength: 64, description: 'lookup 最新标题关键词' },
+                num: { type: 'integer', minimum: 1, description: 'lookup 历史版本，传编号数字部分' },
+                before: { type: 'integer', minimum: 1, description: 'lookup 下一页使用上次的 nextBefore' },
                 title: { type: 'string', description: '新建或修改标题直接填写新标题，不用 changes' },
                 background: str,
                 goal: str,
@@ -407,7 +440,8 @@ export function installSessions(ctx, origin, home, desktopSessions) {
           if (design) checkDesignProvider(t, exec)
           if (design && ['context', 'investigate'].includes(args.action))
             return designContext(t, args, exec, call, preview, label)
-          if (args.action === 'context') return context(t)
+          if (args.action === 'context') return await context(t)
+          if (!design && args.action === 'lookup') return JSON.stringify(await lookup(t, args))
           if (design) check(t.loaded, '请先调用 context 读取方案依据')
           if (args.action !== 'submit') {
             check(
@@ -469,7 +503,8 @@ export function installSessions(ctx, origin, home, desktopSessions) {
     res.setHeader('content-type', 'application/json; charset=utf-8')
     res.setHeader('cache-control', 'no-store')
     try {
-      check(cookie && req.method === 'POST' && req.headers['x-vibe'] === '1', '请登录 Vibe')
+      const origin = currentOrigin()
+      check(origin && cookie && req.method === 'POST' && req.headers['x-vibe'] === '1', '请登录 Vibe')
       let raw = ''
       for await (const chunk of req) {
         raw += chunk

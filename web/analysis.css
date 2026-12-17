@@ -122,3 +122,5 @@ dialog.rich.requirement-analysis-open {
   border: 1px solid var(--line);
   border-radius: 8px;
 }
+
+textarea.vibe-brief { width: 100%; }

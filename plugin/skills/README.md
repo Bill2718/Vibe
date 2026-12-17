@@ -11,12 +11,12 @@
 
 ## 在 DSH 中使用
 
-从 GitHub Releases 下载 Vibe-DSH 完整集成包。进入解压后的项目根目录，运行 npm ci，然后执行以下命令链接桌面插件。
+从 [GitHub Releases](https://github.com/Bill2718/Vibe/releases/latest) 下载 Vibe-Plugin 桌面包，四个 Skills 随插件自动注册，无需另行复制。管理员在用户的桌面配置中安装一次。新电脑请先从图标启动一次桌面 DSH，看到「新会话」和工作区后完全退出。进入解压后的固定目录执行以下命令。使用 Vibe-DSH 完整源码包时，先在根目录运行 `npm ci --include=dev`。
 
 ```sh
 dsh plugin --profile desktop add "link:$PWD/plugin"
 ```
 
-配置 VIBE_SERVER_URL 指向同版本 Vibe 服务，桌面设置 VIBE_ANALYSIS=1 与 VIBE_SESSIONS=1 后重启。保留 plugin、editor、server 之间的目录结构。部署步骤和角色授权详见完整包中的 docs/deployment.md 和 docs/guide。
+桌面插件默认开启分析和会话。从图标启动 DSH，首次在「连接 Vibe 工作台」填写同版本共享服务地址，点击「保存并连接」。保留 plugin、editor、server 之间的目录结构。部署步骤和角色授权详见完整包中的 docs/deployment.md 和 docs/guide。
 
-Vibe-Skills 精简包用于阅读、复用技能或更新同版本插件的 plugin/skills 目录。它不包含宿主工具、模型服务和业务接口。需求、方案和开发提供原生会话。系统测试通过复制依据进入项目会话，结果在工作台预览后登记。
+Vibe-Skills 精简包用于阅读、复用技能。精简包不包含宿主工具、模型服务和业务接口。升级时请整体更新同版本插件。需求、方案和开发提供原生会话。系统测试通过复制依据进入项目会话，结果在工作台预览后登记。

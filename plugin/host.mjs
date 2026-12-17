@@ -4,7 +4,7 @@ import { homedir } from 'node:os'
 import { request as http } from 'node:http'
 import { request as https } from 'node:https'
 import { join } from 'node:path'
-import { readFileSync } from 'node:fs'
+import { connection } from './connection.mjs'
 
 export const name = 'vibe-workbench'
 const desktop =
@@ -12,8 +12,9 @@ const desktop =
   [join(homedir(), '.dsh'), process.env.DSH_HOME].some(
     (home) => home && process.cwd() === join(home, 'profiles/desktop'),
   )
-const analysis = process.env.VIBE_ANALYSIS === '1'
-const native = process.env.VIBE_SESSIONS === '1' || (desktop && analysis && process.env.VIBE_SESSIONS !== '0')
+const enabled = (name) => (process.env[name] === undefined ? desktop : process.env[name] === '1')
+const analysis = enabled('VIBE_ANALYSIS')
+const native = enabled('VIBE_SESSIONS')
 export const inject = [
   ...new Set([
     ...(native ? (desktop ? ['tools', 'llm'] : ['tools']) : []),
@@ -25,33 +26,8 @@ export const inject = [
   ]),
 ]
 
-function serverUrl() {
-  let configured = process.env.VIBE_SERVER_URL
-  if (!configured && desktop) {
-    try {
-      configured = readFileSync(join(process.cwd(), '.vibe', 'server-url'), 'utf8').trim()
-    } catch (error) {
-      if (error.code !== 'ENOENT') throw error
-    }
-  }
-  const port = Number(desktop ? 4691 : process.env.VIBE_PORT || 4671)
-  const url = new URL(configured || 'http://127.0.0.1:' + port)
-  if (
-    ![url.origin, url.origin + '/'].includes(configured || url.origin) ||
-    (url.protocol !== 'https:' &&
-      !(url.protocol === 'http:' && ['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname)))
-  )
-    throw new Error('VIBE_SERVER_URL 应为 HTTPS 源地址，或本机 HTTP 地址')
-  return url
-}
-
 export async function apply(ctx) {
-  const target = serverUrl()
-  const connect = target.protocol === 'https:' ? https : http
-  const scopedCookie = 'vibe_' + createHash('sha256').update(target.origin).digest('hex').slice(0, 16) + '='
-  const fallbackCookie = target.hostname === '127.0.0.1' ? 'vibe_' + target.port + '=' : null
-  const isVibeCookie = (value) =>
-    value.startsWith(scopedCookie) || (fallbackCookie && value.startsWith(fallbackCookie))
+  const home = join(process.env.VIBE_HOME || process.cwd(), '.vibe')
   if (analysis) {
     const { installRequirement } = await import('./requirement.mjs')
     if (desktop) {
@@ -63,12 +39,13 @@ export async function apply(ctx) {
   // Desktop forwards its own session cookie. Keep the corresponding Vibe
   // session in memory and forward it only to the administrator-configured origin.
   const sessions = new Map()
+  const config = connection(home, desktop, () => sessions.clear())
   const bind =
     native &&
     (await import('./session.mjs')).installSessions(
       ctx,
-      target.origin,
-      join(process.env.VIBE_HOME || process.cwd(), '.vibe'),
+      () => config.target?.origin,
+      home,
       desktop ? sessions : null,
     )
   ctx.effect(() =>
@@ -79,6 +56,12 @@ export async function apply(ctx) {
         const port = desktop ? req.socket.localPort : Number(process.env.VIBE_WEB_PORT || 4670)
         const host = '127.0.0.1:' + port
         const cookies = (req.headers.cookie || '').split(';').map((value) => value.trim())
+        const target = config.target
+        const scopedCookie =
+          target && 'vibe_' + createHash('sha256').update(target.origin).digest('hex').slice(0, 16) + '='
+        const fallback = target?.hostname === '127.0.0.1' ? 'vibe_' + target.port + '=' : null
+        const isVibeCookie = (value) =>
+          scopedCookie && (value.startsWith(scopedCookie) || (fallback && value.startsWith(fallback)))
         const browserCookie = cookies.find(isVibeCookie)
         const desktopCookie = cookies.filter(Boolean).join(';')
         const key =
@@ -90,6 +73,9 @@ export async function apply(ctx) {
           res.writeHead(403).end()
           return
         }
+        if (req.url === '/vibe/_desktop') return config.handle(req, res, key)
+        if (!target) return res.writeHead(503).end('请先配置 Vibe 服务地址')
+        const connect = target.protocol === 'https:' ? https : http
         const headers = {}
         for (const name of ['content-type', 'content-length', 'accept', 'x-vibe-user', 'x-vibe']) {
           if (req.headers[name] !== undefined) headers[name] = req.headers[name]
@@ -132,6 +118,11 @@ export async function apply(ctx) {
             headers,
           },
           (reply) => {
+            if (target !== config.target) {
+              reply.destroy()
+              res.writeHead(409).end()
+              return
+            }
             if (key && reply.headers['set-cookie']) {
               const session = reply.headers['set-cookie'].find(isVibeCookie)?.split(';')[0]
               if (session) {

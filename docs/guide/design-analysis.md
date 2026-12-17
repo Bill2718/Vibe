@@ -6,16 +6,9 @@
 
 ## 启用
 
-桌面 DeepSeek Harness 需已安装本项目的 `@vibe/workbench` 插件，且能调用官方 DeepSeek V4 Flash。Vibe 服务和桌面插件需在同一用户下运行，均设置 `VIBE_ANALYSIS=1`。服务通过本机桌面 DSH 的 Unix 套接字访问模型，无需另填密钥。普通管理部署默认关闭。远程 Vibe 服务无法直接使用访问者电脑上的本地套接字。
+桌面 DeepSeek Harness 需已安装本项目的 `@vibe/workbench` 插件，且能调用官方 DeepSeek V4 Flash。Vibe 服务和桌面插件需在同一用户下运行。分析功能默认开启，服务通过本机桌面 DSH 的 Unix 套接字访问模型。远程服务请使用上方的原生方案会话。
 
-在 macOS 上，先正常退出已打开的桌面 DSH，再以以下方式启动。若演示实例已运行，先用 `npm run demo:stop` 停止该实例，再启动以加载迁移与开关。
-
-```sh
-open -a 'DeepSeek Harness' --env VIBE_ANALYSIS=1
-VIBE_ANALYSIS=1 npm run demo
-```
-
-打开[本机演示](http://127.0.0.1:4690/?vibe=1)，或在桌面侧栏打开 Vibe 工作台。标准实例使用 `VIBE_ANALYSIS=1 npm start`，桌面连接地址见[部署指南](../deployment.md)。退出应用再从图标启动时需留意启动环境中的开关。
+从图标启动 DSH，按[部署指南](../deployment.md)填写本机服务地址。已启动的演示实例用 `http://127.0.0.1:4691`，标准本机实例用 `http://127.0.0.1:4671`。
 
 ## 代码授权
 

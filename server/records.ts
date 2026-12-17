@@ -1,6 +1,6 @@
 import { fingerprint, receipt } from './receipts.ts'
 import { z } from 'zod'
-import { authorize, transaction, check, id, text } from './core.ts'
+import { analysisEnabled, authorize, transaction, check, id, text } from './core.ts'
 import { parseDocument } from './document.ts'
 import type { AttachmentRef } from './blocknote.ts'
 import { publishFiles } from './attachments.ts'
@@ -15,7 +15,7 @@ export function designScope(system: {
 }) {
   const repo = publicRepo(system.repo)
   const directories =
-    process.env.VIBE_ANALYSIS === '1' && repo && system.analysis_cloud && system.design_cloud
+    analysisEnabled && repo && system.analysis_cloud && system.design_cloud
       ? system.analysis_dirs
       : []
   return { bindingId: repo?.bindingId ?? null, directories, scope: fingerprint([repo, directories]) }
@@ -103,14 +103,14 @@ export async function record(sid: number, uid: number, input: unknown, token: st
       const saved = await receipt(c, sid, uid, key, hash)
       if (saved) return saved
     }
-    check(!e.analysis || process.env.VIBE_ANALYSIS === '1', '功能未启用', 400)
+    check(!e.analysis || analysisEnabled, '功能未启用', 400)
     const evidence =
       kind === 'req' && e.analysis
         ? await (
             await import('./analysis.ts')
           ).verifyAnalysis(c, { sid, uid, token, num: e.num, base: e.base }, e.analysis)
         : null
-    if (e.designAnalysis) check(kind === 'design' && process.env.VIBE_ANALYSIS === '1', '方案分析不可用', 400)
+    if (e.designAnalysis) check(kind === 'design' && analysisEnabled, '方案分析不可用', 400)
     let designEvidence: unknown = e.designAnalysis
       ? await (
           await import('./design.ts')

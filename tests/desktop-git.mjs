@@ -65,6 +65,9 @@ const { bindingId } = await admin('systems/' + id + '/manage/bind', { source: ur
 assert.equal(accepted, 0)
 process.env.VIBE_SERVER_URL = 'http://127.0.0.1:' + process.env.VIBE_PORT
 delete process.env.VIBE_HOME
+// This isolated Git fixture supplies only webServer. The native desktop suite tests both defaults.
+process.env.VIBE_ANALYSIS = '0'
+process.env.VIBE_SESSIONS = '0'
 delete process.env.VIBE_LOCAL_GIT
 delete process.env.VIBE_GIT_FIXTURES
 delete process.env.XDG_CONFIG_HOME

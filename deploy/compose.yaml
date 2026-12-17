@@ -18,6 +18,7 @@ services:
       dockerfile: deploy/Dockerfile
     environment:
       VIBE_PUBLIC_ORIGIN: ${VIBE_PUBLIC_ORIGIN:?Set VIBE_PUBLIC_ORIGIN}
+      VIBE_ANALYSIS: ${VIBE_ANALYSIS:-1}
       VIBE_TRUST_GATEWAY: "1"
       VIBE_DATABASE_URL: postgresql://vibe:${VIBE_DB_PASSWORD:?Set VIBE_DB_PASSWORD}@db:5432/vibe
     depends_on:

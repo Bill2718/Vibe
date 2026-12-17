@@ -42,7 +42,7 @@ export function mountTesting(form, { item, blank, basis, reports, history }) {
     '<p>在授权的 DSH 项目中选择 vibe-testing。复制前核对发送范围，图片和附件需另查。不会自动发送。</p>' +
     (reports.length ? '<label>参考历史报告<select><option value="">不附带历史报告</option>' +
       reports.map((r) => option(r.id, r.label)).join('') + '</select></label>' : '') +
-    '<textarea readonly rows="7" aria-label="测试依据" style="width:100%"></textarea>' +
+    '<textarea readonly rows="7" aria-label="测试依据" class="vibe-brief"></textarea>' +
     '<button type="button" class="soft copy-brief">复制测试依据</button>' +
     '<label>回填报告或用例 JSON<textarea rows="3" maxlength="200000" placeholder="粘贴助手返回的 JSON 对象"></textarea></label>' +
     '<button type="button" class="soft inspect">预览回填</button>' +

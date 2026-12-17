@@ -20,6 +20,18 @@ Vibe 是可独立部署的研发管理系统。浏览器和 [DeepSeek Harness](h
 
 <p align="center"><a href="docs/acceptance/screens/gantt-detail.png">查看改期前后</a> · <a href="docs/acceptance/screens/gantt-week.png">按周总览</a> · <a href="docs/acceptance/README.md">更多实测截图</a></p>
 
+## 下载和安装
+
+从 [GitHub 最新发布](https://github.com/Bill2718/Vibe/releases/latest) 下载同一版本的文件。团队只需部署一套共享服务。
+
+| 使用场景 | 下载文件 | 安装说明 |
+| --- | --- | --- |
+| 服务器部署、二次开发 | Vibe-DSH 完整包 | [部署应用和 PostgreSQL](docs/deployment.md#服务器部署) |
+| 员工电脑接入已有服务 | Vibe-Plugin 桌面包，已包含四个 Skills | [安装插件并登录](docs/deployment.md#安装-dsh-插件) |
+| 阅读或复用技能 | Vibe-Skills 精简包 | [技能清单和依赖](plugin/skills/README.md) |
+
+新电脑先从图标启动一次桌面 DSH，看到工作区后完全退出，再安装插件。升级请先备份并更新服务，再更新桌面插件。已安装插件的用户从图标启动 DSH，填写服务地址即可，无需手动设置开关或重复安装 Skills。
+
 ## 快速开始
 
 **独立 Web** 需要 Node.js 24.12 至 24.x、npm、PostgreSQL 命令行工具和 curl。项目根目录执行以下命令。
@@ -79,7 +91,9 @@ npm run demo
 
 [完整文档目录](docs/README.md) · [测试结果与截图](docs/acceptance/management-0.4.md)
 
-## 可选扩展（管理版默认关闭）
+## 桌面 DSH 首次连接
+
+安装插件后，从图标打开 DSH。在「连接 Vibe 工作台」中粘贴管理员提供的 HTTPS 地址，点「保存并连接」，再登录。桌面分析和原生会话默认开启。换地址可点侧栏「Vibe 工作台」旁的「Vibe 服务设置」。详见[部署指南](docs/deployment.md#安装-dsh-插件)。
 
 [在 DSH 中完成开发设计、编码、自测和登记](docs/guide/development-session.md)。
 

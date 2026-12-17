@@ -1,3 +1,5 @@
+import { readFileSync, existsSync, statSync } from 'node:fs'
+import { join } from 'node:path'
 import { _electron, expect } from '@playwright/test'
 import assert from 'node:assert/strict'
 import { client, password, home } from '../scripts/local-client.mjs'
@@ -8,17 +10,42 @@ const { id } = await api('systems', { name: '设备运维演练', code: 'EAM', d
 const root = 'systems/' + id
 const versions = async () => (await api(root + '/board/requirements/1')).records
 const read = async (record) => (await api(root + '/board/records/' + record.id)).content
-const app = await _electron.launch({
-  executablePath: process.env.VIBE_DESKTOP,
-  args: ['--user-data-dir=' + home + '/electron'],
-  env: { ...process.env, VIBE_HOME: '' },
-})
-const page = await app.firstWindow()
-page.setDefaultTimeout(20000)
-const frame = page.frameLocator('#vibe-surface')
+const url = process.env.VIBE_SERVER_URL
+const saved = join(process.env.DSH_HOME, 'profiles/desktop/.vibe/server-url')
+const env = { ...process.env }
+for (const key of [
+  'VIBE_SERVER_URL',
+  'VIBE_HOME',
+  'VIBE_SESSIONS',
+  'VIBE_ANALYSIS',
+  'VIBE_PORT',
+  'VIBE_WEB_PORT',
+])
+  delete env[key]
+let app, page, frame
+async function launch() {
+  app = await _electron.launch({
+    executablePath: process.env.VIBE_DESKTOP,
+    args: ['--user-data-dir=' + home + '/electron'],
+    env,
+  })
+  page = await app.firstWindow()
+  page.setDefaultTimeout(15000)
+  frame = page.frameLocator('#vibe-surface')
+}
+async function stop() {
+  const timeout = setTimeout(() => app.process().kill('SIGKILL'), 12000)
+  try {
+    await app.close()
+  } finally {
+    clearTimeout(timeout)
+  }
+}
+await launch()
 const open = async () => page.getByText('Vibe 工作台', { exact: true }).first().click()
-const capture = async (name) =>
-  page.screenshot({ path: '.local/requirement-session-screens/' + name + '.png' })
+const capture = async (name) => {
+  await page.screenshot({ path: '.local/requirement-session-screens/' + name + '.png' })
+}
 const start = async (label) => {
   await frame.getByText(label, { exact: true }).first().click()
   await page.locator('#vibe-surface').waitFor({ state: 'detached' })
@@ -57,7 +84,24 @@ async function receipt(n) {
   await expect(page.locator('body')).toContainText(/EAM-0001/, { timeout: 30000 })
 }
 try {
+  const address = page.locator('#vibe-address')
+  await address.waitFor()
+  await capture('00-setup')
+  await page.getByText('稍后设置', { exact: true }).click()
   await open()
+  const save = () => page.getByText('保存并连接', { exact: true }).click()
+  await address.fill('http://vibe.example.com')
+  await save()
+  await page.getByText(/企业服务请使用 HTTPS/).waitFor()
+  await capture('00-invalid')
+  assert.equal(existsSync(saved), false)
+  await address.fill(url + '/vibe/')
+  await save()
+  await frame.getByLabel('账号').waitFor()
+  assert.equal(readFileSync(saved, 'utf8').trim(), url)
+  assert.equal(statSync(saved).mode & 0o777, 0o600)
+  await capture('00-login')
+  console.log('PASS automatic setup, dismiss, rejection, normalization, persisted connection without flags')
   await frame.getByLabel('账号').fill('admin')
   await frame.getByLabel('密码').fill(password)
   await frame.getByRole('button', { name: '登录', exact: true }).click()
@@ -131,15 +175,42 @@ try {
   await expect(page.locator('body')).toContainText(/V\s*3|版本.{0,5}3/, { timeout: 30000 })
   await capture('08-direct')
   console.log('PASS ordinary DSH conversation, my requirements and V3 title-only change')
+  await page.getByRole('button', { name: 'Vibe 服务设置', exact: true }).click()
+  const second = 'http://127.0.0.1:' + process.env.VIBE_SECOND_PORT
+  await address.fill(second)
+  await save()
+  await frame.getByLabel('账号').waitFor()
+  const secondPassword = readFileSync(join(home, 'second/access.txt'), 'utf8').trim().split(' ').pop()
+  await frame.getByLabel('账号').fill('admin')
+  await frame.getByLabel('密码').fill(secondPassword)
+  await frame.getByRole('button', { name: '登录', exact: true }).click()
+  await frame.getByRole('button', { name: '新建系统', exact: true }).first().waitFor()
+  await capture('08-second')
+  await frame.getByLabel('返回 DSH').click()
+  await page.getByRole('button', { name: 'Vibe 服务设置', exact: true }).click()
+  await expect(address).toHaveValue(second)
+  await address.fill(url)
+  await save()
+  await frame.getByLabel('账号').waitFor()
+  assert.equal((await versions()).length, 3)
+  console.log('PASS second server, separate credentials, login required after switching back')
+  await stop()
+  await launch()
+  await page.getByRole('button', { name: 'Vibe 服务设置', exact: true }).click()
+  await expect(page.locator('#vibe-address')).toHaveValue(url)
+  await capture('09-settings')
+  await page.locator('#vibe-address').fill('http://127.0.0.1:1')
+  await save()
+  await page.getByText(/无法连接/).waitFor()
+  assert.equal(readFileSync(saved, 'utf8').trim(), url)
+  await page.getByText('返回 DSH', { exact: true }).click()
+  await open()
+  await frame.getByLabel('账号').waitFor()
+  console.log('PASS restart, edit, failed change retained prior connection')
 } catch (error) {
   await capture('failure')
   console.error((await page.locator('body').innerText()).slice(-450))
   throw error
 } finally {
-  const timeout = setTimeout(() => app.process().kill('SIGKILL'), 12000)
-  try {
-    await app.close()
-  } finally {
-    clearTimeout(timeout)
-  }
+  await stop()
 }

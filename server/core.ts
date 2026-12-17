@@ -5,6 +5,7 @@ import { readFile, readdir, writeFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import { z } from 'zod'
 
+export const analysisEnabled = (process.env.VIBE_ANALYSIS ?? '1') === '1'
 export const home = resolve(process.env.VIBE_HOME || '.local')
 export const db = new pg.Pool(
   process.env.VIBE_DATABASE_URL

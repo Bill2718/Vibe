@@ -15,6 +15,10 @@ Vibe is a self-hosted web application with an optional plugin for [DeepSeek Harn
 
 ![Gantt view showing planned and actual dates for four requirements](docs/acceptance/screens/gantt.png)
 
+## Downloads
+
+Get the matching archives from [GitHub Releases](https://github.com/Bill2718/Vibe/releases/latest). Deploy Vibe-DSH once per team. Launch desktop DSH once and quit it before installing Vibe-Plugin on each desktop. All four Skills are included. Vibe-Skills is a separate reference archive. Upgrade the server first. Open DSH normally, paste the shared HTTPS address and sign in. Both desktop features are enabled by default. See the [deployment guide](docs/deployment.md).
+
 ## Quick start
 
 Vibe 0.4.0 has been tested locally on macOS. The interface and detailed guides are in Simplified Chinese. The management workflow runs without model credentials.

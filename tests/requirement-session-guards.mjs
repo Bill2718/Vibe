@@ -38,9 +38,10 @@ const cookie = response.headers.get('set-cookie').split(';')[0]
 const tools = new Map()
 let guard
 const bridge = new Map([['desktop', cookie]])
+let activeOrigin = origin
 installSessions(
   { tools: { guard: (fn) => (guard = fn), register: (tool) => tools.set(tool.name, tool.execute) } },
-  origin,
+  () => activeOrigin,
   home,
   bridge,
 )
@@ -97,9 +98,14 @@ assert.deepEqual(
   (await api(root + '/board/requirements/1')).records.map((x) => x.content.title),
   ['其他窗口', '真实需求'],
 )
+activeOrigin = 'https://example.invalid'
+await assert.rejects(b.call({ action: 'context' }), /登录已切换/)
+activeOrigin = origin
 await requestVibe(origin, cookie, '', 'logout', {})
 await assert.rejects(a.call({ action: 'context' }), /登录/)
-console.log('PASS session isolation, denied tools, user intent, duplicate, concurrent edit and logout')
+console.log(
+  'PASS service and session isolation, denied tools, user intent, duplicate, concurrent edit and logout',
+)
 
 const creds = { username: 'writer_' + randomUUID().slice(0, 8), password: randomUUID() }
 const writer = await api('users', { ...creds, name: '需求成员' })
@@ -115,7 +121,16 @@ const member = create()
 member.say('Vibe 编辑需求 BOUND-0001')
 await assert.rejects(member.connect({ action: 'edit', num: 1 }), /维护人/)
 member.say('在 Vibe BOUND 新建需求')
-await member.connect({ action: 'new' })
+const initial = JSON.parse(await member.connect({ action: 'new' }))
+assert.equal(initial.code, 'BOUND')
+assert.equal(initial.viewer.username, creds.username)
+assert.deepEqual(initial.viewer.roles, ['需求人员'])
+assert.equal(initial.requirements.systemTotal, 1)
+assert.equal(initial.requirements.items[0].version, 2)
+assert.equal(JSON.parse(await member.call({ action: 'lookup', num: 1 })).items.length, 2)
+const mine = create()
+mine.say('查询我在 Vibe BOUND 提出的需求')
+assert.deepEqual(JSON.parse(await mine.connect({ action: 'mine' })).我提出的需求, [])
 member.say('请生成草稿')
 await member.call({
   action: 'draft',
@@ -126,7 +141,12 @@ await member.call({
   cases: [{ scene: '输入', expected: '输出' }],
 })
 await role(['test'])
+await assert.rejects(member.call({ action: 'lookup', num: 1 }), /无需求权限/)
+await assert.rejects(requestVibe(origin, bridge.get('desktop'), writer.id, root + '/board/requirement-context'), { status: 403 })
 member.say('提交需求')
 await assert.rejects(member.call({ action: 'submit' }), /无需求权限/)
 assert.equal((await api(root + '/board/records')).records.filter((r) => r[2] === 'req').length, 1)
 console.log('PASS non-maintainer refused, role revoked between drafting and submission')
+
+const large = await api('systems', { code: 'LARGE', name: '大清单演练', description: '业务范围：设备报修和巡检' })
+await (await import('./requirement-context.mjs')).seedContext(api, 'systems/' + large.id)

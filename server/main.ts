@@ -13,6 +13,7 @@ import { createHash, randomBytes } from 'node:crypto'
 import { fileURLToPath } from 'node:url'
 import { z } from 'zod'
 import {
+  analysisEnabled,
   authorize,
   effectiveRoles,
   check,
@@ -155,7 +156,7 @@ installReceipts(api)
 installAttachments(api)
 installSchedule(api)
 installQueries(api)
-if (process.env.VIBE_ANALYSIS === '1') {
+if (analysisEnabled) {
   const { installAnalysis } = await import('./analysis.ts')
   installAnalysis(api)
   const { installDesign } = await import('./design.ts')
@@ -180,7 +181,7 @@ api.get('/me', async (req, res) => {
     user,
     systems,
     localGit: req.get('x-vibe-local-git') === '1',
-    analysisEnabled: process.env.VIBE_ANALYSIS === '1',
+    analysisEnabled,
   })
 })
 api.post('/password', async (req, res) => {
@@ -400,7 +401,7 @@ api.post('/systems/:sid/manage/:action', async (req, res) => {
           break
         }
         case 'analysis': {
-          check(process.env.VIBE_ANALYSIS === '1', '功能未启用', 404)
+          check(analysisEnabled, '功能未启用', 404)
           check(s.repo && s.enabled, '请先绑定仓库', 409)
           const dirs = z
             .array(
