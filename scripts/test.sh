@@ -2,6 +2,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 node tests/connection.mjs
+node tests/desktop-setup.mjs
 mkdir -p .local
 VIBE_HOME=$(mktemp -d "$PWD/.local/run.XXXXXX")
 export VIBE_HOME VIBE_PORT=${VIBE_TEST_PORT:-4681} VIBE_WEB_PORT=${VIBE_TEST_WEB_PORT:-4680}

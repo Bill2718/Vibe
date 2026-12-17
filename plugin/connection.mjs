@@ -52,8 +52,8 @@ export async function verifyService(target) {
 
 export function connection(home, desktop, onChange) {
   const file = join(home, 'server-url')
-  const managed = !!process.env.VIBE_SERVER_URL
-  let value = process.env.VIBE_SERVER_URL
+  let value = process.env.VIBE_SERVER_URL?.trim()
+  const managed = !!value
   if (!desktop) value ||= 'http://127.0.0.1:' + Number(process.env.VIBE_PORT || 4671)
   else if (!value) {
     try {
@@ -85,15 +85,12 @@ export function connection(home, desktop, onChange) {
           })
           .end(JSON.stringify(body))
       if (req.method === 'GET') return send(200, desktop ? info() : { desktop: false })
-      if (
-        !desktop ||
-        !key ||
-        managed ||
-        req.method !== 'POST' ||
-        req.headers['x-vibe-config'] !== '1' ||
-        !req.headers['content-type']?.startsWith('application/json')
-      )
-        return send(403, { error: '当前配置不可修改。' })
+      if (!desktop) return send(403, { error: '请在 DSH 桌面客户端中设置服务地址。' })
+      if (managed) return send(403, { error: '服务地址由环境变量 VIBE_SERVER_URL 指定，请联系管理员修改。' })
+      if (!key) return send(403, { error: '未识别到 DSH 桌面会话，请完全退出 DSH 后重新打开。' })
+      if (req.method !== 'POST' || req.headers['x-vibe-config'] !== '1' ||
+          !/^application\/json(?:\s*;|$)/i.test(req.headers['content-type'] ?? ''))
+        return send(403, { error: '服务设置请求格式错误，请更新插件后重试。' })
       if (saving) return send(409, { error: '正在验证连接，请稍候。' })
       saving = true
       try {

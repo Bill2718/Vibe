@@ -11,6 +11,7 @@ window.__ModuleLoader__.load({
           body
             ? {
                 method: 'POST',
+                credentials: 'same-origin',
                 headers: { 'content-type': 'application/json', 'x-vibe-config': '1' },
                 body: JSON.stringify(body),
               }
@@ -153,7 +154,7 @@ window.__ModuleLoader__.load({
               'p',
               { style: { ...muted, margin: '0 0 24px' } },
               config.managed
-                ? '服务地址由管理员配置。'
+                ? '服务地址由环境变量 VIBE_SERVER_URL 指定，请联系管理员修改。'
                 : config.address
                   ? '切换服务后需要重新登录。原服务的会话将无法继续提交。'
                   : '输入管理员提供的服务地址。连接后即可登录，下次打开将自动使用此地址。',

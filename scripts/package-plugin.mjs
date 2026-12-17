@@ -109,10 +109,11 @@ try {
       join(stage, f),
       (p) => !p.startsWith(join(root, 'plugin/vendor')) && !p.startsWith(join(root, 'plugin/node_modules')),
     )
-  for (const script of ['install-desktop.mjs', 'check-desktop-package.mjs'])
+  for (const script of ['install-desktop.mjs', 'check-desktop-package.mjs', 'set-server.mjs'])
     copy(join(root, 'scripts', script), join(stage, script))
   copy(join(root, 'docs/plugin-install.md'), join(stage, 'README.md'))
   copy(join(root, 'scripts/install.command'), join(stage, 'install.command'))
+  writeFileSync(join(stage, 'set-server.cmd'), '@echo off\r\nchcp 65001 >nul\r\ncall "%~dp0install.cmd" --set-server\r\nif not errorlevel 1 pause\r\n')
   writeFileSync(join(stage, 'install.cmd'), readFileSync(join(root, 'scripts/install.cmd'), 'utf8').replace(/\r?\n/g, '\r\n'))
   writeFileSync(join(stage, 'package.json'), JSON.stringify({ type: 'module', private: true }))
   for (const f of [

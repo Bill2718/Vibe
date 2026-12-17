@@ -84,14 +84,21 @@ export async function apply(ctx) {
         const isVibeCookie = (value) =>
           scopedCookie && (value.startsWith(scopedCookie) || (fallback && value.startsWith(fallback)))
         const browserCookie = cookies.find(isVibeCookie)
-        const desktopCookie = cookies.filter(Boolean).join(';')
+        // Native forwarding can omit browser metadata. WebViews may instead keep
+        // the loopback Origin and Sec-Fetch-Site on the same desktop session.
+        const origin = req.headers.origin
+        const site = req.headers['sec-fetch-site']
+        const localOrigin = 'http://' + host
+        const desktopCookie = cookies.filter(value => value && !value.startsWith('vibe_')).join(';')
         const key =
-          desktop && !req.headers.origin && !req.headers['sec-fetch-site'] && desktopCookie && !browserCookie
+          desktop && desktopCookie && (!origin || origin === localOrigin) && (!site || site === 'same-origin')
             ? createHash('sha256').update(desktopCookie).digest('hex')
             : null
         const read = ['GET', 'HEAD'].includes(req.method)
-        if (req.headers.host !== host || (!read && req.headers.origin !== 'http://' + host && !key)) {
-          res.writeHead(403).end()
+        if (req.headers.host !== host || (!read && (
+          (desktop && site && site !== 'same-origin') || (origin !== localOrigin && !key)
+        ))) {
+          res.writeHead(403, { 'content-type': 'application/json' }).end(JSON.stringify({ error: '请求来源无效，请从 DSH 工作台重新打开。' }))
           return
         }
         if (req.url === '/vibe/_desktop') return config.handle(req, res, key)
