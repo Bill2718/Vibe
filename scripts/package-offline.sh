@@ -17,14 +17,14 @@ cp deploy/offline/Dockerfile deploy/examples/vibe-prod.example.yaml deploy/helm/
 helm package deploy/helm/vibe -d "$out"
 cp docs/offline-nginx.md "$out/offline-nginx.md"
 cp docs/one-click.md "$out/README.md"
-cp deploy/offline/{deploy.sh,deploy.py,vibe.env.example} "$out/"
+cp deploy/offline/{deploy.sh,vibe.env.example} "$out/"
 chmod +x "$out/deploy.sh"
 sed 's/(one-click.md)/(README.md)/g' docs/dist-deployment.md > "$out/dist-deployment.md"
 cp deploy/examples/vibe-dist-prod.example.yaml "$out/"
 chart="vibe-$(awk '/^version:/ {print $2}' deploy/helm/vibe/Chart.yaml).tgz"
 printf '*\n!dist.tar.gz\n!Dockerfile\n' > "$out/.dockerignore"
 cd "$out"
-files=(Dockerfile .dockerignore README.md offline-nginx.md deploy.sh deploy.py vibe.env.example dist-deployment.md IMAGE_TAG dist.tar.gz values.yaml vibe-prod.example.yaml vibe-dist-prod.example.yaml "$chart")
+files=(Dockerfile .dockerignore README.md offline-nginx.md deploy.sh vibe.env.example dist-deployment.md IMAGE_TAG dist.tar.gz values.yaml vibe-prod.example.yaml vibe-dist-prod.example.yaml "$chart")
 archive() {
   local target="$out/../Vibe-$1-$tag-amd64.zip"
   shasum -a 256 "${files[@]}" > SHA256SUMS
@@ -46,13 +46,16 @@ archive dist
   staging=$(mktemp -d "$out/.addon.XXXXXX")
   cp vibe.env.example "$staging/vibe.env"
   chmod 600 "$staging/vibe.env"
-  zip -q "$staging/addon.zip" deploy.sh deploy.py vibe.env.example README.md
+  zip -q "$staging/addon.zip" deploy.sh vibe.env.example README.md
   (cd "$staging" && zip -q addon.zip vibe.env)
   mv "$staging/addon.zip" "$out/../Vibe-one-click-addon.zip"
+  # Existing installations can replace the launcher without touching vibe.env.
+  zip -q "$staging/patch.zip" deploy.sh
+  mv "$staging/patch.zip" "$out/../Vibe-shell-patch.zip"
   rm "$staging/vibe.env"
   rmdir "$staging"
 )
-artifacts=("Vibe-dist-$tag-amd64.zip" Vibe-one-click-addon.zip)
+artifacts=("Vibe-dist-$tag-amd64.zip" Vibe-one-click-addon.zip Vibe-shell-patch.zip)
 if [[ ${WITH_NGINX:-0} == 1 ]]; then
   docker build --network=none --pull=false --platform linux/amd64 \
     --build-arg NGINX_IMAGE="${NGINX_IMAGE:-nginx:stable-alpine}" -t "vibe:$tag" .
@@ -63,4 +66,5 @@ if [[ ${WITH_NGINX:-0} == 1 ]]; then
 fi
 (cd "$out/.." && shasum -a 256 "${artifacts[@]}" > SHA256SUMS)
 echo "$out/../Vibe-one-click-addon.zip"
+echo "$out/../Vibe-shell-patch.zip"
 echo "$out/../SHA256SUMS"

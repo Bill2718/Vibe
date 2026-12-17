@@ -33,14 +33,17 @@ Vibe 是可独立部署的研发管理系统。浏览器和 [DeepSeek Harness](h
 
 ### 一键部署
 
+**纯 Bash 部署，无需 Python、pip 或 jq。** 已填好 `vibe.env` 的用户只需下载脚本补丁，替换同目录下的 `deploy.sh`，保留原有配置和应用文件。
+
 **默认使用一键部署包。** 适用于 Linux AMD64、企业 Nginx、Harbor、Rancher / K8s、外部 PostgreSQL 和 NFS。当前版本为预发布版。
 
 | 使用场景 | 下载（任选其一） | 操作 |
 | --- | --- | --- |
-| 首次部署或升级应用 | **[一键部署完整包（约 67 MiB）](https://github.com/Bill2718/Vibe/releases/download/v0.5.0-rc.2-offline.2/Vibe-dist-nginx-15ee869296cb-1-amd64.zip)** | 已含 Dist、脚本、配置模板和 Helm Chart，解压到新目录。使用企业 Nginx 基础镜像构建 |
-| 已有首版 67 MiB Dist 离线包 | **[一键部署补充包（约 12 KiB）](https://github.com/Bill2718/Vibe/releases/download/v0.5.0-rc.2-offline.2/Vibe-one-click-addon.zip)** | 解压到旧包的 Dockerfile 所在目录。保留已有的 `vibe.env`。补充包只增加部署工具，不升级应用 |
+| 首次部署或升级应用 | **[一键部署完整包（约 67 MiB）](https://github.com/Bill2718/Vibe/releases/download/v0.5.0-rc.2-offline.3/Vibe-dist-nginx-d083a630c30e-1-amd64.zip)** | 已含 Dist、脚本、配置模板和 Helm Chart，解压到新目录。使用企业 Nginx 基础镜像构建 |
+| 已有一键部署包和配置 | **[纯 Shell 脚本补丁（约 6 KiB）](https://github.com/Bill2718/Vibe/releases/download/v0.5.0-rc.2-offline.3/Vibe-shell-patch.zip)** | 仅含 `deploy.sh`，解压到旧脚本所在目录，执行 `bash deploy.sh --check` 校验。原来的 `deploy.py` 不再使用 |
+| 已有首版 Dist，缺少脚本和配置模板 | **[一键部署补充包（约 12 KiB）](https://github.com/Bill2718/Vibe/releases/download/v0.5.0-rc.2-offline.3/Vibe-one-click-addon.zip)** | 解压到旧包的 Dockerfile 所在目录。保留已有的 `vibe.env`。补充包只增加部署工具，不升级应用 |
 
-1. **准备环境**。管理机需要 Bash、Python 3.8+、Docker、kubectl、Helm 3 和 curl。提前准备 Harbor 项目、目标集群访问权限、域名与证书、数据库及可写的 NFS 目录。
+1. **准备环境**。管理机需要 Bash、常用系统命令、Docker、kubectl、Helm 3 和 curl。提前准备 Harbor 项目、目标集群访问权限、域名与证书、数据库及可写的 NFS 目录。
 2. **只改一个文件**。在解压目录编辑 [vibe.env](deploy/offline/vibe.env.example)，填写 Harbor、Nginx 基础镜像、`VIBE_HOST`、管理员账号密码、数据库、NFS 和集群配置。升级时复用原配置并对照新模板补齐字段。请勿上传填好的文件。
 3. **在解压目录运行**以下命令，无需编写 YAML 或手动执行 Helm。
 
@@ -50,7 +53,7 @@ Vibe 是可独立部署的研发管理系统。浏览器和 [DeepSeek Harness](h
 
 脚本自动校验配置、准备命名空间与凭据、构建并推送镜像、安装或升级应用，最后检查 HTTPS 并输出访问地址。只校验配置可运行 `./deploy.sh --check`。若解压后没有执行权限，使用 `bash deploy.sh`。
 
-[一键部署手册](docs/one-click.md) · [配置模板](deploy/offline/vibe.env.example) · [SHA256SUMS](https://github.com/Bill2718/Vibe/releases/download/v0.5.0-rc.2-offline.2/SHA256SUMS) · [版本说明](https://github.com/Bill2718/Vibe/releases/tag/v0.5.0-rc.2-offline.2) · [手动部署与排障](docs/dist-deployment.md) · [维护者发布流程](CONTRIBUTING.md#服务端离线发布)
+[一键部署手册](docs/one-click.md) · [配置模板](deploy/offline/vibe.env.example) · [SHA256SUMS](https://github.com/Bill2718/Vibe/releases/download/v0.5.0-rc.2-offline.3/SHA256SUMS) · [版本说明](https://github.com/Bill2718/Vibe/releases/tag/v0.5.0-rc.2-offline.3) · [手动部署与排障](docs/dist-deployment.md) · [维护者发布流程](CONTRIBUTING.md#服务端离线发布)
 
 ![设备运维系统甘特图，按需求展开分析、设计、开发和测试四个阶段](docs/acceptance/screens/gantt.png)
 

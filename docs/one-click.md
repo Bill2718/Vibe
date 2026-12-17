@@ -1,5 +1,7 @@
 # Vibe 内网一键部署
 
+当前脚本由 Bash 独立运行，部署机无需 Python、pip 或 jq。已填好旧版配置时，只替换与 `vibe.env` 同目录的 `deploy.sh`，保留原配置、`vibe.env.example` 和应用文件。旧的 `deploy.py` 不再使用。旧包内的 SHA256SUMS 记录的是旧启动器的摘要，请在替换前校验原包，替换后用 `bash deploy.sh --check` 核验应用文件和配置。
+
 **解压 → 填写 `vibe.env` → 运行 `./deploy.sh`。** 不需要创建配置目录、修改 YAML、手工拼镜像标签或执行 Helm 命令。使用企业 Nginx 基础镜像时选 Dist 包。首次发布的旧版 67 MiB ZIP 可把一键部署补充包解压到同一目录，确保 deploy.sh、IMAGE_TAG、dist.tar.gz 和 Chart 在同一层。
 
 ## 1. 填写 vibe.env
@@ -35,7 +37,7 @@
 
 ## 环境条件与升级
 
-- 管理机需要 Bash、Python 3.8+（仅标准库）、Docker、kubectl、Helm 3 和 curl。应用依赖都在包内。目标为 Linux AMD64 节点，企业 Nginx 需支持覆盖入口和非 root 用户写 /tmp。
+- 管理机需要 Bash、常用系统命令（含 base64、sha256sum 或 shasum）、Docker、kubectl、Helm 3 和 curl。应用依赖都在包内。目标为 Linux AMD64 节点，企业 Nginx 需支持覆盖入口和非 root 用户写 /tmp。
 - 提前准备有权限的 kubeconfig、Harbor 项目、Ingress、域名解析和证书、可连接的独立 PostgreSQL 库及建表权限、供 UID/GID 1000:1000 读写的 NFS 导出目录。脚本不会创建外部数据库实例、开通 NFS 服务或修改企业 DNS。应用启动时自动建表并迁移。
 - 失败时按输出的步骤排查。若日志提示 Helm 已完成但外部访问未通过，先检查域名解析、入口和证书。私有 CA 可填 HEALTH_CA_FILE。Pod 排查见包内 dist-deployment.md。
 - 重复运行默认复用已在目标 Deployment 中使用的同名镜像。若推送已成功但尚未部署，确认 Harbor 内镜像正确后可设 IMAGE_MODE=reuse。更换基础镜像时请给 IMAGE_TAG 设置新标签再构建。
