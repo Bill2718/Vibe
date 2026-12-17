@@ -1,12 +1,13 @@
+import { approval } from './graph-session.mjs'
 import { createHash } from 'node:crypto'
 import { join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
-import { buildGraph, readGraphWorkerConfig } from './graph-build.mjs'
+import { buildGraph, graphRuntime, readGraphWorkerConfig } from './graph-build.mjs'
 
 const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i
 const clock = 60_000
 
-export function createGraphWorker({ home, getTarget, sessions, fetchApi = fetch, build = buildGraph }) {
+export function createGraphWorker({ home, graphAgent, getTarget, sessions, fetchApi = fetch, build = buildGraph }) {
   let active = null
   let running = false
 
@@ -38,7 +39,7 @@ export function createGraphWorker({ home, getTarget, sessions, fetchApi = fetch,
       String(sid),
     )
 
-  async function execute(target, key, cookie, sid, directory, config, job) {
+  async function execute(target, key, cookie, sid, directory, config, job, model) {
     const controller = new AbortController()
     active = { target, key, cookie, controller }
     const signal = controller.signal
@@ -77,10 +78,16 @@ export function createGraphWorker({ home, getTarget, sessions, fetchApi = fetch,
       }
     }, clock)
     try {
+      const runtime = await graphRuntime(config)
+      signal.throwIfAborted()
       await build({
         directory: join(directory, job.repos?.length > 1 ? 'joint-' + createHash('sha256').update(job.repos.map(r => r.bindingId).sort().join()).digest('hex') : job.repo.bindingId),
         job,
-        runner: { command: config.command, args: config.args, version: config.version },
+        runner: {
+          command: runtime.command, args: config.args, version: config.version,
+          ...(config.builtin ? { native: true, model } : {}),
+        },
+        graphAgent,
         signal: AbortSignal.any([signal, AbortSignal.timeout(90 * 60_000)]),
         progress: async (next) => {
           if (!stillAuthorized()) throw new Error('登录或服务已更改')
@@ -130,6 +137,8 @@ export function createGraphWorker({ home, getTarget, sessions, fetchApi = fetch,
           if (!uuid.test(bindingId)) continue
           const payload = { sid }
           try {
+            const model = config.builtin ? graphAgent.selection() : null
+            if (model && !(await approval(home, target, member.user.id, system, model).valid())) continue
             await api(target, cookie, 'graph-agent/heartbeat', payload)
             const { job } = await api(target, cookie, 'graph-agent/claim', { ...payload, multiRepository: true })
             if (
@@ -139,7 +148,7 @@ export function createGraphWorker({ home, getTarget, sessions, fetchApi = fetch,
               job.repo?.bindingId === bindingId &&
               JSON.stringify(job.repos?.map(r => r.bindingId) ?? [bindingId]) === JSON.stringify(system.repos?.map(r => r.bindingId) ?? [bindingId])
             )
-              await execute(target, key, cookie, sid, directory, config, job)
+              await execute(target, key, cookie, sid, directory, config, job, model)
           } catch {
             // Lease expiry and fresh login recover interrupted work.
           }

@@ -4,7 +4,8 @@ import { execFileSync } from 'node:child_process'
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, realpathSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { readGraphWorkerConfig } from './plugin/graph-build.mjs'
+import { graphRuntime, readGraphWorkerConfig } from './plugin/graph-build.mjs'
+import { inspectEnvironment } from './plugin/graph-environment.mjs'
 import { desktopNode } from './plugin/desktop-node.mjs'
 import { dshCommand } from './plugin/dsh-command.mjs'
 
@@ -31,7 +32,8 @@ try {
   assert.equal(realpathSync(join(home, 'node_modules/@vibe/workbench')), realpathSync(join(cwd, 'plugin')))
   const config = await readGraphWorkerConfig(home)
   assert.ok(config.builtin)
-  assert.equal(config.command, process.execPath)
+  const runtime = await graphRuntime(config)
+  assert.match(runtime.runtime, /^本机 Node.js /)
   const nodeRoot = join(root, 'runtime/primary-runtime/dependencies/node')
   mkdirSync(join(nodeRoot, 'bin'), { recursive: true })
   for (const [platform, file] of [['darwin', 'bin/node'], ['win32', 'bin/node.exe'], ['win32', 'node.exe']]) {
@@ -39,6 +41,8 @@ try {
     assert.equal(desktopNode(root, platform), join(nodeRoot, file))
   }
   const ua = config.args[1]
+  const { checks } = await inspectEnvironment(home, 1, {}, [])
+  assert.deepEqual(checks.slice(0, 2), [{ name: '建库引擎', ok: true }, { name: 'UA 加载', ok: true, detail: runtime.runtime }])
   // UA uses web-tree-sitter. Hardened DSH builds reject dlopen of foreign
   // native addons, so exercise the exact parser path used during indexing.
   const { TreeSitterPlugin, builtinLanguageConfigs } = await import('./plugin/vendor/ua/packages/core/dist/index.js')
@@ -59,7 +63,7 @@ try {
   mkdirSync(source)
   writeFileSync(join(source, 'index.js'), 'export const hello = 1')
   writeFileSync(join(source, 'model.glb'), Buffer.alloc(64))
-  execFileSync(process.execPath, [join(ua, 'skills/understand/scan-project.mjs'), source,
+  execFileSync(runtime.command, [join(ua, 'skills/understand/scan-project.mjs'), source,
     join(root, 'scan.json'), '--exclude-analysis-data', '--exclude', '**/*.glb,**/*.blend,dist/**'], { cwd, env })
   assert.equal(JSON.parse(readFileSync(join(root, 'scan.json'))).totalFiles, 1)
   console.log('PASS', process.platform, process.arch, 'install, upgrade, UA WASM parsers and scan')

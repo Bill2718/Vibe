@@ -4,16 +4,18 @@
 
 ## 复验方法
 
+此独立 Node 验收脚本通过测试适配器调用 headless，不验证桌面原生会话或 AIHub 登录。桌面内置建库不使用此适配器。
+
 在 macOS Apple Silicon 上准备 Node.js 24、pnpm 10、Git、PostgreSQL 客户端和服务工具、Chrome、DSH 及获准的 headless 模型配置。使用独立 DSH_HOME，按下列步骤仅分析仓库自带的合成工单项目。会产生模型调用费用。
 
 ```sh
 npm ci --include=dev
 npm run package:plugin
 work=$(mktemp -d)
-unzip -q output/first-delivery/Vibe-Plugin-0.5.0-rc.2-universal.zip -d "$work"
+unzip -q output/first-delivery/Vibe-Plugin-0.5.0-rc.2.native-session.1-universal.zip -d "$work"
 bash scripts/test-first-delivery-fixture.sh "$work/orders"
 VIBE_FIRST_DELIVERY_SOURCE="$work/orders" \
-VIBE_FIRST_DELIVERY_PLUGIN="$work/Vibe-Plugin-0.5.0-rc.2-universal/plugin" \
+VIBE_FIRST_DELIVERY_PLUGIN="$work/Vibe-Plugin-0.5.0-rc.2.native-session.1-universal/plugin" \
 VIBE_FIRST_DELIVERY_AI=1 VIBE_FIRST_DELIVERY_BROWSER=1 npm run test:first-delivery
 ```
 

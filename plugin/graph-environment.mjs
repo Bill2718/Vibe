@@ -1,50 +1,38 @@
-import { desktopNode } from './desktop-node.mjs'
-import { mkdtemp, rm, readFile } from 'node:fs/promises'
 import { createHash } from 'node:crypto'
+import { approval } from './graph-session.mjs'
+import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { readGraphWorkerConfig, runGraphCommand } from './graph-build.mjs'
+import { GraphConfigError, graphRuntime, readGraphWorkerConfig, runGraphCommand } from './graph-build.mjs'
 import { requestVibe } from './vibe-record.mjs'
 
-export async function inspectEnvironment(home, sid, primary, repos = [primary]) {
+export async function inspectEnvironment(home, sid, primary, repos = [primary], graphAgent) {
   const checks = []
   const check = async (name, detail, test) => {
     try {
       await test()
       checks.push({ name, ok: true })
-    } catch {
+    } catch (error) {
+      if (error instanceof GraphConfigError) detail = error.message
       checks.push({ name, ok: false, detail })
     }
   }
+  let model
   let config
-  await check('建库引擎', '请安装匹配当前系统和 CPU 的完整插件，或检查旧版建库配置', async () => {
+  await check('建库引擎', 'UA 文件读取或完整性校验失败，请检查解压目录和文件权限', async () => {
     config = await readGraphWorkerConfig(home)
-    if (!config || (config.systems && !config.systems.includes(sid))) throw Error()
-    if (!config.builtin) return
-    const ua = config.args[1]
-    const { files } = JSON.parse(await readFile(join(ua, 'manifest.json'), 'utf8'))
-    for (const [name, expected] of Object.entries(files)) {
-      if (
-        createHash('sha256')
-          .update(await readFile(join(ua, name)))
-          .digest('hex') !== expected
-      )
-        throw Error()
-    }
-    await runGraphCommand(
-      desktopNode(),
-      [
-        '--input-type=module',
-        '-e',
-        "if(+process.versions.node.split('.')[0]<24)process.exit(1);await import('./dist/index.js');await import('./packages/core/dist/index.js')",
-      ],
-      { cwd: ua, signal: AbortSignal.timeout(20000) },
-    )
+    if (!config) throw new GraphConfigError('当前加载的插件缺少 vendor/ua/manifest.json，请核对 DSH 实际链接的 plugin 目录')
+    if (config.systems && !config.systems.includes(sid))
+      throw new GraphConfigError('graph-worker.json 的 systems 未包含当前系统，请联系配置管理员')
+    config = await graphRuntime(config)
   })
-  if (config?.builtin)
-    await check('DSH 命令行', '请安装并登录 DSH，确保命令行可用', () =>
-      runGraphCommand('dsh', ['--version'], { signal: AbortSignal.timeout(10000) }),
-    )
+  if (config?.builtin && config.runtime) {
+    checks.push({ name: 'UA 加载', ok: true, detail: config.runtime })
+    await check('桌面原生会话', '请启用桌面 Agent 并选择获准使用的默认模型', () => {
+      model = graphAgent.selection()
+    })
+    if (model) checks.at(-1).detail = model.provider + ' / ' + model.model
+  }
   for (const [index, repo] of repos.entries()) await check(repos.length === 1 ? '仓库与基准分支' : '仓库 ' + (index + 1) + ' · ' + (repo.name || repo.source) + ' · ' + repo.branch, '请检查 Git、仓库读权限和基准分支', async () => {
     const url = new URL(repo.source)
     if (!['https:', 'http:'].includes(url.protocol) || url.username || url.password || url.search || url.hash) throw Error()
@@ -55,29 +43,32 @@ export async function inspectEnvironment(home, sid, primary, repos = [primary]) 
     )
   })
   return {
+    model,
     ready: checks.every((item) => item.ok),
     checks,
     bindingId: primary.bindingId,
     bindingIds: repos.map(r => r.bindingId),
-    engine: config?.builtin ? 'UA ' + config.version + ' 和 DSH headless 模型' : '本机自定义建库引擎',
+    engine: config?.builtin ? 'UA ' + config.version + ' 和桌面默认模型（' + (config.runtime || '运行时待检查') + '）' : '本机自定义建库引擎',
   }
 }
 
-export async function checkProfile() {
+export async function checkProfile(graphAgent, model) {
   const cwd = await mkdtemp(join(tmpdir(), 'vibe-profile-'))
   try {
-    const output = await runGraphCommand(
-      'dsh',
-      ['--profile', 'headless', 'Reply with only VIBE_OK. Do not use tools or access files.'],
-      { cwd, capture: true, signal: AbortSignal.timeout(60000) },
-    )
-    if (!output.includes('VIBE_OK')) throw Error()
+    const output = await graphAgent.run({
+      cwd, model, probe: true, signal: AbortSignal.timeout(60000),
+      text: 'Reply with only VIBE_OK. Do not use tools or access files.',
+    })
+    if (output !== 'VIBE_OK') throw Error()
   } finally {
     await rm(cwd, { recursive: true, force: true })
   }
 }
 
-export async function handleGraphEnvironment(req, res, { home, target, session, sid, kick }) {
+// Bind the legacy UI's confirmation POST to the model displayed by its GET.
+const reviewed = new Map()
+
+export async function handleGraphEnvironment(req, res, { home, graphAgent, target, session, sid, kick }) {
   const send = (status, value) =>
     res
       .writeHead(status, { 'content-type': 'application/json', 'cache-control': 'no-store' })
@@ -86,11 +77,20 @@ export async function handleGraphEnvironment(req, res, { home, target, session, 
     if (!session || !['GET', 'POST'].includes(req.method)) return send(403, { error: '请在 DSH 登录' })
     const call = (path, body) =>
       requestVibe(target.origin, session, req.headers['x-vibe-user'] || '', path, body)
-    const { systems } = await call('me')
+    const { systems, user } = await call('me')
     const system = systems.find((s) => s.id === sid)
     if (!system?.enabled || !system.graphOwner || !system.repo)
       return send(403, { error: '需要知识库管理员身份并绑定仓库' })
-    if (req.method === 'GET') return send(200, await inspectEnvironment(home, sid, system.repo, system.repos))
+    const key = createHash('sha256').update(JSON.stringify([target.origin, session, sid])).digest('hex')
+    if (req.method === 'GET') {
+      reviewed.delete(key)
+      const { model, ...result } = await inspectEnvironment(home, sid, system.repo, system.repos, graphAgent)
+      if (model && result.ready) {
+        if (reviewed.size >= 64) reviewed.delete(reviewed.keys().next().value)
+        reviewed.set(key, model)
+      }
+      return send(200, result)
+    }
     if (req.headers['x-vibe'] !== '1') return send(403, { error: '请求来源无效' })
     let raw = ''
     for await (const chunk of req) {
@@ -104,14 +104,25 @@ export async function handleGraphEnvironment(req, res, { home, target, session, 
     if (!config || (config.systems && !config.systems.includes(sid)))
       return send(409, { error: '请检查本机建库引擎' })
     if (config.builtin) {
+      let confirmation
       try {
-        await checkProfile()
-      } catch {
+        await graphRuntime(config)
+        const model = graphAgent.selection()
+        const shown = reviewed.get(key)
+        if (shown?.model !== model.model || shown?.provider !== model.provider)
+          return send(409, { error: '请重新检查并确认当前桌面模型' })
+        confirmation = approval(home, target, user.id, system, model)
+        await checkProfile(graphAgent, model)
+      } catch (error) {
+        if (error instanceof GraphConfigError)
+          return send(409, { error: error.message })
         return send(409, {
-          error: 'DSH headless 模型检查失败，请在本机检查该配置的模型、网络及登录凭据后重试。尚未下载源码。',
+          error: '桌面原生会话检查失败，请确认默认模型能在新会话中正常回复，并检查企业登录和网络。尚未下载源码。',
         })
       }
       await call('systems/' + sid + '/graph/runner', { bindingId, bindingIds })
+      await confirmation.save()
+      reviewed.delete(key)
     }
     if (system.graphVersion) void kick()
     return send(200, { ok: true })

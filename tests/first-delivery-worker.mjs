@@ -5,9 +5,19 @@ import { join } from 'node:path'
 import { Readable } from 'node:stream'
 import { once } from 'node:events'
 import { home, origin, password } from '../scripts/local-client.mjs'
-export async function runWorker(plugin, admin, sid, fixtures) {
+export async function runWorker(plugin, admin, sid, fixtures, graphAgent) {
   const { createGraphWorker } = await import(join(plugin, 'graph-worker.mjs'))
   const { handleGraphEnvironment } = await import(join(plugin, 'graph-environment.mjs'))
+  // Standalone Node acceptance has no desktop context. Keep its explicit
+  // headless fixture outside the packaged plugin. Desktop tests inject the real bridge.
+  if (!graphAgent) {
+    const { runGraphCommand } = await import(join(plugin, 'graph-build.mjs'))
+    graphAgent = {
+      selection: () => ({ provider: 'test', model: 'headless' }),
+      run: ({ cwd, signal, text }) =>
+        runGraphCommand('dsh', ['--profile', 'headless', text], { cwd, signal, capture: true }),
+    }
+  }
   const { repo } = (await admin('me')).systems.find((system) => system.id === sid)
   const daemon = spawn(
     'git',
@@ -34,7 +44,7 @@ export async function runWorker(plugin, admin, sid, fixtures) {
     })
     assert.equal(response.status, 200)
     const sessions = new Map([['isolated', response.headers.get('set-cookie').split(';')[0]]])
-    const worker = createGraphWorker({ home, sessions, getTarget: () => new URL(origin) })
+    const worker = createGraphWorker({ home, graphAgent, sessions, getTarget: () => new URL(origin) })
     async function preflight(method) {
       const req = Readable.from([JSON.stringify({ bindingId: repo.bindingId })])
       req.method = method
@@ -50,7 +60,7 @@ export async function runWorker(plugin, admin, sid, fixtures) {
         },
       }
       await handleGraphEnvironment(req, res, {
-        home,
+        home, graphAgent,
         target: new URL(origin),
         session: sessions.get('isolated'),
         sid,

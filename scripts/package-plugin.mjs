@@ -68,7 +68,7 @@ function dependency(parent, name, optional = false, base = dest) {
     copy(dir, target, (p) => {
       const rel = relative(dir, p)
       if (/^(node_modules|\.git|\.github|test|tests|examples)(\/|$)/.test(rel)) return false
-      if (rel.startsWith('prebuilds/') && !platforms.includes(rel.split('/')[1])) return false
+      if (rel.startsWith('prebuilds/') || rel.endsWith('.map')) return false
       if (
         name.includes('tree-sitter') &&
         (/\.(cc|c|o|h|a)$/.test(rel) || rel.startsWith('build/Release/obj.target'))
@@ -107,7 +107,13 @@ try {
     copy(
       join(root, f),
       join(stage, f),
-      (p) => !p.startsWith(join(root, 'plugin/vendor')) && !p.startsWith(join(root, 'plugin/node_modules')),
+      (p) => {
+        if (f === 'node_modules/typescript') {
+          const rel = relative(join(root, f), p)
+          return !rel || rel === 'lib' || rel === 'lib/typescript.js' || !rel.includes('/') && !['bin'].includes(rel)
+        }
+        return !p.startsWith(join(root, 'plugin/vendor')) && !p.startsWith(join(root, 'plugin/node_modules'))
+      },
     )
   for (const script of ['install-desktop.mjs', 'check-desktop-package.mjs', 'set-server.mjs'])
     copy(join(root, 'scripts', script), join(stage, script))
@@ -161,25 +167,9 @@ try {
     }
   }
   walk(dest)
-  // Never publish a platform whose native parser set is incomplete or mislabeled.
-  const binaries = Object.keys(inventory).filter((path) => path.endsWith('.node'))
-  if (!binaries.length) throw Error('No UA native parsers bundled')
-  for (const binary of binaries) {
-    if (!binary.includes('/prebuilds/')) throw Error('Host-only native binary: ' + binary)
-    for (const platform of platforms) {
-      const path = binary.replace(/\/prebuilds\/[^/]+\//, '/prebuilds/' + platform + '/')
-      if (!inventory[path]) throw Error('Missing UA parser: ' + path)
-    }
-    const file = readFileSync(join(dest, binary))
-    const [os, arch] = binary.split('/prebuilds/')[1].split('/')[0].split('-')
-    const arm = arch === 'arm64'
-    const valid = os === 'win32'
-      ? file.toString('ascii', 0, 2) === 'MZ' && file.readUInt16LE(file.readUInt32LE(60) + 4) === (arm ? 0xaa64 : 0x8664)
-      : os === 'darwin'
-        ? file.readUInt32LE() === 0xfeedfacf && file.readUInt32LE(4) === (arm ? 0x100000c : 0x1000007)
-        : file.readUInt32LE() === 0x464c457f && file.readUInt16LE(18) === (arm ? 183 : 62)
-    if (!valid) throw Error('Wrong UA parser architecture: ' + binary)
-  }
+  // The parser self-test below exercises all supported grammars via WebAssembly.
+  if (Object.keys(inventory).some(file => file.endsWith('.node'))) throw Error('Unexpected native UA binary')
+  if (!inventory['node_modules/web-tree-sitter/web-tree-sitter.wasm']) throw Error('Missing UA WASM runtime')
   writeFileSync(
     join(dest, 'manifest.json'),
     JSON.stringify(

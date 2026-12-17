@@ -1,3 +1,4 @@
+import { graphSessions } from './graph-session.mjs'
 import { handleGraphEnvironment } from './graph-environment.mjs'
 import { handleDelivery } from './delivery.mjs'
 import { handleGit } from './local-git.mjs'
@@ -52,7 +53,8 @@ export async function apply(ctx) {
     sessions.clear()
     graphWorker?.invalidate()
   })
-  const graphWorker = desktop ? createGraphWorker({ home, getTarget: () => config.target, sessions }) : null
+  const graphAgent = desktop ? graphSessions(ctx) : null
+  const graphWorker = desktop ? createGraphWorker({ home, graphAgent, getTarget: () => config.target, sessions }) : null
   if (graphWorker) ctx.effect(() => {
     const timer = setInterval(graphWorker.kick, 60_000)
     timer.unref()
@@ -126,7 +128,7 @@ export async function apply(ctx) {
         if (local) headers['x-vibe-local-git'] = '1'
         const environment = /^\/vibe\/api\/systems\/([1-9]\d*)\/local\/graph-environment$/.exec(req.url)
         if (environment && desktop && key) return handleGraphEnvironment(req, res, {
-          home, target, session, sid: Number(environment[1]), kick: graphWorker.kick,
+          home, graphAgent, target, session, sid: Number(environment[1]), kick: graphWorker.kick,
         })
         const delivery = /^\/vibe\/api\/systems\/([1-9]\d*)\/local\/delivery\/([1-9]\d*)\/(push|verify)$/.exec(req.url)
         if (delivery && local) return handleDelivery(req, res, {

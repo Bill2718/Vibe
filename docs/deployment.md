@@ -81,7 +81,7 @@ docker compose --env-file "$envfile" -f deploy/compose.yaml exec app cat /var/li
 
 ### 管理员安装与配置
 
-每位用户在自己的 DSH desktop 配置中安装一次。以下步骤供管理员或安装人员执行。普通用户只需安装带内置 Node.js 24 的 DeepSeek Harness 桌面版和 Vibe 插件。知识库管理员还需配置 DSH 命令行和模型。涉及仓库时还需 Git 和个人仓库访问权限。
+每位用户在自己的 DSH desktop 配置中安装一次。以下步骤供管理员或安装人员执行。普通用户只需安装带内置 Node.js 24 的 DeepSeek Harness 桌面版和 Vibe 插件。知识库管理员还需本机 Node.js 24 及以上版本和获准处理源码的桌面默认模型。涉及仓库时还需 Git 和个人仓库访问权限。
 
 1. 将 Vibe-Plugin 完整解压到固定目录，保留所有依赖。
 2. 在 DSH「插件 → 添加插件」粘贴解压目录下 `plugin` 子目录的绝对路径，点击「安装 → 立即启用」。不要移动或删除解压目录。详见[安装与自检](plugin-install.md)。
@@ -94,7 +94,7 @@ docker compose --env-file "$envfile" -f deploy/compose.yaml exec app cat /var/li
 
 桌面 `VIBE_ANALYSIS`（分析和内置技能）与 `VIBE_SESSIONS`（原生对话工具）独立默认开启。共享服务默认启用 `VIBE_ANALYSIS`。管理员可将相应变量设为 `0` 并重启对应进程来关闭。项目角色、目录及各阶段授权仍需单独配置。
 
-桌面建库推荐配套 CLI 0.2.2-rc.5。使用已保存在 DSH 的模型密钥时，按[凭据兼容说明](graph-worker.md#macos-桌面与命令行凭据兼容)检查 headless 授权。新版本的桌面专项回归可运行 `bash scripts/test-testing-electron.sh`。
+桌面内置建库使用原生会话。升级后请按照[建库说明](graph-worker.md)重新确认模型。新版本的桌面专项回归可运行 `bash scripts/test-testing-electron.sh`。
 
 ### DSH Web 代理
 

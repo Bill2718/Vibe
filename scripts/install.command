@@ -2,7 +2,7 @@
 set -eu
 here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 script=install-desktop.mjs
-if [ "${1:-}" = --check ]; then script=check-desktop-package.mjs; fi
+if [ "${1:-}" = --check ]; then exec node "$here/check-desktop-package.mjs"; fi
 for app in "${VIBE_DSH_DIR:-}" "/Applications/DeepSeek Harness.app" "$HOME/Applications/DeepSeek Harness.app" /opt/DeepSeek\ Harness /opt/deepseek-harness; do
   [ -n "$app" ] || continue
   for runtime in "$app/Contents/Resources" "$app/resources"; do

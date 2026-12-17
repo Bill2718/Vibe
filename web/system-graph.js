@@ -67,7 +67,7 @@ export async function mountSystemGraph(panel, { compact = false, setup = false }
         : job?.stage || states[job?.status] || ''
   const update = ownerId && enabled && version ? action('立即更新', 'update', 'primary') : ''
   const resume = !!version || busy
-  const confirmModel = owner && desktop && hasRepo && enabled && resume && graph.runnerEnabled === false && !online
+  const confirmModel = owner && desktop && hasRepo && enabled && resume && !online
   const hint = !confirmModel && blocked && (!version || (ownerId === user && !busy))
     ? '<p class="muted" role="status">' + esc(blocked) + '</p>'
     : ''

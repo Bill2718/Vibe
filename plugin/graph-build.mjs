@@ -1,18 +1,18 @@
-import { desktopNode } from './desktop-node.mjs'
+import { graphTask, checkArtifact } from './graph-task.mjs'
 import { createHash } from 'node:crypto'
 import { dshCommand } from './dsh-command.mjs'
 import { spawn } from 'node:child_process'
 import { mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
-import { isAbsolute, join } from 'node:path'
+import { delimiter, isAbsolute, join } from 'node:path'
 
 const hash = (value) => createHash('sha256').update(value).digest('hex')
 
-export function runGraphCommand(command, args, { cwd, signal, input, capture = false } = {}) {
+export function runGraphCommand(command, args, { cwd, signal, input, capture = false, node } = {}) {
   return new Promise((resolve, reject) => {
     signal?.throwIfAborted()
     const group = process.platform !== 'win32'
     const [program, params] = command === 'dsh' ? dshCommand(args) : [command, args]
-    const executable = program === 'node' ? desktopNode() : program
+    const executable = program === 'node' ? (node || process.execPath) : program
     const child = spawn(executable, params, { cwd, detached: group, stdio: ['pipe', 'pipe', 'ignore'] })
     const cancel = () => {
       try {
@@ -39,11 +39,58 @@ export function runGraphCommand(command, args, { cwd, signal, input, capture = f
   })
 }
 
+export class GraphConfigError extends Error {}
+
+// Probe only for an explicit check or a claimed job, never on the idle worker timer.
+export async function graphRuntime(config, paths = (process.env.PATH || '').split(delimiter)) {
+  if (!config.builtin) return config
+  const ua = config.args[1]
+  const { files } = JSON.parse(await readFile(join(ua, 'manifest.json'), 'utf8'))
+  if (!files || !Object.keys(files).length) throw new GraphConfigError('UA 清单缺少文件摘要')
+  for (const [name, expected] of Object.entries(files)) {
+    if (hash(await readFile(join(ua, name))) !== expected)
+      throw new GraphConfigError('UA 文件摘要不匹配，请重新完整解压插件')
+  }
+  const candidates = new Set()
+  // Only absolute PATH entries are eligible. Do not search the checkout or run shell shims.
+  for (const entry of paths) {
+    const dir = entry.replace(/^"(.+)"$/, '$1')
+    if (!isAbsolute(dir)) continue
+    const file = join(dir, process.platform === 'win32' ? 'node.exe' : 'node')
+    if (!/[\\/]runtime[\\/]primary-runtime[\\/]dependencies[\\/]node[\\/]/i.test(file))
+      candidates.add(file)
+  }
+  const failures = new Set()
+  for (const command of candidates) {
+    if (!(await stat(command).catch(() => null))?.isFile()) continue
+    let reason
+    try {
+      const output = await runGraphCommand(command, [join(import.meta.dirname, 'graph-node-check.cjs'), ua],
+        { cwd: ua, capture: true, signal: AbortSignal.timeout(20000) })
+      const match = /^VIBE_NODE (\d+\.\d+\.\d+) (\w+) (OK|OLD|UA|CORE|NO_MANIFEST)(?: ([A-Za-z_0-9]+))?$/m.exec(output)
+      if (!match) reason = '探测未返回有效结果'
+      else {
+        const [, version, arch, stage, code] = match
+        const label = version + ' (' + arch + ')'
+        if (stage === 'OLD' || Number(version.split('.')[0]) < 24) reason = label + ' 版本过低，需 24 或以上'
+        else if (stage === 'OK') return { ...config, command, runtime: '本机 Node.js ' + version }
+        else if (stage === 'NO_MANIFEST') reason = label + ' 无法读取 UA 清单'
+        else reason = label + (stage === 'CORE' ? ' UA 核心模块' : ' UA 入口') + '加载失败 ' + (code || '')
+      }
+    } catch (error) {
+      reason = error.name === 'TimeoutError' ? '探测超时' : '启动或执行失败'
+      if (typeof error.code === 'string' && /^E[A-Z]+$/.test(error.code)) reason += ' ' + error.code
+    }
+    failures.add(reason)
+  }
+  throw new GraphConfigError('本机 Node.js ' + (failures.size ? [...failures].join('、') : '未找到，请将 Node.js 24 或以上版本加入 PATH 后重启 DSH'))
+}
+
 export async function readGraphWorkerConfig(home) {
   const path = join(home, 'graph-worker.json')
   try {
     const { mode } = await stat(path)
-    if (mode & 0o022) throw new Error('建库配置必须仅允许管理员写入')
+    if (mode & 0o022) throw new GraphConfigError('graph-worker.json 权限不符合要求，请管理员检查写权限')
     const value = JSON.parse(await readFile(path, 'utf8'))
     if (
       !value ||
@@ -54,27 +101,34 @@ export async function readGraphWorkerConfig(home) {
         (!Array.isArray(value.systems) ||
           value.systems.some((sid) => !Number.isSafeInteger(sid) || sid <= 0)))
     )
-      throw new Error('建库配置无效')
+      throw new GraphConfigError('graph-worker.json 配置无效，请核对 command、args 和 systems')
     return { ...value, builtin: false }
   } catch (error) {
+    if (error instanceof GraphConfigError) throw error
     if (error.code === 'ENOENT') {
       const ua = join(import.meta.dirname, 'vendor', 'ua')
       const manifest = await readFile(join(ua, 'manifest.json'), 'utf8').catch((error) => {
-        if (error.code !== 'ENOENT') throw error
-        return null
+        if (error.code === 'ENOENT') return null
+        throw new GraphConfigError('当前插件无法读取 vendor/ua/manifest.json，请检查访问权限')
       })
-      if (!manifest) return null
-      const { platform, platforms = [platform], version } = JSON.parse(manifest)
+      if (manifest === null) return null
+      let metadata
+      try {
+        metadata = JSON.parse(manifest)
+        if (!metadata || typeof metadata !== 'object') throw Error()
+      } catch {
+        throw new GraphConfigError('当前插件的 vendor/ua/manifest.json 格式无效')
+      }
+      const { platform, platforms = [platform], version } = metadata
       if (!Array.isArray(platforms) || !platforms.includes(process.platform + '-' + process.arch))
-        throw new Error('请选择当前平台的插件包')
+        throw new GraphConfigError('当前插件不支持 DSH 运行平台 ' + process.platform + '-' + process.arch)
       return {
         builtin: true,
         version,
-        command: desktopNode(),
         args: [join(import.meta.dirname, 'graph-dsh.mjs'), ua],
       }
     }
-    throw error
+    throw new GraphConfigError('无法读取或解析 graph-worker.json，请检查文件权限和 JSON 格式')
   }
 }
 
@@ -143,6 +197,7 @@ export async function buildGraph({
   directory,
   job,
   runner,
+  graphAgent,
   progress,
   publish,
   signal,
@@ -253,16 +308,18 @@ export async function buildGraph({
     // An interrupted candidate must never become the next incremental baseline.
     await rm(baselinePath, { force: true })
     reason = 'model'
-    await progress('analysis')
-    await run(runner.command, [...runner.args, 'structural', full ? 'full' : 'incremental'], {
-      cwd: directory,
-      signal,
-    })
-    await progress('domain')
-    await run(runner.command, [...runner.args, 'domain', full ? 'full' : 'incremental'], {
-      cwd: directory,
-      signal,
-    })
+    for (const stage of ['structural', 'domain']) {
+      await progress(stage === 'structural' ? 'analysis' : 'domain')
+      signal?.throwIfAborted()
+      const mode = full ? 'full' : 'incremental'
+      if (runner.native) {
+        const text = await graphTask(runner.args[1], stage, mode)
+        await graphAgent.run({ cwd: directory, text, model: runner.model, signal })
+        await checkArtifact(directory, stage)
+      } else {
+        await run(runner.command, [...runner.args, stage, mode], { cwd: directory, signal })
+      }
+    }
     reason = 'validation'
     await progress('validate')
     if (
