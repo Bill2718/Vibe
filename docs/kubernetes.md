@@ -1,5 +1,7 @@
 # 在 Rancher 管理的 Kubernetes 集群部署 Vibe
 
+内网无法下载依赖时，请使用 [Nginx 单容器离线部署手册](offline-nginx.md)，可直接导入成品镜像或使用企业 Nginx 镜像封装 dist。
+
 从 GitHub 克隆代码开始部署时，请使用[逐步操作手册](kubernetes-from-clone.md)和[生产配置示例](../deploy/examples/vibe-prod.example.yaml)。下文介绍离线包安装。
 
 本包使用单副本 Deployment、ClusterIP Service 和 HTTPS Ingress。Vibe 同时提供 Web 和 API。PostgreSQL、NFS、Harbor 和 Ingress 控制器由企业提供。应用升级使用 Recreate，会短暂停机。首次上线前确认目标集群、命名空间和节点架构。

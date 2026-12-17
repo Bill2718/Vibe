@@ -8,6 +8,7 @@
 
 <p align="center">
   <a href="#桌面插件下载安装">插件下载安装</a> ·
+  <a href="#内网离线部署">内网离线部署</a> ·
   <a href="#快速开始">快速开始</a> ·
   <a href="#跟踪一条需求">功能导览</a> ·
   <a href="docs/README.md">文档</a> ·
@@ -27,6 +28,28 @@ Vibe 是可独立部署的研发管理系统。浏览器和 [DeepSeek Harness](h
 2. **添加插件**。打开 DSH 左侧「插件 → 添加插件」，粘贴解压后 `plugin` 子目录的完整路径。选对目录后，应能看到 `package.json`、`host.mjs` 和 `cordis.patch.yml`。
 3. **安装并启用**。点击「安装」，确认插件名称为 `@vibe/workbench`，再点「立即启用」。
 4. **连接服务**。从侧栏打开「Vibe 工作台」，粘贴管理员提供的 HTTPS 地址，点击「保存并连接」后登录。
+
+## 内网离线部署
+
+**Linux AMD64 · Vibe 0.5.0-rc.2 离线预发布版**。两个包任选其一，都已包含 Node.js 运行时、应用依赖、数据库迁移脚本、Helm Chart 和配置示例。K8s 只运行一个应用容器，使用外部 PostgreSQL 和 NFS。
+
+| 部署方式 | 下载 | 内网操作 |
+| --- | --- | --- |
+| 使用企业 Nginx 基础镜像 | [Dist 离线包（67 MiB）](https://github.com/Bill2718/Vibe/releases/download/v0.5.0-rc.2-offline.1/Vibe-dist-nginx-c980eef23098-1-amd64.zip) | 用包内 Dockerfile 和本地 Nginx 镜像离线构建 |
+| 直接导入成品镜像 | [完整镜像包（161 MiB）](https://github.com/Bill2718/Vibe/releases/download/v0.5.0-rc.2-offline.1/Vibe-complete-nginx-c980eef23098-1-amd64.zip) | 已含 Nginx，执行 `docker load -i vibe-nginx-amd64.tar.gz` |
+
+1. 下载所选 ZIP，按 [SHA256SUMS](https://github.com/Bill2718/Vibe/releases/download/v0.5.0-rc.2-offline.1/SHA256SUMS) 核对该文件的摘要。解压后进入包目录，执行 `shasum -a 256 -c SHA256SUMS` 校验内容。
+2. 按[离线部署手册](docs/offline-nginx.md)构建或导入镜像，使用包内 `IMAGE_TAG` 指定的标签推送到内网 Harbor。请勿将 dist 直接放到 Nginx 公开网页目录。
+3. 将 `vibe-prod.example.yaml` 复制到 `~/vibe-prod.yaml`，填写 Harbor 仓库、拉取凭据、Ingress、外部数据库、初始管理员和 NFS 配置。确认目标集群已创建 `vibe` 命名空间和所需 Secret。
+4. 在解压目录执行以下命令。等待 Pod 就绪后访问 `https://你的域名/vibe/api/health`，确认 `ok` 为 `true`，再打开 `/vibe/` 登录。
+
+```sh
+helm upgrade --install vibe ./vibe-0.2.0.tgz -n vibe \
+  -f "$HOME/vibe-prod.yaml" --set-string image.tag="$(cat IMAGE_TAG)" \
+  --wait --timeout 10m
+```
+
+[离线版本说明](https://github.com/Bill2718/Vibe/releases/tag/v0.5.0-rc.2-offline.1) · [完整操作手册](docs/offline-nginx.md) · [生产配置示例](deploy/examples/vibe-prod.example.yaml)
 
 ![设备运维系统甘特图，按需求展开分析、设计、开发和测试四个阶段](docs/acceptance/screens/gantt.png)
 

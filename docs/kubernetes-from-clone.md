@@ -1,5 +1,7 @@
 # Vibe 从 GitHub 源码到 Rancher 上线
 
+内网无法下载依赖时，请使用 [Nginx 单容器离线部署手册](offline-nginx.md)，可直接导入成品镜像或使用企业 Nginx 镜像封装 dist。
+
 适用于已有 Harbor、Ingress、NFS 和外置 PostgreSQL 的环境。以下命令在同一台能访问 GitHub、Harbor 和集群的管理机上，用同一个 Bash 或 Zsh 终端按顺序执行。示例使用 Linux AMD64 节点。命令失败先处理，不继续上线。
 
 ## 1. 准备工具和目标集群
