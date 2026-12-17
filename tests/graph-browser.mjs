@@ -14,9 +14,10 @@ const { id: uid } = await admin('users', { username:'reqweb', name:'需求用户
 await admin(root + 'manage/member', { uid, roles:['req'] })
 const browser = await chromium.launch({channel:'chrome'})
 try {
-  async function open(username, password) {
+  async function open(username, password, prepare = async () => {}) {
     const page=await browser.newPage({viewport:{width:1360,height:860}})
     page.setDefaultTimeout(6000)
+    await prepare(page)
     await page.goto(origin+'/vibe/')
     await page.getByLabel('账号').fill(username)
     await page.getByLabel('密码').fill(password)
@@ -66,6 +67,60 @@ try {
   assert.equal((await admin(root+'graph')).job.status,'queued')
   assert.equal((await admin('graph-agent/claim',{sid})).job.trigger,'update')
   console.log('PASS browser desktop guidance, safe progress summary, business member queues update, owner claims with login only')
+  const directory = 'C:\\代码目录\\项目 A\\.ua'
+  let local = false, manualChecks = 0, hasRepo = false, switchedBack = false
+  const localOwner = await open('admin', password, async (page) => {
+    await page.route('**/api/me', async (route) => {
+      const response = await route.fetch()
+      await route.fulfill({ response, headers: { ...response.headers(), 'x-vibe-desktop-session': 'ready' } })
+    })
+    await page.route('**/api/' + root + 'graph', (route) => route.fulfill({ json: {
+      enabled: true, ownerId: 1, ownerName: '管理员', online: !switchedBack, hasRepo,
+      mode: local ? 'local' : 'repository', modeRevision: switchedBack ? 2 : local ? 1 : 0, directoryBound: local,
+      versionMode: local || switchedBack ? 'local' : null,
+      version: local || switchedBack ? 1 : null, versions: local || switchedBack ? [1] : [], job: switchedBack ? {
+        status: 'queued', trigger: 'rebuild',
+      } : local ? {
+        status: 'succeeded', trigger: 'update', stage: '本地知识库暂无更新',
+      } : null,
+    } }))
+    await page.route('**/api/' + root + 'local/graph-directory', (route) => {
+      const request = route.request().postDataJSON()
+      if (request.action === 'read') return route.fulfill({json:{directory:null,bound:false}})
+      assert.equal(request.modeRevision, 0)
+      assert.equal(request.directory, directory)
+      if (request.action === 'save') local = true
+      else assert.equal(request.action, 'check')
+      return route.fulfill({ json: { directory, domains: 3, flows: 5, bound: local } })
+    })
+    await page.route('**/api/' + root + 'graph/mode', (route) => {
+      assert.deepEqual(route.request().postDataJSON(), { mode: 'repository', modeRevision: 1 })
+      switchedBack = true
+      local = false
+      return route.fulfill({ json: { ok: true } })
+    })
+    await page.route('**/api/' + root + 'graph/update', (route) => {
+      manualChecks++
+      return route.fulfill({ json: { ok: true } })
+    })
+  })
+  await localOwner.click('同步本地知识库')
+  await localOwner.page.getByLabel('本地目录').fill(directory)
+  await localOwner.click('保存并检查更新')
+  await localOwner.page.getByText('本地知识库暂无更新').waitFor()
+  assert.equal(await localOwner.page.getByRole('button', {name:'下载代码并初始化', exact:true}).count(), 0)
+  await localOwner.click('检查更新')
+  await localOwner.page.waitForFunction(() => !document.querySelector('[data-graph-action=update]')?.disabled)
+  assert.equal(manualChecks, 1)
+  await localOwner.click('切换为下载代码建库')
+  await localOwner.page.getByText('请先绑定代码仓库，再切换建设方式。').waitFor()
+  hasRepo = true
+  await localOwner.click('刷新状态')
+  await localOwner.click('切换为下载代码建库')
+  await localOwner.click('确认切换')
+  await localOwner.page.getByRole('button', {name:'确认建库模型', exact:true}).waitFor()
+  await localOwner.page.getByText('可用 · V1', {exact:true}).waitFor()
+  console.log('PASS browser local mode without Git, directory check, no-change status, manual check and switch back')
 } finally {
   await browser.close()
 }

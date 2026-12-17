@@ -84,6 +84,7 @@ export async function handleGraphEnvironment(req, res, { home, graphAgent, targe
       requestVibe(target.origin, session, req.headers['x-vibe-user'] || '', path, body)
     const { systems, user } = await call('me')
     const system = systems.find((s) => s.id === sid)
+    if (system?.graphMode === 'local') return send(409, { error: '当前使用本地知识库同步' })
     if (!system?.enabled || !system.graphOwner || !system.repo)
       return send(403, { error: '需要知识库管理员身份并绑定仓库' })
     const key = createHash('sha256').update(JSON.stringify([target.origin, session, sid])).digest('hex')

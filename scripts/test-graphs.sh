@@ -14,5 +14,7 @@ cleanup() {
 trap cleanup EXIT
 bash scripts/start-web.sh
 node tests/graphs.mjs || { tail -30 "$VIBE_HOME/api.log"; exit 1; }
+node tests/graph-local-sync.mjs || { tail -30 "$VIBE_HOME/api.log"; exit 1; }
 node tests/graph-browser.mjs
 node tests/first-delivery-browser.mjs
+node tests/graph-desktop-sync.mjs

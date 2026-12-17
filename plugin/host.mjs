@@ -134,6 +134,11 @@ export async function apply(ctx) {
         if (session) headers.cookie = session
         const local = desktop ? !!key : process.env.VIBE_LOCAL_GIT === '1' && !!process.env.VIBE_GIT_HOME
         if (local) headers['x-vibe-local-git'] = '1'
+        const directory = /^\/vibe\/api\/systems\/([1-9]\d*)\/local\/graph-directory$/.exec(req.url)
+        if (directory) {
+          if (desktop && key && session) return graphWorker.directory(req, res, key, Number(directory[1]))
+          return res.writeHead(403, { 'content-type': 'application/json' }).end(JSON.stringify({ error: '请从 DSH 桌面端配置本地目录' }))
+        }
         const environment = /^\/vibe\/api\/systems\/([1-9]\d*)\/local\/graph-environment$/.exec(req.url)
         if (environment && desktop && key) return handleGraphEnvironment(req, res, {
           home, graphAgent, target, session, sid: Number(environment[1]), kick: graphWorker.kick,

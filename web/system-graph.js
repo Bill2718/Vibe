@@ -12,6 +12,7 @@ const triggers = {
   update: '手动更新',
   rebuild: '重建',
   scheduled: '零点更新',
+  localSync: '本地目录同步',
 }
 const formatTime = (value) => (value ? date(value, true) : '—')
 const fact = (name, value) =>
@@ -71,6 +72,9 @@ export async function mountSystemGraph(panel, { compact = false, setup = false }
   }
   if (!panel.isConnected) return
   const { enabled, ownerId, ownerName, online, version, stats, job, versions, hasRepo } = graph
+  const local = graph.mode === 'local'
+  const supportsLocal = graph.mode === 'repository' || local
+  const directoryPath = path.replace(/graph$/, 'local/graph-directory')
   const owner = ownerId === user && state.system.roles.some(role => role !== 'req')
   if (state.system && route('graph') === path) state.system.graphVersion = enabled ? version : null
   if (setup && !admin && ownerId !== user) {
@@ -79,7 +83,7 @@ export async function mountSystemGraph(panel, { compact = false, setup = false }
   }
   const busy = ['queued', 'running'].includes(job?.status)
   function initializationBlocker() {
-    if (!hasRepo) return '请先由系统管理员绑定代码仓库。'
+    if (!hasRepo) return '下载建库需先绑定代码仓库。同步本地知识库无需绑定。'
     if (!ownerId) return '请先由系统管理员指定知识库管理员。'
     if (!enabled) return '知识库已停用，请联系系统管理员启用。'
     if (ownerId !== user) return '当前账号不是知识库管理员，请由「' + ownerName + '」在 DSH 中初始化。'
@@ -96,21 +100,32 @@ export async function mountSystemGraph(panel, { compact = false, setup = false }
     job?.status === 'queued' && !online
       ? '等待知识库管理员登录 DSH，随后自动执行。'
       : job?.status === 'failed' && version
-        ? '更新失败，继续使用 V' + version + '。'
+        ? (local && job.stage ? job.stage + '。' : '更新失败，') + '继续使用 V' + version + '。'
         : job?.stage || states[job?.status] || ''
-  const update = ownerId && enabled && version ? action('立即更新', 'update', 'primary') : ''
+  const update = ownerId && enabled && (local ? graph.directoryBound && (owner || version) : version) ? action(local ? '检查更新' : '立即更新', 'update', 'primary') : ''
   const resume = !!version || busy
-  const confirmModel = owner && desktop && hasRepo && enabled && resume && !online
-  const hint = !confirmModel && blocked && (!version || (ownerId === user && !busy))
+  const confirmModel = !local && owner && desktop && hasRepo && enabled && resume && !online
+  const hint = !local && !confirmModel && blocked && (!version || (ownerId === user && !busy))
     ? '<p class="muted" role="status">' + esc(blocked) + '</p>'
     : ''
-  const initialize = confirmModel
+  const initialize = local ? '' : confirmModel
     ? action('确认建库模型', 'initialize', 'primary')
     : version || !ownerId || (!admin && ownerId !== user)
       ? ''
       : blocked
         ? '<button type="button" class="soft" disabled>下载代码并初始化</button>'
         : action('下载代码并初始化', 'initialize', 'primary')
+  const sourceControls = supportsLocal && owner && enabled && !busy
+    ? action(local ? (graph.directoryBound ? '修改本地目录' : '配置本地目录') : '同步本地知识库', 'directory',
+        local && graph.directoryBound ? 'soft' : 'primary') +
+      (local ? action('切换为下载代码建库', 'repository') : '')
+    : ''
+  const sourceName = mode => mode === 'local' ? '同步本地知识库' : '下载代码并初始化'
+  const modeStatus = (supportsLocal ? fact('建设方式', sourceName(graph.mode)) : '') +
+    (version && graph.versionMode && graph.versionMode !== graph.mode
+      ? fact('当前发布版本来源', sourceName(graph.versionMode)) : '')
+  const localDetails = local ?
+    fact('目录配置', graph.directoryBound ? '已绑定管理员桌面端' : '待配置') : ''
   const begin = enabled && version && can('req')
     ? button('AI 新建需求', 'startFirstRequirement', '', 'primary') +
       button('新建需求', 'manualRequirement', '', 'soft')
@@ -122,10 +137,12 @@ export async function mountSystemGraph(panel, { compact = false, setup = false }
   const checklist = [
     ['系统信息', true],
     ['成员与角色', (!admin && !!state.system.roles.length) || (state.settings?.users || []).some((user) => user.enabled && user.roles?.length)],
-    ['绑定代码仓库', hasRepo],
+    ['绑定代码仓库（用于方案与开发）', hasRepo],
     ['指定知识库管理员', !!ownerId],
-    ['下载代码', version || (started && !downloading), started && downloading],
-    ['生成业务知识', version || (started && uploading), started && !downloading && !uploading],
+    ...(local
+      ? [['配置本地目录', graph.directoryBound], ['检查并同步图谱', version, started]]
+      : [['下载代码', version || (started && !downloading), started && downloading],
+        ['生成业务知识', version || (started && uploading), started && !downloading && !uploading]]),
     ['上传并发布', version, started && uploading],
   ]
   panel.innerHTML = setup
@@ -139,9 +156,9 @@ export async function mountSystemGraph(panel, { compact = false, setup = false }
       '<div class="tools">' +
       (admin ? button('配置成员与角色', 'tab', 'members') : '') +
       (!hasRepo && admin ? button('绑定代码仓库', 'tab', 'git', 'primary') : '') +
-      (hasRepo && !ownerId && admin ? action('指定知识库管理员', 'create', 'primary') : '') +
+      ((hasRepo || supportsLocal) && !ownerId && admin ? action('指定知识库管理员', 'create', 'primary') : '') +
       (ownerId ? button('查看系统知识库', 'tab', 'graph') : '') +
-      initialize + begin + '</div>' + hint
+      initialize + sourceControls + (local ? update : '') + begin + '</div>' + modeStatus + localDetails + hint
     : compact
     ? '<div class="between"><strong>系统知识库 · ' +
       esc(label) +
@@ -153,14 +170,14 @@ export async function mountSystemGraph(panel, { compact = false, setup = false }
       esc(label) +
       '</strong></div>' +
       (ownerId
-        ? fact('知识库管理员', ownerName) +
+        ? fact('知识库管理员', ownerName) + modeStatus +
           fact('管理员建库服务', online ? '在线' : '离线') +
-          (state.system.repos?.length > 1 ? fact('联合建库', state.system.repos.length + ' 个仓库') +
+          (!local && state.system.repos?.length > 1 ? fact('联合建库', state.system.repos.length + ' 个仓库') +
             state.system.repos.map((r, i) => fact('仓库 ' + (i + 1), (r.name || r.source) + ' · ' + r.branch + ' · ' +
               (graph.commits?.find(c => c.bindingId === r.bindingId)?.sha.slice(0, 12) || '待建库'))).join('') : '') +
           fact('最近检查', formatTime(graph.checkedAt)) +
           fact('最近发布', formatTime(graph.updatedAt)) +
-          fact('自动更新', '每天 00:00（北京时间）') +
+          (local ? localDetails : fact('自动更新', '每天 00:00（北京时间）')) +
           (stats
             ? fact(
                 '业务覆盖',
@@ -168,18 +185,18 @@ export async function mountSystemGraph(panel, { compact = false, setup = false }
               )
             : '') +
           (progress ? '<p class="muted">' + esc(progress) + '</p>' : '') +
-          (owner && desktop && hasRepo && !online && enabled && !hint
+          (!local && owner && desktop && hasRepo && !online && enabled && !hint
             ? '<p class="muted">请在 DSH 确认建库模型。若持续离线，请检查插件版本和本机模型登录状态。</p>'
             : '') +
           hint
         : '<p class="muted">' +
-          (hasRepo ? '创建后由知识库管理员在 DSH 中初始化。' : '请先绑定代码仓库。') +
+          (hasRepo || supportsLocal ? '指定管理员后，在 DSH 中选择知识库建设方式。' : '请先绑定代码仓库。') +
           '</p>') +
       '<div class="tools">' +
-      (!ownerId && admin && hasRepo ? action('创建知识库', 'create', 'primary') : '') +
+      (!ownerId && admin && (hasRepo || supportsLocal) ? action('创建知识库', 'create', 'primary') : '') +
       (ownerId && admin ? action('移交管理员', 'owner') + action(enabled ? '停用' : '启用', 'enabled') : '') +
-      initialize + begin +
-      (owner && hasRepo && enabled && version && !busy ? action('全量重建', 'rebuild') : '') +
+      initialize + sourceControls + begin +
+      (!local && owner && hasRepo && enabled && version && !busy ? action('全量重建', 'rebuild') : '') +
       (owner && busy ? action('取消任务', 'cancel') : '') +
       (owner && enabled && versions?.some((entry) => entry !== version)
         ? action('回滚版本', 'rollback')
@@ -188,7 +205,7 @@ export async function mountSystemGraph(panel, { compact = false, setup = false }
       (ownerId ? action('更新记录', 'jobs') : '') +
       action('刷新状态', 'reload') +
       '</div><div data-graph-jobs></div>'
-  if (!compact) panel.insertAdjacentHTML('beforeend', sharedProgress(job))
+  if (!compact && !local) panel.insertAdjacentHTML('beforeend', sharedProgress(job))
   panel.insertAdjacentHTML('beforeend', '<p data-graph-message role="status" hidden></p>')
   const show = (content, error = false) => {
     const message = $('[data-graph-message]', panel)
@@ -203,6 +220,39 @@ export async function mountSystemGraph(panel, { compact = false, setup = false }
     owner: () => chooseOwner('移交知识库管理员', path + '/owner'),
     enabled: () => change('enabled', { enabled: !enabled }),
     update: () => change('update'),
+    directory: async () => {
+      if (!desktop) return desktopGuide('同步本地知识库', '系统管理 › 系统知识库')
+      const request = (action, directory) => api(directoryPath, { action, directory, modeRevision: graph.modeRevision })
+      // Confirm this desktop intercepts the route before sending a private path.
+      const saved = await request('read').catch(error => {
+        if (error.status === 404) throw Error('请升级支持本地知识库同步的 Vibe 桌面插件。')
+        throw error
+      })
+      if (!panel.isConnected) return
+      modal(
+        local ? '配置本地知识库目录' : '同步本地知识库',
+        '<p>输入 Claude Code 生成的 UA 图谱目录或项目根目录。</p>' +
+        '<label>本地目录<input name="directory" required value="' + esc(saved?.directory ?? '') + '"></label>' +
+        (local ? '' : '<p>启用后停止下载代码建库，已发布版本可继续使用。</p>'),
+        '保存并检查更新',
+        async ({ directory }) => {
+          await request('save', directory.trim())
+          return '正在检查本地知识库'
+        },
+      )
+    },
+    repository: () => {
+      if (!hasRepo) throw Error('请先绑定代码仓库，再切换建设方式。')
+      modal(
+        '切换为下载代码建库',
+        '<p>将停止检查本地目录。已发布版本可继续使用，切换后请在 DSH 确认建库模型。</p>',
+        '确认切换',
+        async () => {
+          await api(path + '/mode', { mode: 'repository', modeRevision: graph.modeRevision })
+          return '已切换为下载代码建库'
+        },
+      )
+    },
     initialize: async () => {
       if (!desktop) return desktopGuide('下载代码并初始化', '系统管理 › 系统知识库')
       const environmentPath = path.replace(/graph$/, 'local/graph-environment')
@@ -257,7 +307,9 @@ export async function mountSystemGraph(panel, { compact = false, setup = false }
               (entry) =>
                 '<li>' +
                 esc(
-                  [formatTime(entry.createdAt), triggers[entry.trigger], states[entry.status], entry.stage]
+                  [formatTime(entry.createdAt),
+                    entry.trigger === 'scheduled' && (entry.mode ?? graph.mode) === 'local' ? '历史定时检查' : triggers[entry.trigger],
+                    states[entry.status], entry.stage]
                     .filter(Boolean)
                     .join(' · '),
                 ) +

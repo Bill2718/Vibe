@@ -54,7 +54,7 @@
 | primary | bindingId | 将指定绑定设为主仓库 |
 | remove | bindingId | 移除绑定，保留历史。存在其他绑定时须先切换主仓库 |
 
-Git 读写由各仓库校验本机 Git 身份。增删或换绑时重置联合图谱，技术阶段授权按 bindingId 隔离。普通开发登记可选任一有效绑定，每条记录对应一个提交。AI 会话联合分析所有已授权仓库，编码目标为首个获开发授权的绑定。
+Git 读写由各仓库校验本机 Git 身份。仅下载建库模式在增删或换绑时重置联合图谱，技术阶段授权按 bindingId 隔离。普通开发登记可选任一有效绑定，每条记录对应一个提交。AI 会话联合分析所有已授权仓库，编码目标为首个获开发授权的绑定。
 
 管理设置的 repositoryScopes 以绑定 ID 为键，含 directories、design 和 development。两种技术会话的范围接口返回 repositories 数组，每项含 bindingId 和该阶段的 directories，空数组表示未授权。多仓库代码证据的 commits 按授权仓库顺序给出 bindingId 和 sha。每条引用含 bindingId、仓内相对路径 path 和行号 from、to。服务按仓逐项复核授权，拒绝遗漏基线、跨仓借用目录和失效会话。
 
@@ -199,15 +199,19 @@ Git 在当前用户的电脑上运行，远端认证使用个人 Git 凭据。�
 | 路径 | 权限和行为 |
 |---|---|
 | GET graph、graph/jobs、graph/jobs/{id} | 系统成员读取状态、最近 50 个任务或单次任务，不返回原始图谱和工作目录 |
-| graph、graph/owner | 系统管理员提交 ownerId 创建或移交。移交后在有可用版时自动安排重建 |
+| graph、graph/owner | 系统管理员提交 ownerId 创建或移交。无需绑定 Git。下载模式移交后在有可用版时自动安排重建，本地模式移交后新管理员须重新配置目录 |
 | graph/enabled、graph/aliases | 系统管理员提交 enabled 启停，或提交 term、aliases 配置同义词 |
 | GET 和 POST local/graph-environment | 仅 DSH 桌面，管理员检查本机环境，确认时提交 bindingId 并探测模型 |
+| POST local/graph-directory | 仅桌面指定管理员，action 为 read、check 或 save。check 和 save 提交 directory 绝对路径。save 带 modeRevision，保存后立即同步。路径仅在插件处理 |
+| graph/mode | 知识库管理员提交 mode（local 或 repository）和当前 modeRevision。本地绑定传随机 UUID binding。任务未结束时禁止切换。GET graph 返回 mode、modeRevision、directoryBound 和已发布版本来源 versionMode |
 | graph/runner | 当前知识库管理员提交 bindingId，多仓库还需按顺序提交全部 bindingIds，启用本系统内置执行器。移交或换绑失效 |
-| graph/update | 任一系统成员发起立即更新。重复触发返回现有任务，运行中合并为一次后续检查 |
+| graph/update | 发布后，任一系统成员可手动发起更新。本地模式仅在保存并检查更新或点击检查更新时执行，结果显示两份图谱中的变更文件数。重复触发返回现有任务，下载模式运行中合并为一次后续检查，本地同步合并到当前任务 |
 | graph/initialize、graph/rebuild、graph/cancel、graph/rollback | 知识库管理员操作。回滚需提交 version |
 | graph/search、graph/workflow、graph/rules、graph/related | 需求人员提交 version、base、可选 num 和 query。查询使用业务词，展开使用节点编号。响应包含 hits、warnings、version、ticket |
 | records | 原生需求会话随草稿提交 graph 对象，包含 version 和本轮 tickets。凭据有效期一小时，至少含一次 search。事务内复查登录、角色、维护人、需求基线和生效图谱版本。手工需求可省略 graph |
 | manage/analysis | 传 bindingId 选择仓库，省略时兼容主仓库。管理员配置该仓库的技术阶段目录，使用 design 和 development 分别开通用途。非空 directories 最多 24 项且须提交 deepseek=true。需求会话不读取此范围 |
+
+本地模式使用 me 中仅向管理员返回的 graphDirectoryBinding 匹配本机目录，领取和执行时携带 binding。上传时提交业务图谱、两图一致的 sha 及内容摘要 digest，无需 Git 绑定清单。详见[同步说明](guide/local-graph-sync.md)。
 
 管理员插件沿用登录会话向 `/vibe/api/graph-agent/heartbeat` 与 `claim` 提交 sid。claim 返回 job 或 null。任务中的 lease 是一次性任务租约。同一账号多端登录只有一个进程能领取同一任务。无需注册设备。续租、候选上传、完成、失败分别向 `graph-agent/jobs/{id}/progress`、`upload`、`complete`、`fail` 提交 sid 和 lease，附带相应 stage、graph 与 sha、unchanged 或 reason。图谱上传 JSON 上限 12 MiB，其余 JSON 请求沿用 512 KiB。失去授权或租约失效时不能继续发布。
 

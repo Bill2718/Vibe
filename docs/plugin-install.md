@@ -1,6 +1,6 @@
 # Vibe 桌面插件安装
 
-普通用户安装 DeepSeek Harness 桌面版和本插件即可。知识库管理员还需要本机 Node.js 24 或以上版本、获准处理代码的桌面默认模型和 Git。无需另装 npm、pnpm 或 UA。设计、开发、测试人员访问仓库时也需要 Git。维护插件所用的构建工具不需要在用户电脑上安装。
+普通用户安装 DeepSeek Harness 桌面版和本插件即可。[本地知识库同步](guide/local-graph-sync.md)只需已生成的两份 UA 图谱。使用下载建库的知识库管理员还需要本机 Node.js 24 或以上版本、获准处理代码的桌面默认模型和 Git。无需另装 npm、pnpm 或 UA。设计、开发、测试人员访问仓库时也需要 Git。维护插件所用的构建工具不需要在用户电脑上安装。
 
 内置建库引擎只使用 PATH 中可加载 UA 的本机 Node.js 24 或以上版本，跳过 DSH 自带的运行时。Windows 可在 CMD 执行 `where node` 及 `node -v`。调整 PATH 后须完全重启 DSH。确认建库时可查看实际使用的 Node.js 来源和版本。
 
@@ -14,7 +14,7 @@ Web 和桌面插件按相同角色权限显示需求、方案、开发和测试�
 
 DSH 会链接这个本地目录，安装后请保留整个解压目录。已安装的用户无需重复安装。升级前先在 DSH 卸载旧版，再添加新版目录。管理员首次建库时确认模型获准处理源码。访问服务、Git 远端及模型仍需要相应网络和权限。
 
-建库管理员请准备 Python 3.10 或更高版本，UA 标准合并脚本会用到它。Windows 在 PowerShell 运行 `python --version` 或 `py -3 --version`，调整 PATH 后完全退出并重启桌面端。安装插件和扫描本身不需要 Python。
+使用内置引擎的建库管理员请准备 Python 3.10 或更高版本，UA 标准合并脚本会用到它。Windows 在 PowerShell 运行 `python --version` 或 `py -3 --version`，调整 PATH 后完全退出并重启桌面端。安装插件和扫描本身不需要 Python。
 
 ## 工具与子任务
 

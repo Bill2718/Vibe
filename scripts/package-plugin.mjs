@@ -101,6 +101,7 @@ try {
     'server/snapshot.mjs',
     'node_modules/typescript',
     'docs/graph-worker.md',
+    'docs/guide/local-graph-sync.md',
     'docs/guide/code-delivery.md',
     'docs/guide/testing.md',
   ])

@@ -20,7 +20,7 @@ const summary = z.strictObject({
   batch: z.strictObject({ done: count, batches: count.positive(), files: count, total: count.positive(), reused: count }).optional(),
 }).refine(s => (!s.batch || (s.batch.done <= s.batch.batches && s.batch.files <= s.batch.total &&
   s.batch.reused <= s.batch.done)) && (!s.git || s.git.count <= s.git.total))
-const publicJob = 'id,status,stage,trigger,progress,created AS "createdAt",finished AS "finishedAt"'
+const publicJob = 'id,source_mode AS mode,status,stage,trigger,progress,created AS "createdAt",finished AS "finishedAt"'
 const snapshots = new Map<string, Graph>()
 const stageNames = {
   sync: '同步代码',
@@ -53,6 +53,7 @@ async function cancel(c: PoolClient, sid: number) {
   )
 }
 export async function resetGraph(c: PoolClient, sid: number) {
+  if ((await c.query("SELECT 1 FROM system_graphs WHERE sid=$1 AND mode='local'", [sid])).rowCount) return
   await invalidateGraphTasks(c, sid)
   await c.query('DELETE FROM graph_tickets WHERE sid=$1', [sid])
   await c.query('DELETE FROM graph_aliases WHERE sid=$1', [sid])
@@ -65,12 +66,12 @@ async function enqueue(c: PoolClient, sid: number, actor: number | null, trigger
     rows: [existing],
   } = await c.query(`SELECT ${publicJob} FROM graph_jobs WHERE sid=$1 AND ${active}`, [sid])
   if (existing) {
-    if (existing.status === 'running' && ['scheduled', 'update'].includes(trigger))
+    if (existing.mode !== 'local' && existing.status === 'running' && ['scheduled', 'update'].includes(trigger))
       await c.query('UPDATE graph_jobs SET rerun=true WHERE id=$1', [existing.id])
     return existing
   }
   return (
-    await c.query(`INSERT INTO graph_jobs(sid,actor,trigger) VALUES($1,$2,$3) RETURNING ${publicJob}`, [
+    await c.query(`INSERT INTO graph_jobs(sid,actor,trigger,source_mode) SELECT sid,$2,$3,mode FROM system_graphs WHERE sid=$1 RETURNING ${publicJob}`, [
       sid,
       actor,
       trigger,
@@ -78,18 +79,19 @@ async function enqueue(c: PoolClient, sid: number, actor: number | null, trigger
   ).rows[0]
 }
 export async function scheduleGraphs() {
+  const dueCondition = `mode='repository' AND version IS NOT NULL AND scheduled_on<${today}`
   await db.query('DELETE FROM graph_tickets WHERE expires<=now()')
   await db.query(
     "UPDATE graph_jobs SET status='queued',stage='等待管理员重新领取',progress=NULL,lease=NULL,candidate=NULL,sha=NULL WHERE status='running' AND expires<=now()",
   )
   const due = await db.query(
-    `SELECT sid FROM system_graphs JOIN systems ON systems.id=sid WHERE systems.enabled AND system_graphs.enabled AND version IS NOT NULL AND scheduled_on<${today}`,
+    `SELECT sid FROM system_graphs JOIN systems ON systems.id=sid WHERE systems.enabled AND system_graphs.enabled AND ${dueCondition}`,
   )
   for (const { sid } of due.rows)
     await transaction(async (c) => {
       if (!(await c.query('SELECT 1 FROM systems WHERE id=$1 AND enabled FOR UPDATE', [sid])).rowCount) return
       const result = await c.query(
-        `UPDATE system_graphs SET scheduled_on=${today} WHERE sid=$1 AND enabled AND version IS NOT NULL AND scheduled_on<${today}`,
+        `UPDATE system_graphs SET scheduled_on=${today} WHERE sid=$1 AND enabled AND ${dueCondition}`,
         [sid],
       )
       if (result.rowCount) await enqueue(c, sid, null, 'scheduled')
@@ -100,7 +102,8 @@ async function graphStatus(c: PoolClient, sid: number) {
     rows: [row],
   } = await c.query(
     `SELECT g.owner_id AS "ownerId",u.name AS "ownerName",g.enabled,g.version,g.runner_enabled AS "runnerEnabled",
- g.checked_at AS "checkedAt",v.created AS "updatedAt",v.stats,
+ g.mode,g.mode_revision AS "modeRevision",g.directory_binding IS NOT NULL AS "directoryBound",
+ v.source_mode AS "versionMode",g.checked_at AS "checkedAt",v.created AS "updatedAt",v.stats,
  coalesce(g.owner_seen>now()-interval '180 seconds',false) AS online,
  ARRAY(SELECT version FROM graph_versions WHERE sid=g.sid ORDER BY version DESC) AS versions
  FROM system_graphs g JOIN users u ON u.id=g.owner_id
@@ -134,7 +137,6 @@ async function manage(c: PoolClient, sid: number, uid: number, action: string, b
   check(system.enabled, '系统已停用', 409)
   const g = await graphStatus(c, sid)
   if (action === 'create' || action === 'owner') {
-    check(publicRepo(system.repo), '请先绑定代码仓库', 409)
     const owner = id.parse(b.ownerId)
     await eligible(c, sid, owner)
     if (action === 'create') {
@@ -143,8 +145,8 @@ async function manage(c: PoolClient, sid: number, uid: number, action: string, b
     } else {
       check(g && owner !== g.ownerId, '请选择新的管理员', 409)
       await invalidateGraphTasks(c, sid)
-      await c.query('UPDATE system_graphs SET owner_id=$2 WHERE sid=$1', [sid, owner])
-      if (g.enabled && g.version) await enqueue(c, sid, uid, 'rebuild')
+      await c.query('UPDATE system_graphs SET owner_id=$2,directory_binding=NULL,local_digest=NULL,mode_revision=mode_revision+1 WHERE sid=$1', [sid, owner])
+      if (g.mode === 'repository' && g.enabled && g.version && publicRepo(system.repo)) await enqueue(c, sid, uid, 'rebuild')
     }
     await audit(c, uid, sid, 'graph.' + action, { owner })
     return { ok: true }
@@ -171,13 +173,31 @@ async function manage(c: PoolClient, sid: number, uid: number, action: string, b
     return { ok: true }
   }
   if (action === 'update') {
-    check(g.version, '请等待管理员完成初始化', 409)
+    if (g.mode === 'local') check(g.directoryBound && (g.version || uid === g.ownerId), '请由管理员配置本地目录并完成首次同步', 409)
+    else check(g.version && publicRepo(system.repo), '请等待管理员完成初始化', 409)
     return enqueue(c, sid, uid, action)
   }
   check(g.ownerId === uid)
   await eligible(c, sid, uid)
-  await audit(c, uid, sid, 'graph.' + action, {})
+  if (action !== 'mode') await audit(c, uid, sid, 'graph.' + action, {})
+  if (action === 'mode') {
+    const mode = z.enum(['repository', 'local']).parse(b.mode)
+    check(g.modeRevision === b.modeRevision, '建设模式已变更，请刷新页面', 409)
+    check(!(await c.query(`SELECT 1 FROM graph_jobs WHERE sid=$1 AND ${active}`, [sid])).rowCount,
+      '请先取消或完成当前任务', 409)
+    const local = mode === 'local'
+    if (!local) check(g.mode === 'local' && publicRepo(system.repo), '请先绑定代码仓库并检查当前模式', 409)
+    const binding = local ? z.uuid().parse(b.binding) : null
+    await c.query(`UPDATE system_graphs SET mode=$2,mode_revision=mode_revision+1,directory_binding=$3,
+      local_digest=CASE WHEN $2='local' THEN local_digest END,runner_enabled=false,
+      owner_seen=NULL,checked_at=NULL,scheduled_on=${today} WHERE sid=$1`, [sid, mode, binding])
+    await audit(c, uid, sid, 'graph.modeChanged', { mode })
+    if (local) await enqueue(c, sid, uid, 'localSync')
+    else if (g.version) await enqueue(c, sid, uid, 'rebuild')
+    return { ok: true }
+  }
   if (action === 'runner') {
+    check(g.mode === 'repository', '当前使用本地同步', 409)
     const repo = publicRepo(system.repo)
     check(repo && repo.bindingId === b.bindingId, '仓库已更换，请重新检查', 409)
     const ids = publicRepos(system.repo).map(r => r.bindingId)
@@ -193,10 +213,11 @@ async function manage(c: PoolClient, sid: number, uid: number, action: string, b
     const version = id.parse(b.version)
     check(g.versions.includes(version), '版本已失效', 409)
     await cancel(c, sid)
-    await c.query('UPDATE system_graphs SET version=$2 WHERE sid=$1', [sid, version])
+    await c.query('UPDATE system_graphs SET version=$2,local_digest=NULL WHERE sid=$1', [sid, version])
     return { version }
   }
   check(action === 'initialize' || action === 'rebuild', '未知操作', 404)
+  check(g.mode === 'repository' && publicRepo(system.repo), '请确认下载分析模式并绑定代码仓库', 409)
   check((action === 'initialize') === !g.version, '请刷新知识库状态', 409)
   return enqueue(c, sid, uid, action)
 }
@@ -205,28 +226,31 @@ async function agent(c: PoolClient, uid: number, action: string, b: Record<strin
     system = await authorize(c, uid, sid, undefined, true)
   const repo = publicRepo(system.repo)
   await eligible(c, sid, uid)
-  check(repo, '当前账号无建库权限')
   const {
     rows: [g],
   } = await c.query('SELECT * FROM system_graphs WHERE sid=$1 AND owner_id=$2 AND enabled', [sid, uid])
   check(g, '当前账号没有可用的管理授权')
+  const local = g.mode === 'local'
+  if (local) check(g.directory_binding && b.binding === g.directory_binding, '请使用已绑定本地目录的执行端', 409)
+  else check(repo && b.binding === undefined, '请检查仓库和建设模式', 409)
   await c.query('UPDATE system_graphs SET owner_seen=now() WHERE sid=$1', [sid])
   if (action === 'heartbeat') return { ok: true }
   const repos = publicRepos(system.repo)
   if (action === 'claim') {
-    if (repos.length > 1) check(b.multiRepository === true, '请升级支持联合建库的桌面插件', 409)
+    if (!local && repos.length > 1) check(b.multiRepository === true, '请升级支持联合建库的桌面插件', 409)
     const lease = randomUUID()
     const {
       rows: [job],
     } = await c.query(
-      `UPDATE graph_jobs SET status='running',stage='准备同步',progress=NULL,lease=$2,expires=now()+interval '180 seconds',candidate=NULL,sha=NULL
-    WHERE sid=$1 AND (status='queued' OR (status='running' AND expires<=now())) RETURNING id,trigger`,
-      [sid, lease],
+      `UPDATE graph_jobs SET status='running',stage=$3,progress=NULL,lease=$2,expires=now()+interval '180 seconds',candidate=NULL,sha=NULL
+    WHERE sid=$1 AND source_mode=$4 AND (status='queued' OR (status='running' AND expires<=now())) RETURNING id,trigger`,
+      [sid, lease, local ? '检查本地知识库' : '准备同步', g.mode],
     )
     if (!job) return { job: null }
     const {
       rows: [v],
-    } = await c.query('SELECT sha FROM graph_versions WHERE sid=$1 AND version=$2', [sid, g.version])
+    } = await c.query('SELECT sha FROM graph_versions WHERE sid=$1 AND version=$2 AND source_mode=\'repository\'', [sid, g.version])
+    if (local) return { job: { ...job, lease, digest: g.local_digest } }
     return { job: { ...job, lease, repo, repos, sha: v?.sha ?? null } }
   }
   const {
@@ -238,25 +262,36 @@ async function agent(c: PoolClient, uid: number, action: string, b: Record<strin
   check(job, '任务已取消或租约已过期', 409)
   if (action === 'progress') {
     const stage = z.enum(['sync', 'analysis', 'domain', 'validate', 'upload']).parse(b.stage)
+    if (local) check(stage === 'validate' || stage === 'upload', '无效的本地同步阶段', 409)
     const report = summary.optional().parse(b.summary)
     await c.query(`UPDATE graph_jobs SET stage=$2,progress=CASE WHEN $3::jsonb IS NULL THEN NULL
       ELSE $3::jsonb || jsonb_build_object('received',now()) END
       WHERE id=$1 AND candidate IS NULL AND ($3::jsonb IS NULL OR progress IS NULL OR
         (progress->>'elapsed')::int <= ($3::jsonb->>'elapsed')::int)`, [job.id, stageNames[stage], report ?? null])
   } else if (action === 'fail') {
-    const reason = z.enum(['git', 'model', 'validation', 'environment', 'unknown']).parse(b.reason)
+    const reasons: Record<string, string> = local ? {
+      missing: '未找到知识库目录或图谱文件，请检查目录并完成两份图谱生成',
+      invalid: '本地图谱格式无效或文件过大', unstable: '文件正在更新，请稍后重试',
+      mismatch: '两份图谱版本不一致，请重新生成业务图谱', partial: '知识库尚未完整生成',
+      unsafe: '文件访问或安全校验失败，请检查目录权限与内容',
+      validation: '业务图谱校验失败，请检查内容及流程覆盖范围', unknown: '同步中断，请检查网络和登录状态',
+    } : failures
+    const reason = local ? z.enum(['missing','invalid','unstable','mismatch','partial','unsafe','validation','unknown']).parse(b.reason)
+      : z.enum(['git', 'model', 'validation', 'environment', 'unknown']).parse(b.reason)
+    if (local) await c.query('UPDATE system_graphs SET checked_at=now() WHERE sid=$1', [sid])
     await c.query(
       "UPDATE graph_jobs SET status='failed',finished=now(),stage=$2,candidate=NULL,lease=NULL WHERE id=$1",
-      [job.id, failures[reason]],
+      [job.id, reasons[reason]],
     )
   } else if (action === 'upload') {
     const sha = z
       .string()
       .regex(/^[0-9a-f]{40}(?:[0-9a-f]{24})?$/)
       .parse(b.sha)
-    const commits = repos.length === 1 ? [{ bindingId: repo.bindingId, sha }] :
+    const digest = local ? z.string().regex(/^[a-f0-9]{64}:[a-f0-9]{64}$/).parse(b.digest) : undefined
+    const commits = local ? [] : repos.length === 1 ? [{ bindingId: repos[0].bindingId, sha }] :
       z.array(z.strictObject({ bindingId: z.uuid(), sha: z.string().regex(/^[a-f0-9]{40}(?:[a-f0-9]{24})?$/) })).length(repos.length).parse(b.commits)
-    check(repos.every(r => commits.some(item => item.bindingId === r.bindingId)), '仓库提交清单不完整', 409)
+    if (!local) check(repos.every(r => commits.some(item => item.bindingId === r.bindingId)), '仓库提交清单不完整', 409)
     let graph: Graph
     try {
       graph = validateGraph(b.graph)
@@ -265,47 +300,69 @@ async function agent(c: PoolClient, uid: number, action: string, b: Record<strin
     }
     await c.query("UPDATE graph_jobs SET candidate=$2,sha=$3,stage='候选版本已检查' WHERE id=$1", [
       job.id,
-      { graph, commits },
+      { graph, commits, digest },
       sha,
     ])
   } else if (action === 'complete') {
-    const unchanged = z.boolean().parse(b.unchanged)
+    let unchanged = z.boolean().parse(b.unchanged)
     let version = g.version
-    if (unchanged) check(version && ['update', 'scheduled'].includes(job.trigger), '必须上传完整图谱', 409)
-    else {
+    let localDigest = g.local_digest
+    if (unchanged) {
+      const matches = local ? localDigest && b.digest === localDigest : ['update', 'scheduled'].includes(job.trigger)
+      check(version && matches, '必须上传完整图谱', 409)
+    } else {
       const {
         rows: [candidate],
       } = await c.query('SELECT candidate,sha FROM graph_jobs WHERE id=$1', [job.id])
       const graph: Graph = candidate.candidate?.graph ?? candidate.candidate
       check(graph, '请先上传候选版本', 409)
-      const stats = {
-        domains: graph.nodes.filter((n) => n.type === 'domain').length,
-        flows: graph.nodes.filter((n) => n.type === 'flow').length,
-        rules: graph.nodes.reduce((total, n) => total + n.rules.length, 0),
+      if (local) {
+        localDigest = candidate.candidate.digest
+        unchanged = !!(await c.query(`SELECT 1 FROM graph_versions WHERE sid=$1 AND version=$2
+          AND source_mode='local' AND graph=$3::jsonb`, [sid,version,JSON.stringify(graph)])).rowCount
       }
-      const prior = await graphStatus(c, sid)
-      check(
-        job.trigger === 'rebuild' || !prior.stats || stats.flows * 2 >= prior.stats.flows,
-        '业务流程骤减，请核实后执行重建',
-        422,
-      )
-      version = Math.max(g.last_version, g.version ?? 0) + 1
-      await c.query(
-        'INSERT INTO graph_versions(sid,version,graph,stats,sha,digest,commits) VALUES($1,$2,$3,$4,$5,$6,$7)',
-        [sid, version, graph, stats, candidate.sha, hash(JSON.stringify(graph)), JSON.stringify(candidate.candidate.commits ?? [])],
-      )
-      await c.query(
-        'DELETE FROM graph_versions WHERE sid=$1 AND version NOT IN (SELECT version FROM graph_versions WHERE sid=$1 ORDER BY version DESC LIMIT 3)',
-        [sid],
-      )
+      if (!unchanged) {
+        const stats = {
+          domains: graph.nodes.filter((n) => n.type === 'domain').length,
+          flows: graph.nodes.filter((n) => n.type === 'flow').length,
+          rules: graph.nodes.reduce((total, n) => total + n.rules.length, 0),
+        }
+        const prior = await graphStatus(c, sid)
+        check(
+          job.trigger === 'rebuild' || !prior.stats || stats.flows * 2 >= prior.stats.flows,
+          '业务流程骤减，请核实后执行重建',
+          422,
+        )
+        version = Math.max(g.last_version, g.version ?? 0) + 1
+        await c.query(
+          'INSERT INTO graph_versions(sid,version,graph,stats,sha,digest,commits,source_mode) VALUES($1,$2,$3,$4,$5,$6,$7,$8)',
+          [sid, version, graph, stats, candidate.sha, hash(JSON.stringify(graph)), JSON.stringify(candidate.candidate.commits ?? []),g.mode],
+        )
+        await c.query(
+          'DELETE FROM graph_versions WHERE sid=$1 AND version NOT IN (SELECT version FROM graph_versions WHERE sid=$1 ORDER BY version DESC LIMIT 3)',
+          [sid],
+        )
+      }
     }
     await c.query(
-      `UPDATE system_graphs SET version=$2,last_version=greatest(last_version,$2),checked_at=now(),scheduled_on=${today} WHERE sid=$1`,
-      [sid, version],
+      `UPDATE system_graphs SET version=$2,local_digest=$3,last_version=greatest(last_version,$2),checked_at=now(),
+      scheduled_on=${today} WHERE sid=$1`,
+      [sid, version, localDigest],
     )
+    let result = unchanged ? '代码无变化' : '已发布 V' + version
+    if (local) {
+      // The two hashes are ordered as structure, domain. Older clients stored only their combined hash.
+      const previous = g.local_digest?.split(':')
+      const changed = previous?.length === 2
+        ? localDigest.split(':').filter((entry: string, i: number) => entry !== previous[i]).length
+        : g.local_digest === localDigest || g.local_digest === hash(localDigest) ? 0 : 2
+      result = changed === 0 ? '本地知识库暂无更新'
+        : (previous?.length === 1 ? '已重新同步 ' : '已更新 ') + changed + ' 个图谱文件 · ' +
+          (unchanged ? '业务知识无变化' : '已发布 V' + version)
+    }
     await c.query(
       "UPDATE graph_jobs SET status='succeeded',stage=$2,lease=NULL,candidate=NULL,finished=now() WHERE id=$1",
-      [job.id, unchanged ? '代码无变化' : '已发布 V' + version],
+      [job.id, result],
     )
     await audit(c, uid, sid, 'graph.publish', { version, unchanged, jobId })
     if (job.rerun) await enqueue(c, sid, null, 'update')
@@ -439,6 +496,7 @@ export function installGraphs(api: Router) {
         check(!req.params.view, '未知操作', 404)
         const g = await graphStatus(c, sid)
         return {
+          mode: 'repository',
           ownerId: null,
           ownerName: null,
           enabled: false,

@@ -1,9 +1,11 @@
+import { handleDirectory, syncDirectory } from './graph-sync.mjs'
 import { BatchError } from './graph-batches.mjs'
 import { trackBuild, buildDeadline } from './graph-progress.mjs'
 import { graphDiagnostics, GraphGitError } from './graph-diagnostics.mjs'
 import { approval } from './graph-session.mjs'
 import { createHash } from 'node:crypto'
 import { join } from 'node:path'
+import { existsSync } from 'node:fs'
 import { setTimeout as delay } from 'node:timers/promises'
 import { buildGraph, graphRuntime, readGraphWorkerConfig } from './graph-build.mjs'
 
@@ -173,22 +175,36 @@ export function createGraphWorker({ home, graphAgent, getTarget, sessions, fetch
     }
   }
 
+  // A repository analysis can run for hours. Continue polling directory jobs meanwhile.
+  let pollingLocal = false
   async function kick() {
-    if (running) return
+    if (running && pollingLocal) return
     const target = getTarget()
     if (!target || !sessions.size) return
-    running = true
+    const repository = !running
+    if (repository) running = true
+    else pollingLocal = true
     try {
-      const config = await readGraphWorkerConfig(home)
-      if (!config) return
+      const config = repository && await readGraphWorkerConfig(home).catch(() => null)
+      if (!config && !existsSync(join(home, 'graph-directories'))) return
       for (const [key, cookie] of sessions) {
         const member = await api(target, cookie, 'me').catch(() => null)
         if (!member || sessions.get(key) !== cookie || getTarget()?.origin !== target.origin) continue
+        const request = (path, body) => {
+          if (sessions.get(key) !== cookie || getTarget()?.origin !== target.origin) throw Error('登录已变更')
+          return api(target, cookie, path, body)
+        }
+        for (const system of member.systems) {
+          if (system.enabled && system.graphOwner && system.graphMode === 'local')
+            await syncDirectory(home, target.origin, member.user.id, system, request).catch(() => {})
+        }
+        if (!config) continue
         for (const system of member.systems) {
           const sid = system.id
           if (
             !system.enabled ||
             !system.graphOwner ||
+            system.graphMode === 'local' ||
             (config.builtin && !system.graphRunner) ||
             (config.systems && !config.systems.includes(sid))
           )
@@ -238,12 +254,23 @@ export function createGraphWorker({ home, graphAgent, getTarget, sessions, fetch
     } catch {
       // An invalid or absent optional local runner configuration cannot affect DSH.
     } finally {
-      running = false
+      if (repository) running = false
+      else pollingLocal = false
     }
   }
 
   return {
     kick,
+    directory(req, res, key, sid) {
+      const target = getTarget(), cookie = sessions.get(key)
+      return handleDirectory(req, res, {
+        home, sid, origin: target.origin, kick,
+        request: cookie && ((path, body) => {
+          if (sessions.get(key) !== cookie || getTarget()?.origin !== target.origin) throw Error('登录已变更')
+          return api(target, cookie, path, body)
+        }),
+      })
+    },
     snapshot(key) {
       const item = history.get(key)
       return item && item.cookie === sessions.get(key) ? item.jobs : []
@@ -274,6 +301,7 @@ export function createGraphWorker({ home, graphAgent, getTarget, sessions, fetch
       }
     },
     async annotate(target, uid, sid, data, key, cookie) {
+      if (data.mode === 'local' || data.job?.mode === 'local') return
       await diagnostics.annotate(workPath(target, uid, sid), data)
       const job = data.job
       if (!job || sessions.get(key) !== cookie || String(data.ownerId) !== String(uid)) return
