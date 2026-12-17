@@ -7,6 +7,7 @@
 </p>
 
 <p align="center">
+  <a href="#桌面插件下载安装">插件下载安装</a> ·
   <a href="#快速开始">快速开始</a> ·
   <a href="#跟踪一条需求">功能导览</a> ·
   <a href="docs/README.md">文档</a> ·
@@ -16,21 +17,32 @@
 
 Vibe 是可独立部署的研发管理系统。浏览器和 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) 插件使用同一套网页、API 和业务数据。打开一条需求，可以查到测试通过的是哪次开发、使用了哪版方案，以及当时约定的交付日期。切换到甘特图，可以对照整个系统的计划和实际进度。
 
+## 桌面插件下载安装
+
+**[直接下载 Vibe 桌面插件 v0.5.0-rc.2（通用版 ZIP，预发布）](https://github.com/Bill2718/Vibe/releases/download/v0.5.0-rc.2/Vibe-Plugin-0.5.0-rc.2-universal.zip)** · [其他版本](https://github.com/Bill2718/Vibe/releases) · [详细安装与升级说明](docs/plugin-install.md)
+
+适用于已部署同版本 Vibe 服务的团队。请先安装 DeepSeek Harness（DSH）桌面版，并向管理员获取服务地址。插件已包含四个 Skills。
+
+1. **完整解压** ZIP 到固定目录。安装后请保留整个解压目录。
+2. **添加插件**。打开 DSH 左侧「插件 → 添加插件」，粘贴解压后 `plugin` 子目录的完整路径。选对目录后，应能看到 `package.json`、`host.mjs` 和 `cordis.patch.yml`。
+3. **安装并启用**。点击「安装」，确认插件名称为 `@vibe/workbench`，再点「立即启用」。
+4. **连接服务**。从侧栏打开「Vibe 工作台」，粘贴管理员提供的 HTTPS 地址，点击「保存并连接」后登录。
+
 ![设备运维系统甘特图，按需求展开分析、设计、开发和测试四个阶段](docs/acceptance/screens/gantt.png)
 
 <p align="center"><a href="docs/acceptance/screens/gantt-detail.png">查看改期前后</a> · <a href="docs/acceptance/screens/gantt-week.png">按周总览</a> · <a href="docs/acceptance/README.md">更多实测截图</a></p>
 
 ## 下载和安装
 
-从 [GitHub 最新发布](https://github.com/Bill2718/Vibe/releases/latest) 下载同一版本的文件。团队只需部署一套共享服务。
+从 [GitHub Releases](https://github.com/Bill2718/Vibe/releases) 下载与服务端版本匹配的文件。团队只需部署一套共享服务。
 
 | 使用场景 | 下载文件 | 安装说明 |
 | --- | --- | --- |
 | 服务器部署、二次开发 | Vibe-DSH 完整包 | [部署应用和 PostgreSQL](docs/deployment.md#服务器部署) |
-| 员工电脑接入已有服务 | Vibe-Plugin 桌面包，已包含四个 Skills | [安装插件并登录](docs/deployment.md#安装-dsh-插件) |
+| 员工电脑接入已有服务 | Vibe-Plugin 桌面包，已包含四个 Skills | [下载插件并登录](#桌面插件下载安装) |
 | 阅读或复用技能 | Vibe-Skills 精简包 | [技能清单和依赖](plugin/skills/README.md) |
 
-新电脑先从图标启动一次桌面 DSH，看到工作区后完全退出，再安装插件。升级请先备份并更新服务，再更新桌面插件。已安装插件的用户从图标启动 DSH，填写服务地址即可，无需手动设置开关或重复安装 Skills。
+升级时请先备份并更新共享服务，再按[升级说明](docs/plugin-install.md)更新桌面插件。
 
 ## 快速开始
 
