@@ -20,7 +20,15 @@ out=$(cd "$out" && pwd)
 stage=$(mktemp -d "$out/.build.XXXXXXXX")
 trap 'rm -rf -- "$stage"' EXIT
 build="vibe-offline-builder:$tag"
-docker buildx build --platform linux/amd64 --load -t "$build" -f deploy/Dockerfile .
+build_args=(--platform linux/amd64 --load -t "$build" -f deploy/Dockerfile)
+if [[ -n ${VIBE_BUILD_CACHE:-} ]]; then
+  if [[ -f "$VIBE_BUILD_CACHE/index.json" ]]; then
+    build_args+=(--cache-from "type=local,src=$VIBE_BUILD_CACHE")
+  else
+    build_args+=(--cache-to "type=local,dest=$VIBE_BUILD_CACHE,mode=max")
+  fi
+fi
+docker buildx build "${build_args[@]}" .
 docker run --rm --platform linux/amd64 --user 0:0 --network none \
   -v "$PWD/deploy/offline:/pack:ro" "$build" sh /pack/export.sh > "$stage/dist.tar.gz"
 printf '%s\n' "$tag" > "$stage/IMAGE_TAG"

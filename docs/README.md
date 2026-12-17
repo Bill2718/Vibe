@@ -44,7 +44,7 @@
 
 ## 设计资料
 
-[系统知识库接入设计 v0.1（评审稿）](Vibe-系统知识库接入设计-v0.1.md)
+[历版产品、Skills 与知识库设计稿](design/README.md) · [管理版 0.4 验收记录](acceptance/management-0.4.md)
 
 [DSH 原生 Session 与共享服务评审](review/dsh-flow/review-v2.md) · [早期三阶段演练](review/dsh-flow/index.html)
 

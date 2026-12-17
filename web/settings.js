@@ -11,7 +11,7 @@ import {
   empty,
   field,
   modal,
-  notify,
+  notify, desktopGuide,
   table,
   date,
 } from './ui.js'
@@ -42,6 +42,7 @@ function showLocalCopy(container, copy) {
   container.localPath = copy?.path
 }
 async function localCopy(action) {
+  if (!s.localGit) return desktopGuide(action === 'sync' ? '同步代码' : '下载代码', '系统管理 › 代码仓库')
   const container = $('#local-copy')
   const { bindingId } = currentRepo()
   container.innerHTML =
@@ -148,7 +149,8 @@ export function settings() {
             (a.enabled
                 ? '请打开 DSH 桌面插件，使用本机 Git 凭据下载或同步代码。'
                 : '启用系统后可下载代码。') +
-            '</p>') +
+            '</p>' + (a.enabled ? '<div class="tools">' + button('下载代码','localDownload','','soft') +
+              button('同步代码','localSync','','soft') + '</div>' : '')) +
         '</section>'
       : empty(
           '尚未绑定仓库',

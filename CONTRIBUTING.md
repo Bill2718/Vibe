@@ -55,6 +55,18 @@ node tests/gantt.mjs
 - 公开行为变化时，同步更新[使用指南](docs/README.md)。接口或数据模型变化时，对照[接口约定](docs/management.md)、[数据库迁移](server/migrations)和相关测试。
 - 核对暂存内容，排除本机账号、日志、仓库副本、业务附件、输出包和生成文件。参见[数据与安全](SECURITY.md)。
 
+## GitHub 手动预发布
+
+[发布工作流](.github/workflows/release.yml) 合入默认分支后，在 Actions → Vibe release → Run workflow 选择 main。普通 push、PR 和标签不会触发。仅支持公开的 Bill2718/Vibe 和标准 Ubuntu Runner。保留 GitHub 默认的每仓库 10 GB 免费缓存上限，不提高额度，不使用 Actions Artifacts、付费 Runner 或外部 AI 服务。
+
+- 默认仅演练。检查运行摘要中的候选标签、打包范围和 SHA256。演练结束不保留安装包，不创建标签或 Release。
+- 需要交付时勾选「验收通过后创建 GitHub 预发布」。发布前在本机完成相关 DSH 集成测试，检查 README 固定版本链接和数据库升级说明。工作流不回写 main，不自动生成独立 DBA 升级脚本。
+- 按当前 package.json 版本递增 offline 序号。服务端、插件分别与最近含相应 ZIP 的已发布版本比较。普通说明文档和测试变化跳过打包，包内文档会触发相应构建。未知路径、共享依赖或无法确认基线时保守重建。需要两个新包时勾选「强制重建服务端和插件」。
+- 两类包在同一台机器上并行构建。服务端从检出目录和 GitHub 同提交源码 ZIP 分别构建并禁网验收，插件解压后验证安装、升级和解析器。发布说明链接到未变化的旧包，校验时使用各自所在版本的 SHA256SUMS。
+- 发布前和草稿回下载校验后分别核对 main 提交。遇到新提交或校验失败即停止，可能留下未公开草稿。排查后从 main 重新运行，已有草稿占用的序号自动跳过。不会覆盖旧版本，也不会替换稳定版 Latest。
+
+在本地用 `node tests/release-plan.mjs` 检查打包范围，用 `bash tests/release-publish.sh` 模拟发布失败和成功路径。两者都不会访问 GitHub。
+
 ## 服务端离线发布
 
 1. 按[源码打包](docs/build-dist.md)从干净的发布提交构建。默认只交付本次 `output/releases/<标签>/` 中的 Dist ZIP 和 SHA256SUMS。自定义 `VIBE_OFFLINE_OUT` 现在指向放置 ZIP 和校验文件的空目录，使用旧路径的流水线需同步调整。

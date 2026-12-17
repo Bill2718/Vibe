@@ -10,7 +10,17 @@ import { searchGraph, validateGraph, type Graph } from './graph-search.ts'
 const hash = (raw: string) => createHash('sha256').update(raw).digest('hex')
 const today = "(now() AT TIME ZONE 'Asia/Shanghai')::date"
 const active = "status IN ('queued','running')"
-const publicJob = 'id,status,stage,trigger,created AS "createdAt",finished AS "finishedAt"'
+// Only counters and enumerated stages may cross the desktop boundary.
+const count = z.number().int().min(0).max(2147483647)
+const summary = z.strictObject({
+  phase: z.enum(['prepare','sync','checkout','analysis','domain','validate','upload']),
+  elapsed: count, idle: count, replies: count, tools: count, running: count, tasks: count,
+  files: count.optional(), eta: count.optional(), timeout: count.optional(),
+  git: z.strictObject({ percent: count.max(100), count, total: count.positive() }).optional(),
+  batch: z.strictObject({ done: count, batches: count.positive(), files: count, total: count.positive(), reused: count }).optional(),
+}).refine(s => (!s.batch || (s.batch.done <= s.batch.batches && s.batch.files <= s.batch.total &&
+  s.batch.reused <= s.batch.done)) && (!s.git || s.git.count <= s.git.total))
+const publicJob = 'id,status,stage,trigger,progress,created AS "createdAt",finished AS "finishedAt"'
 const snapshots = new Map<string, Graph>()
 const stageNames = {
   sync: '同步代码',
@@ -70,7 +80,7 @@ async function enqueue(c: PoolClient, sid: number, actor: number | null, trigger
 export async function scheduleGraphs() {
   await db.query('DELETE FROM graph_tickets WHERE expires<=now()')
   await db.query(
-    "UPDATE graph_jobs SET status='queued',stage='等待管理员重新领取',lease=NULL,candidate=NULL,sha=NULL WHERE status='running' AND expires<=now()",
+    "UPDATE graph_jobs SET status='queued',stage='等待管理员重新领取',progress=NULL,lease=NULL,candidate=NULL,sha=NULL WHERE status='running' AND expires<=now()",
   )
   const due = await db.query(
     `SELECT sid FROM system_graphs JOIN systems ON systems.id=sid WHERE systems.enabled AND system_graphs.enabled AND version IS NOT NULL AND scheduled_on<${today}`,
@@ -209,7 +219,7 @@ async function agent(c: PoolClient, uid: number, action: string, b: Record<strin
     const {
       rows: [job],
     } = await c.query(
-      `UPDATE graph_jobs SET status='running',stage='准备同步',lease=$2,expires=now()+interval '180 seconds',candidate=NULL,sha=NULL
+      `UPDATE graph_jobs SET status='running',stage='准备同步',progress=NULL,lease=$2,expires=now()+interval '180 seconds',candidate=NULL,sha=NULL
     WHERE sid=$1 AND (status='queued' OR (status='running' AND expires<=now())) RETURNING id,trigger`,
       [sid, lease],
     )
@@ -228,7 +238,11 @@ async function agent(c: PoolClient, uid: number, action: string, b: Record<strin
   check(job, '任务已取消或租约已过期', 409)
   if (action === 'progress') {
     const stage = z.enum(['sync', 'analysis', 'domain', 'validate', 'upload']).parse(b.stage)
-    await c.query('UPDATE graph_jobs SET stage=$2 WHERE id=$1', [job.id, stageNames[stage]])
+    const report = summary.optional().parse(b.summary)
+    await c.query(`UPDATE graph_jobs SET stage=$2,progress=CASE WHEN $3::jsonb IS NULL THEN NULL
+      ELSE $3::jsonb || jsonb_build_object('received',now()) END
+      WHERE id=$1 AND candidate IS NULL AND ($3::jsonb IS NULL OR progress IS NULL OR
+        (progress->>'elapsed')::int <= ($3::jsonb->>'elapsed')::int)`, [job.id, stageNames[stage], report ?? null])
   } else if (action === 'fail') {
     const reason = z.enum(['git', 'model', 'validation', 'environment', 'unknown']).parse(b.reason)
     await c.query(

@@ -22,7 +22,7 @@ import {
   dlg,
   table,
   date,
-  feedback,
+  feedback, desktopGuide,
 } from './ui.js'
 import {
   current,
@@ -235,7 +235,7 @@ function row(g, k) {
     return [
       ...columns,
       esc(req.proposer_name ?? req.author),
-      link(req) + (s.nativeSessions && s.system.graphVersion && can('req') && (s.user.root || s.user.id === (req.maintainer ?? req.uid))
+      link(req) + (s.system.graphVersion && can('req') && (s.user.root || s.user.id === (req.maintainer ?? req.uid))
         ? ' ' + button('AI 编辑需求','aiReq',req.id) : ''),
       downstream,
       dev ? button(dev.version + ' 次', 'detail', dev.id, revision(dev)) : code,
@@ -254,13 +254,13 @@ function row(g, k) {
       ref(design, req),
       esc(design?.author || '—'),
       updated,
-      (s.nativeSessions && can('design')
+      (can('design')
         ? button(design?'AI 编辑方案':'AI 新建方案','aiDesign',num+':'+(design?.parent??req.id))+
           (design && design.parent!==req.id ? button('按需求 '+tag(req)+' 修订','aiDesign',num+':'+req.id) : '')+' '
         : '')+action,
     ]
   const stamp = g[k] ? '<time>' + date(g[k].created, true) + '</time>' : '—'
-  const development = s.nativeDevelopment && can('dev') && design ? (
+  const development = can('dev') && design ? (
     (k==='devDesign'||!g.devDesign ? button(g.devDesign?'AI 修订开发设计':'AI 开发设计','aiDev',num+':'+(g.devDesign?.parent??design.id))+' ' : '')+
     (k==='devDesign' && g.devDesign && g.devDesign.parent!==design.id? button('按方案 '+tag(design)+' 修订','aiDev',num+':'+design.id)+' ':'')+
     (g.devDesign ? button('AI 编码与自测','aiDev',num+':'+g.devDesign.parent+':code')+' ':'')
@@ -308,8 +308,8 @@ export function board() {
   const names = new Map(rows.map((g) => [g.req.proposer ?? g.req.uid, g.req.proposer_name ?? g.req.author]))
   const tools =
     k === 'req'
-      ? (s.nativeSessions && s.system.graphVersion ? button('AI 新建需求','aiReq','0','primary') : '') +
-        button('新建需求', 'edit', 'req:0', s.nativeSessions && s.system.graphVersion ? 'soft' : 'primary')
+      ? (s.system.graphVersion ? button('AI 新建需求','aiReq','0','primary') : '') +
+        button('新建需求', 'edit', 'req:0', s.system.graphVersion ? 'soft' : 'primary')
       : button(forms[k].action, 'choose', k, 'primary')
   const available = can(stageOf(k)) && (k === 'req' || rows.some((g) => !forms[k].edit || !g[k]))
   $('#metrics').innerHTML = overview(rows, k, f.scope)
@@ -629,11 +629,11 @@ async function detail(id, compareId) {
   const compared = spec.edit && list.length > 1
   const pair = last.id + ':' + (r === last ? list[1]?.id : r.id)
   const handoff = {
-    req: !s.nativeSessions && can('design') && !scheme
+    req: can('design') && !scheme
       ? button('开始方案设计', 'handoff', 'design:' + num + ':' + r.id, 'primary') : '',
-    design: !s.nativeDevelopment && can('dev') && !latest(num, 'devDesign')
+    design: can('dev') && !latest(num, 'devDesign')
       ? button('开始开发设计', 'handoff', 'devDesign:' + num + ':' + r.id, 'primary') : '',
-    devDesign: can('dev') && !s.nativeDevelopment
+    devDesign: can('dev')
       ? button('登记开发', 'handoff', 'dev:' + num + ':' + r.id, 'primary') : '',
     dev: can('test') ? button('开始测试', 'handoff', 'test:' + num + ':' + r.id, 'primary') : '',
     test: '',
@@ -641,15 +641,15 @@ async function detail(id, compareId) {
   const actions = base
     ? button('返回' + spec.name, 'detail', r.id, 'soft')
     : (compared ? button('版本对比', 'diff', pair, editable ? 'soft' : 'primary') : '') +
-      (k==='design' && s.nativeDevelopment && can('dev')
+      (k==='design' && can('dev')
         ? button(latest(num,'devDesign')?'按此方案修订开发设计':'AI 开发设计','aiDev',num+':'+r.id,'soft') : '')+
-      (k==='devDesign' && r===last && s.nativeDevelopment && can('dev')
+      (k==='devDesign' && r===last && can('dev')
         ? button('AI 编码与自测','aiDev',num+':'+r.parent+':code','soft') : '')+
-      (editable && k === 'design' && s.nativeSessions ? button('AI 编辑方案','aiDesign',num+':'+r.parent,'soft') : '') +
-      (k === 'req' && can('design') && s.nativeSessions
+      (editable && k === 'design' ? button('AI 编辑方案','aiDesign',num+':'+r.parent,'soft') : '') +
+      (k === 'req' && can('design')
         ? button(!scheme ? 'AI 新建方案' : scheme.parent === r.id ? 'AI 编辑方案' : '按需求 '+tag(r)+' 修订方案',
           'aiDesign',num+':'+r.id,'soft') : '') +
-      (editable && k === 'req' && s.nativeSessions && s.system.graphVersion ? button('AI 编辑需求','aiReq',r.id,'soft') : '') +
+      (editable && k === 'req' && s.system.graphVersion ? button('AI 编辑需求','aiReq',r.id,'soft') : '') +
       (editable ? button(spec.edit, 'edit', k + ':' + num, 'primary') : '') + handoff
   reader.innerHTML = `<div class="headline"><div class="frame docnav">
  <div class="breadcrumbs">${button(s.system.name, 'back')}<span>›</span>${button(menus[s.page], 'back')}<span>›</span>${base ? link(r, number(num)) + '<span>›</span>' : ''}<b>${base ? '版本对比' : spec.name}</b></div>
@@ -962,7 +962,7 @@ async function edit(key, preferredParent) {
       cls: k === 'dev' ? 'wide editor' : source ? 'wide editor rich' : 'editor rich',
       focus: source ? '#inputs textarea' : '[name=title]',
       extra:
-        (k === 'req' && s.nativeSessions && s.system.graphVersion
+        (k === 'req' && s.system.graphVersion
           ? button('在 DSH 中另开分析会话', 'aiReq', last?.id ?? 0, 'soft')
           : '') +
         (k === 'design' && source && s.analysisEnabled
@@ -1135,6 +1135,8 @@ export const docActions = {
     if (opening) return
     const row = Number(id) ? s.byId.get(Number(id)) : null
     if (Number(id) && !row) throw Error('请刷新后再编辑')
+    if (!(design?.development ? s.nativeDevelopment : s.nativeSessions))
+      return desktopGuide(btn.textContent, design?.development ? '代码开发' : design ? '方案设计' : '需求管理', design?.num || row?.num)
     opening = btn.disabled = true
     const original = btn.textContent
     btn.textContent = design ? '正在检查授权和个人副本…' : '正在打开 DSH…'

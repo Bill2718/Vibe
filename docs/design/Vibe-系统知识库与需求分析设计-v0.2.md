@@ -6,7 +6,7 @@
 
 每个系统可创建一个独立的系统知识库。Understand Anything（下称 UA）在受控环境理解代码，Vibe 负责调度、权限和发布，WeKnora 承载可供该系统全体成员查阅的业务知识。需求人员只需使用 Web，输入业务目标、核对知识依据、确认需求和验收条件。无需安装 Git 或配置仓库账号。
 
-本稿修订 [v0.1](Vibe-系统知识库接入设计-v0.1.md) 的建库方式和需求阶段取证方式。现有[系统管理](guide/administration.md)仅可绑定已有共享库，[需求分析](guide/requirement-analysis.md)及[需求 Skill](../plugin/skills/vibe-requirement/SKILL.md)仍允许读取 Git。拟保留已有制度库作为独立的只读补充来源，自动更新只写本系统专属生成库。方案、开发和测试阶段仍按各自授权工作。
+本稿修订 [v0.1](Vibe-系统知识库接入设计-v0.1.md) 的建库方式和需求阶段取证方式。现有[系统管理](../guide/administration.md)仅可绑定已有共享库，[需求分析](../guide/requirement-analysis.md)及[需求 Skill](../../plugin/skills/vibe-requirement/SKILL.md)仍允许读取 Git。拟保留已有制度库作为独立的只读补充来源，自动更新只写本系统专属生成库。方案、开发和测试阶段仍按各自授权工作。
 
 ## 二、用户操作与权限
 

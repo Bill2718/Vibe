@@ -107,7 +107,7 @@ CREATE TABLE graph_jobs (
   id serial PRIMARY KEY, sid int NOT NULL REFERENCES system_graphs, actor int REFERENCES users,
   trigger text NOT NULL, status text NOT NULL DEFAULT 'queued', stage text NOT NULL DEFAULT '等待知识库管理员上线',
   created timestamptz NOT NULL DEFAULT now(), finished timestamptz,
-  lease uuid, expires timestamptz, candidate jsonb, sha text, rerun boolean NOT NULL DEFAULT false
+  lease uuid, expires timestamptz, progress jsonb, candidate jsonb, sha text, rerun boolean NOT NULL DEFAULT false
 );
 CREATE UNIQUE INDEX graph_one_job ON graph_jobs(sid) WHERE status IN ('queued','running');
 CREATE INDEX graph_history ON graph_jobs(sid,id DESC);

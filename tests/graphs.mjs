@@ -70,9 +70,18 @@ const local = createGraphWorker({
   home,
   getTarget: () => target,
   sessions: new Map([['test', cookie]]),
-  build: async ({ progress, publish, job }) => {
+  build: async ({ progress, publish, job, tracker }) => {
     builds++
     assert.equal(job.repo.source, repo.source)
+    tracker.plan(125, 5, 25, 1)
+    const stopTool = tracker.begin('private test command', { tool: 'private name' })
+    await progress('analysis')
+    const observed = (await member(path)).job.progress
+    assert.equal(observed.running,1)
+    assert.equal(observed.batch.reused,1)
+    assert.equal(observed.phase,'analysis')
+    assert.doesNotMatch(JSON.stringify(observed),/private|lease|source|command/)
+    stopTool('ok')
     await progress('domain')
     await publish(job.sha === sha ? { unchanged: true } : { graph, sha })
   },

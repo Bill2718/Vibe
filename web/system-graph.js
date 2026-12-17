@@ -1,4 +1,4 @@
-import { $, all, api, button, can, date, esc, modal, option, route, state } from './ui.js'
+import { desktopGuide, $, all, api, button, can, date, esc, modal, option, route, state } from './ui.js'
 
 const states = {
   queued: '等待执行',
@@ -19,11 +19,44 @@ const fact = (name, value) =>
 const action = (label, key, cls = 'soft') =>
   '<button type="button" class="' + cls + '" data-graph-action="' + key + '">' + label + '</button>'
 
+const phases = { prepare:'准备建库环境', sync:'下载代码', checkout:'检出代码', analysis:'分析代码结构',
+  domain:'生成业务图谱', validate:'校验图谱', upload:'上传并发布' }
+function sharedProgress(job) {
+  if (!job) return ''
+  const p = job.progress
+  const live = job.status === 'running'
+  if (!p || !live) return live ? '<p class="muted">正在等待桌面插件上报详细进度。</p>' : ''
+  const age = Math.max(0, Math.floor((Date.now() - Date.parse(p.received)) / 1000))
+  const idle = p.idle + age
+  const status = age > 45 ? '进度信号中断' : idle >= 600 ? '疑似卡住' : idle >= 180 ? '进展缓慢' : idle >= 90 ? '等待进展' : '执行中'
+  const time = n => Math.floor(n / 60) + ' 分 ' + n % 60 + ' 秒'
+  const b = p.batch
+  const git = p.git
+  const current = Object.keys(phases).indexOf(p.phase)
+  const percent = git?.percent ?? (b && Math.floor(100 * b.files / b.total))
+  const count = b ? '已校验 ' + b.done + ' / ' + b.batches + ' 批 · ' + b.files + ' / ' + b.total +
+    ' 个文件 · 复用 ' + b.reused + ' 批' : git ? 'Git 当前操作 · ' + git.count + ' / ' + git.total
+      : p.files != null ? '扫描到 ' + p.files + ' 个文件' : ''
+  const eta = p.eta - age
+  const estimate = eta > 0 && idle < 90 && age <= 45 ?
+    (b ? '本轮分批' : '当前传输') + '剩余约 ' + Math.max(1, Math.ceil(eta / 60)) + ' 分钟' : '本阶段剩余时间估算中'
+  return '<section class="shared-progress" aria-label="建库进度"><div class="between"><b>' +
+    esc(phases[p.phase]) + ' · ' + status + '</b><span>已用 ' + time(Math.floor(p.elapsed / 1000)) + '</span></div>' +
+    '<ol>' + Object.values(phases).map((name,i) => '<li class="' + (i < current ? 'done' : i === current ? 'current' : '') +
+      '">' + name + '</li>').join('') + '</ol>' + (count ? '<div class="between"><span>' + esc(count) + '</span>' +
+      (percent != null ? '<b>' + percent + '%</b>' : '') + '</div>' : '') +
+    (percent != null ? '<progress max="100" value="' + percent + '" aria-label="当前操作进度"></progress>' : '') +
+    '<p>模型回复 ' + p.replies + ' · 工具返回 ' + p.tools + ' · 运行中的工具 ' + p.running + ' · 运行中的子任务 ' + p.tasks + '</p>' +
+    '<p class="muted">' + estimate + ' · ' + age + ' 秒前同步' +
+    (age <= 45 && p.timeout != null ? ' · 无新进展时剩余 ' + time(Math.max(0,p.timeout-age)) : '') +
+    '</p><small>命令与子任务详情仅在执行电脑的「建库进度」中显示。</small></section>'
+}
+
 export async function mountSystemGraph(panel, { compact = false, setup = false } = {}) {
   if (!panel) return
   const path = route('graph')
   const admin = can('admin')
-  const desktop = state.localGit
+  const desktop = state.desktopSession === 'ready'
   const user = state.user.id
   clearTimeout(panel.graphRefresh)
   const reload = () => mountSystemGraph(panel, { compact, setup })
@@ -51,10 +84,10 @@ export async function mountSystemGraph(panel, { compact = false, setup = false }
     if (!enabled) return '知识库已停用，请联系系统管理员启用。'
     if (ownerId !== user) return '当前账号不是知识库管理员，请由「' + ownerName + '」在 DSH 中初始化。'
     if (!owner) return '建库需要技术或管理角色。'
+    if (busy) return '初始化任务' + (job.status === 'queued' ? '已排队' : '正在执行') + '，无需重复提交。'
     if (!desktop) return state.desktopSession === 'missing'
       ? '未识别到 DSH 桌面会话。请完全退出 DSH，重启后重新登录 Vibe。'
       : '未检测到本机 Git 通道。请从 DSH 桌面版的 Vibe 工作台打开。若已在 DSH 中，请更新插件并重启。'
-    if (busy) return '初始化任务' + (job.status === 'queued' ? '已排队' : '正在执行') + '，无需重复提交。'
     return ''
   }
   const blocked = initializationBlocker()
@@ -79,7 +112,8 @@ export async function mountSystemGraph(panel, { compact = false, setup = false }
         ? '<button type="button" class="soft" disabled>下载代码并初始化</button>'
         : action('下载代码并初始化', 'initialize', 'primary')
   const begin = enabled && version && can('req')
-    ? button(state.nativeSessions ? 'AI 新建需求' : '新建需求', 'startFirstRequirement', '', 'primary')
+    ? button('AI 新建需求', 'startFirstRequirement', '', 'primary') +
+      button('新建需求', 'manualRequirement', '', 'soft')
     : ''
   const setupStatus = (job?.stage || '')
   const downloading = /同步|下载|准备/.test(setupStatus)
@@ -145,7 +179,7 @@ export async function mountSystemGraph(panel, { compact = false, setup = false }
       (!ownerId && admin && hasRepo ? action('创建知识库', 'create', 'primary') : '') +
       (ownerId && admin ? action('移交管理员', 'owner') + action(enabled ? '停用' : '启用', 'enabled') : '') +
       initialize + begin +
-      (owner && desktop && hasRepo && enabled && version && !busy ? action('全量重建', 'rebuild') : '') +
+      (owner && hasRepo && enabled && version && !busy ? action('全量重建', 'rebuild') : '') +
       (owner && busy ? action('取消任务', 'cancel') : '') +
       (owner && enabled && versions?.some((entry) => entry !== version)
         ? action('回滚版本', 'rollback')
@@ -154,6 +188,7 @@ export async function mountSystemGraph(panel, { compact = false, setup = false }
       (ownerId ? action('更新记录', 'jobs') : '') +
       action('刷新状态', 'reload') +
       '</div><div data-graph-jobs></div>'
+  if (!compact) panel.insertAdjacentHTML('beforeend', sharedProgress(job))
   panel.insertAdjacentHTML('beforeend', '<p data-graph-message role="status" hidden></p>')
   const show = (content, error = false) => {
     const message = $('[data-graph-message]', panel)
@@ -164,11 +199,12 @@ export async function mountSystemGraph(panel, { compact = false, setup = false }
   }
   const actions = {
     reload,
-    create: () => chooseOwner('创建系统知识库', path),
+    create: () => desktop ? chooseOwner('创建系统知识库', path) : desktopGuide('创建知识库', '系统管理 › 系统知识库'),
     owner: () => chooseOwner('移交知识库管理员', path + '/owner'),
     enabled: () => change('enabled', { enabled: !enabled }),
     update: () => change('update'),
     initialize: async () => {
+      if (!desktop) return desktopGuide('下载代码并初始化', '系统管理 › 系统知识库')
       const environmentPath = path.replace(/graph$/, 'local/graph-environment')
       const { ready, checks, engine, bindingId, bindingIds } = await api(environmentPath)
       if (!panel.isConnected) return
@@ -193,7 +229,7 @@ export async function mountSystemGraph(panel, { compact = false, setup = false }
         },
       )
     },
-    rebuild: () => change('rebuild'),
+    rebuild: () => desktop ? change('rebuild') : desktopGuide('全量重建', '系统管理 › 系统知识库'),
     cancel: () => change('cancel'),
     rollback: () =>
       modal(
@@ -260,7 +296,7 @@ export async function mountSystemGraph(panel, { compact = false, setup = false }
         panel.graphRefresh = setTimeout(() => {
           if (panel.isConnected) void reload()
         }, 30000)
-    }, 15000)
+    }, 5000)
   for (const control of all('[data-graph-action]', panel)) {
     control.onclick = async () => {
       control.disabled = true

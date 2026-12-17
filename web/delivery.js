@@ -1,4 +1,4 @@
-import { api, modal, esc, route, state, close, notify } from './ui.js'
+import { desktopGuide, api, modal, esc, route, state, close, notify } from './ui.js'
 
 export async function mountDelivery(container, recordId) {
   if (!container) return
@@ -15,13 +15,12 @@ export async function mountDelivery(container, recordId) {
       rebound: '仓库已更换，需重新登记开发版本',
     }
     container.innerHTML = '<h3>代码交付</h3><p>' + esc(labels[delivery.status]) + '</p><p role="status"></p>'
-    if (!state.localGit) return
     const add = (label, onclick) => {
       const button = document.createElement('button')
       button.type = 'button'
       button.className = 'soft'
       button.textContent = label
-      button.onclick = onclick
+      button.onclick = state.localGit ? onclick : () => desktopGuide(label, '代码开发 › 代码交付')
       container.append(button)
     }
     if (delivery.canPush && delivery.status === 'pending')

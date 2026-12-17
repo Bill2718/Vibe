@@ -1,6 +1,6 @@
 # 方案设计助手
 
-[文档目录](../README.md) · [需求分析](requirement-analysis.md) · [方案设计评审稿](../Vibe-方案设计Skill-详细设计-v0.1.md)
+[文档目录](../README.md) · [需求分析](requirement-analysis.md) · [方案设计评审稿](../design/Vibe-方案设计Skill-详细设计-v0.1.md)
 
 使用共享服务和个人 Git 副本时，见[原生方案会话](design-session.md)。下文介绍原表单内的同机助手。
 

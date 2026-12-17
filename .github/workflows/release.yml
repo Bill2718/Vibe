@@ -1,0 +1,100 @@
+name: Vibe release
+on:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: 验收通过后创建 GitHub 预发布（默认仅演练）
+        required: true
+        type: boolean
+        default: false
+      full:
+        description: 强制重建服务端和插件
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+concurrency:
+  group: vibe-release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    if: github.repository == 'Bill2718/Vibe' && github.event.repository.visibility == 'public' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24.14.1'
+          package-manager-cache: false
+      - name: Plan from published packages
+        id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FULL: ${{ inputs.full }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" > "$RUNNER_TEMP/releases.json"
+          args=()
+          if [[ "$FULL" == true ]]; then args+=(--full); fi
+          node scripts/release-plan.mjs "$RUNNER_TEMP/releases.json" "${args[@]}"
+          cat "$GITHUB_OUTPUT" >> "$GITHUB_STEP_SUMMARY"
+      - name: Restore dependency and Docker caches
+        if: steps.plan.outputs.dist == 'true' || steps.plan.outputs.plugin == 'true'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.npm/_cacache
+            ${{ runner.temp }}/pnpm-store
+            ${{ runner.temp }}/vibe-build-cache
+          key: vibe-linux-amd64-v1-${{ steps.plan.outputs.dist }}-${{ steps.plan.outputs.plugin }}-${{ hashFiles('package-lock.json', 'package.json', 'deploy/Dockerfile', 'scripts/package-plugin.mjs') }}
+      - name: Prepare tools and check source
+        if: steps.plan.outputs.dist == 'true' || steps.plan.outputs.plugin == 'true'
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          npm run check
+          node tests/release-plan.mjs
+          bash tests/release-publish.sh
+          node tests/document.mjs
+          node tests/calendar.mjs
+          node tests/gantt.mjs
+      - if: steps.plan.outputs.plugin == 'true'
+        run: |
+          npm install --prefix "$RUNNER_TEMP/tools" pnpm@10.6.2 --no-audit --no-fund
+          echo "$RUNNER_TEMP/tools/node_modules/.bin" >> "$GITHUB_PATH"
+      - if: steps.plan.outputs.dist == 'true'
+        uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
+        with:
+          version: v3.19.0
+      - if: steps.plan.outputs.dist == 'true'
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        with:
+          cache-binary: false
+      - name: Download source archive by commit
+        if: steps.plan.outputs.dist == 'true'
+        run: curl -fsSL --retry 3 "https://github.com/$GITHUB_REPOSITORY/archive/$GITHUB_SHA.zip" -o "$RUNNER_TEMP/source.zip"
+      - name: Build and verify packages
+        if: steps.plan.outputs.dist == 'true' || steps.plan.outputs.plugin == 'true'
+        env:
+          TAG: ${{ steps.plan.outputs.tag }}
+          DIST: ${{ steps.plan.outputs.dist }}
+          PLUGIN: ${{ steps.plan.outputs.plugin }}
+          VIBE_BUILD_CACHE: ${{ runner.temp }}/vibe-build-cache
+          npm_config_store_dir: ${{ runner.temp }}/pnpm-store
+        run: |
+          bash scripts/release-build.sh
+          cat "$RUNNER_TEMP/vibe-release/assets/SHA256SUMS" >> "$GITHUB_STEP_SUMMARY"
+      - name: Verify draft downloads and publish prerelease
+        if: inputs.publish && (steps.plan.outputs.dist == 'true' || steps.plan.outputs.plugin == 'true')
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.plan.outputs.tag }}
+          DIST_BASE: ${{ steps.plan.outputs.dist_base }}
+          PLUGIN_BASE: ${{ steps.plan.outputs.plugin_base }}
+        run: bash scripts/release-publish.sh

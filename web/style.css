@@ -1114,3 +1114,20 @@ tr:focus-within td {
   color: var(--muted);
   font-size: 0.875rem;
 }
+
+dialog.desktop-guide { width: min(460px,94vw); }
+.desktop-path, .shared-progress {
+  padding: 14px 16px;
+  background: #f2f8f6;
+  border: 1px solid #d7e8e4;
+  border-radius: 10px;
+  color: #17443d;
+  overflow-wrap: anywhere;
+}
+.shared-progress { margin: 14px 0; font-size: 13px; font-variant-numeric: tabular-nums; }
+.shared-progress ol { list-style: none; padding: 0; display: grid; grid-template-columns: repeat(auto-fit,minmax(94px,1fr)); gap: 6px; }
+.shared-progress li { font-size: 12px; border-top: 4px solid #cbdad6; padding: 6px 0; color: #566961; }
+.shared-progress li.done { border-color: #00846a; }
+.shared-progress li.current { border-color: #3ca88c; color: #00604c; font-weight: 700; }
+.shared-progress progress { width: 100%; height: 10px; accent-color: #00846a; }
+.shared-progress p { margin: 7px 0; }

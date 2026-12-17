@@ -1,4 +1,4 @@
-import { $, api, dlg, esc, option, state } from './ui.js'
+import { desktopGuide, $, api, dlg, esc, option, state } from './ui.js'
 
 function parseCases(raw, item, round) {
   let plan
@@ -58,9 +58,9 @@ export function mountTesting(form, { item, blank, basis, reports, history }) {
   panel.className = 'testing-assistant'
   const native = state.nativeSessions
   panel.innerHTML = '<summary>系统测试助手 · 设计、执行与报告</summary>' +
-    (native ? '<button type="button" class="primary native-test">开始测试会话</button>' +
+    '<button type="button" class="primary native-test">开始测试会话</button>' +
       '<button type="button" class="soft native-report">读取会话报告</button>' +
-      '<details><summary>手动复制和回填</summary>' : '') +
+      (native ? '<details><summary>手动复制和回填</summary>' : '') +
     '<p>在授权的 DSH 项目中选择 vibe-testing。复制前核对发送范围，图片和附件需另查。不会自动发送。</p>' +
     (reports.length ? '<label>参考历史报告<select><option value="">不附带历史报告</option>' +
       reports.map((r) => option(r.id, r.label)).join('') + '</select></label>' : '') +
@@ -177,6 +177,10 @@ export function mountTesting(form, { item, blank, basis, reports, history }) {
     } catch (error) {
       status.textContent = error.message
     }
+  }
+  if (!native) {
+    for (const control of panel.querySelectorAll('.native-test, .native-report'))
+      control.onclick = () => desktopGuide(control.textContent, '系统测试 › 系统测试助手', item.num)
   }
   if (native) {
     const sid = state.system.id

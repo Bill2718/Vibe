@@ -18,9 +18,11 @@
 
 Vibe 是可独立部署的研发管理系统。浏览器和 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) 插件使用同一套网页、API 和业务数据。打开一条需求，可以查到测试通过的是哪次开发、使用了哪版方案，以及当时约定的交付日期。切换到甘特图，可以对照整个系统的计划和实际进度。
 
+Web 和桌面插件按相同角色权限显示需求、方案、开发和测试入口。Web 可手工办理业务并查看建库进度。使用 DSH 原生会话、本机 Git 或创建知识库时，按页面提示在桌面插件中打开同一系统继续。
+
 ## 桌面插件下载安装
 
-**[直接下载 Vibe 桌面插件 v0.5.0-rc.2（多仓库版 ZIP，直接使用本机 Git 认证，预发布）](https://github.com/Bill2718/Vibe/releases/download/v0.5.0-rc.2-offline.6/Vibe-Plugin-0.5.0-rc.2-local-git-universal.zip)** · [其他版本](https://github.com/Bill2718/Vibe/releases) · [详细安装与升级说明](docs/plugin-install.md)
+[下载与服务版本匹配的桌面插件 ZIP](https://github.com/Bill2718/Vibe/releases) · [详细安装与升级说明](docs/plugin-install.md)
 
 适用于已部署同版本 Vibe 服务的团队。请先安装 DeepSeek Harness（DSH）桌面版，并向管理员获取服务地址。插件已包含四个 Skills。
 

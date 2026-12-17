@@ -218,3 +218,19 @@ export function modal(title, html, label, submit, opts = {}) {
   $('.body', dlg).scrollTop = 0
   return form
 }
+
+// A separate dialog keeps an open editor (including an unsaved report) intact.
+export function desktopGuide(action, section, number) {
+  const guide = document.createElement('dialog')
+  guide.className = 'desktop-guide'
+  guide.setAttribute('aria-label', '在桌面插件中继续')
+  const path = [state.system?.name, section, number && '编号 ' + number, action].filter(Boolean)
+  guide.innerHTML = '<form method="dialog"><header><h2>在桌面插件中继续</h2></header>' +
+    '<section class="body"><p>此操作需要本机的 DSH 会话或 Git 权限。请打开 DSH 的 Vibe 工作台，连接同一服务并登录当前账号。</p>' +
+    '<p class="desktop-path">' + path.map(esc).join(' › ') + '</p>' +
+    '<p class="muted">浏览器没有提交任务。完成操作后，回到此处刷新查看结果。</p></section>' +
+    '<footer><button type="submit" class="primary">知道了</button></footer></form>'
+  guide.addEventListener('close', () => guide.remove(), { once: true })
+  document.body.append(guide)
+  guide.showModal()
+}

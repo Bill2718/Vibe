@@ -40,7 +40,7 @@ try {
 
     return { page, click }
   }
-  const manager = await open('admin', password)
+  const manager = await open('admin', password, 'ready')
   await manager.page.getByRole('heading', { name: '系统初始化' }).waitFor()
   await manager.click('指定知识库管理员')
   await manager.page.locator('dialog [name=ownerId]').selectOption(String(builderId))
@@ -121,6 +121,9 @@ try {
     .getByRole('button', { name: /FIRSTDELIVERY-0*1/ })
     .first()
     .click()
+  await designer.click('AI 新建方案')
+  await designer.page.getByRole('dialog', {name:'在桌面插件中继续'}).waitFor()
+  await designer.click('知道了')
   await designer.click('开始方案设计')
   const basis = designer.page.locator('dialog [name=parent], #workspace [name=parent]').first()
   await basis.waitFor()

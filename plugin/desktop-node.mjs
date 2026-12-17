@@ -1,6 +1,8 @@
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 
+export class DesktopNodeError extends Error {}
+
 // Electron's executable starts the desktop app. Use its standalone runtime
 // for child processes and keep the CLI's executable for plain Node hosts.
 export function desktopNode(resources = process.resourcesPath, platform = process.platform) {
@@ -13,5 +15,5 @@ export function desktopNode(resources = process.resourcesPath, platform = proces
     }
   }
   if (!process.versions.electron) return process.execPath
-  throw Error('未找到 DSH 内置 Node.js，请检查桌面版运行环境')
+  throw new DesktopNodeError('未找到 DSH 内置 Node.js，请检查桌面版运行环境')
 }

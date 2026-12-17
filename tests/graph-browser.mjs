@@ -29,26 +29,43 @@ try {
   }
   const owner=await open('admin',password)
   await owner.click('创建知识库')
-  await owner.page.locator('dialog [name=ownerId]').selectOption('1')
-  await owner.page.locator('dialog [type=submit]').click()
+  await owner.page.getByRole('dialog',{name:'在桌面插件中继续'}).waitFor()
+  assert.equal((await admin(root+'graph')).ownerId,null)
+  await owner.click('知道了')
+  await admin(root+'graph',{ownerId:1})
+  await owner.click('刷新状态')
   await owner.page.getByText('待初始化',{exact:true}).waitFor()
   await admin(root+'graph/initialize',{})
   const {job}=await admin('graph-agent/claim',{sid})
   const data={sid,lease:job.lease}
   const target='graph-agent/jobs/'+job.id+'/'
+  const summary = { phase:'analysis', elapsed:15000, idle:5, tools:6, replies:4, running:1,tasks:2,eta:90,
+    batch:{done:2,batches:5,files:50,total:125,reused:1} }
+  await admin(target+'progress',{...data,stage:'analysis',summary:{...summary,command:'private'}},400)
+  await admin(target+'progress',{...data,stage:'analysis',summary})
+  await owner.click('刷新状态')
+  await owner.page.getByText(/已校验 2 .* 5 批/).waitFor()
+  await owner.page.getByText('40%',{exact:true}).waitFor()
+  assert.equal(await owner.page.locator('.shared-progress > progress').getAttribute('value'), '40')
+  if (process.env.VIBE_WEB_PROGRESS_SHOT) {
+    await owner.page.locator('.shared-progress').screenshot({path:process.env.VIBE_WEB_PROGRESS_SHOT})
+  }
   await admin(target+'upload',{...data,graph,sha:'c'.repeat(40)})
   await admin(target+'complete',{...data,unchanged:false})
   const {page,click}=await open('reqweb',pass)
   await page.getByText('可用 · V1',{exact:true}).waitFor()
   assert.equal(await page.getByRole('button',{name:'代码仓库'}).count(),1)
   assert.equal(await page.getByRole('button',{name:'移交管理员'}).count(),0)
+  await click('AI 新建需求')
+  await page.getByRole('dialog',{name:'在桌面插件中继续'}).waitFor()
+  await click('知道了')
   await click('立即更新')
   await page.waitForFunction(()=>!document.querySelector('[data-graph-action=update]')?.disabled)
   await click('更新记录')
   await page.locator('.graph-history').getByText(/手动更新/).waitFor()
   assert.equal((await admin(root+'graph')).job.status,'queued')
   assert.equal((await admin('graph-agent/claim',{sid})).job.trigger,'update')
-  console.log('PASS browser admin creates system graph, business member queues update, owner claims with login only')
+  console.log('PASS browser desktop guidance, safe progress summary, business member queues update, owner claims with login only')
 } finally {
   await browser.close()
 }

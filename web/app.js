@@ -13,7 +13,7 @@ import {
   field,
   data,
   modal,
-  feedback,
+  feedback, desktopGuide,
   close,
 } from './ui.js'
 import { settings, accounts, settingsActions } from './settings.js'
@@ -247,14 +247,16 @@ const actions = {
     s.tab = 'profile'
     await s.refresh()
   },
-  startFirstRequirement: async (_id, button) => {
+  manualRequirement: (_id, button) => actions.startFirstRequirement('manual', button),
+  startFirstRequirement: async (mode, button) => {
     if (!can('req') || !s.system?.graphVersion) throw new Error('请先完成系统初始化')
+    if (mode !== 'manual' && !s.nativeSessions) return desktopGuide('AI 新建需求', '需求管理')
     resetTime()
     s.page = 'req'
     s.view = 'results'
     s.filter = null
     await s.refresh()
-    if (s.nativeSessions) await docActions.aiReq('0', button)
+    if (mode !== 'manual') await docActions.aiReq('0', button)
     else await docActions.edit('req:0')
   },
   password: () =>

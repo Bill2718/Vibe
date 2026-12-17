@@ -8,7 +8,24 @@ import { setTimeout as delay } from 'node:timers/promises'
 import { buildGraph, graphRuntime, readGraphWorkerConfig } from './graph-build.mjs'
 
 const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i
-const clock = 60_000
+const reportInterval = 5000
+
+// This is a public system-member snapshot. Never spread local diagnostics into it.
+export function graphSummary(data, now = Date.now()) {
+  const { stage, batch, git, commands, tasks = [] } = data
+  const seconds = ms => Math.max(0, Math.floor(ms / 1000))
+  const estimate = stage === 'analysis' && batch ? batch.eta : git?.eta
+  return {
+    phase: stage, elapsed: Math.max(0, now - data.start), idle: seconds(now - data.progressAt),
+    tools: data.tools, replies: data.replies, files: data.files,
+    running: commands.filter(c => c.tool && !c.task && !c.end).length,
+    tasks: tasks.filter(t => !t.end).length,
+    timeout: data.deadline && seconds(data.deadline - now),
+    eta: estimate > now ? seconds(estimate - now) : undefined,
+    git: git && { percent: git.percent, count: git.count, total: git.total },
+    batch: batch && { total: batch.total, files: batch.files, done: batch.done, batches: batch.batches, reused: batch.reused },
+  }
+}
 
 export function createGraphWorker({ home, graphAgent, getTarget, sessions, fetchApi = fetch, build = buildGraph }) {
   const diagnostics = graphDiagnostics()
@@ -66,7 +83,7 @@ export function createGraphWorker({ home, graphAgent, getTarget, sessions, fetch
             target,
             cookie,
             'graph-agent/jobs/' + job.id + '/' + name,
-            { ...base, ...payload },
+            name === 'progress' ? { ...base, stage, summary: graphSummary(tracker.data) } : { ...base, ...payload },
             signal,
           )
           const response = ['upload', 'complete'].includes(name)
@@ -99,7 +116,7 @@ export function createGraphWorker({ home, graphAgent, getTarget, sessions, fetch
       } finally {
         renewing = false
       }
-    }, clock)
+    }, reportInterval)
     try {
       const runtime = await graphRuntime(config, undefined, tracker)
       signal.throwIfAborted()
