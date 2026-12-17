@@ -95,7 +95,7 @@ export function settings() {
           '</div></div>'
         : '') +
       '</section>'
-    if (a.enabled && p) {
+    if (a.enabled && (p || a.graphOwner)) {
       html += '<section class="block" id="system-setup" aria-live="polite">正在读取初始化进度…</section>'
     }
     if (p) {

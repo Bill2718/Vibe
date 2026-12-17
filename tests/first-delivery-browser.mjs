@@ -12,12 +12,18 @@ await admin(root + 'manage/bind', { source: 'https://example.invalid/purchase.gi
 const pass = randomUUID()
 const { id: uid } = await admin('users', { username: 'reqfirstweb', name: '需求用户', password: pass })
 await admin(root + 'manage/member', { uid, roles: ['req'] })
+const builder = client()
+const builderPass = randomUUID()
+const { id: builderId } = await admin('users', { username: 'graphbuilder', name: '建库人员', password: builderPass })
+await admin(root + 'manage/member', { uid: builderId, roles: ['dev'] })
+await admin(root + 'graph/source', { uid: builderId, allowed: true })
+await builder('login', { username: 'graphbuilder', password: builderPass })
 const browser = await chromium.launch({ channel: 'chrome' })
 try {
   async function open(username, password) {
     const page = await browser.newPage({ viewport: { width: 1360, height: 860 } })
     page.setDefaultTimeout(6000)
-    if (username === 'admin')
+    if (username !== 'reqfirstweb')
       await page.route('**/vibe/api/me', async (route) => {
         const response = await route.fetch()
         if (!response.ok()) return route.fulfill({ response })
@@ -33,12 +39,27 @@ try {
 
     return { page, click }
   }
-  const owner = await open('admin', password)
+  const manager = await open('admin', password)
+  await manager.page.getByRole('heading', { name: '系统初始化' }).waitFor()
+  await manager.click('指定知识库管理员')
+  await manager.page.locator('dialog [name=ownerId]').selectOption(String(builderId))
+  await manager.page.locator('dialog [type=submit]').click()
+  await manager.page.getByText('待初始化', { exact: true }).waitFor()
+  assert.equal(await manager.page.locator('[data-graph-action=initialize]').count(), 0)
+  const owner = await open('graphbuilder', builderPass)
   await owner.page.getByRole('heading', { name: '系统初始化' }).waitFor()
-  await owner.click('指定知识库管理员')
-  await owner.page.locator('dialog [name=ownerId]').selectOption('1')
-  await owner.page.locator('dialog [type=submit]').click()
-  await owner.page.getByText('待初始化', { exact: true }).waitFor()
+  for (const name of ['配置成员与角色', '绑定代码仓库', '管理仓库', '移交管理员', '编辑档案'])
+    assert.equal(await owner.page.getByRole('button', { name, exact: true }).count(), 0)
+  await owner.page.getByRole('button', { name: '下载代码并初始化' }).waitFor()
+  await owner.click('查看系统知识库')
+  await owner.page.getByRole('button', { name: '下载代码并初始化' }).waitFor()
+  await owner.click('系统档案')
+  await admin(root + 'graph/source', { uid: builderId, allowed: false })
+  const revoked = await open('graphbuilder', builderPass)
+  await revoked.page.getByText(/请联系系统管理员授予本系统源码访问权/).waitFor()
+  assert.equal(await revoked.page.locator('[data-graph-action=initialize]').count(), 0)
+  await builder(root + 'graph/initialize', {}, 403)
+  await admin(root + 'graph/source', { uid: builderId, allowed: true })
   const environmentCalls = []
   await owner.page.route('**/local/graph-environment', async (route) => {
     environmentCalls.push(route.request().method())
@@ -55,11 +76,11 @@ try {
   await owner.click('确认并初始化')
   await owner.page.getByText(/等待知识库管理员登录/).waitFor()
   assert.deepEqual(environmentCalls, ['GET', 'POST'])
-  const { job } = await admin('graph-agent/claim', { sid })
+  const { job } = await builder('graph-agent/claim', { sid })
   const data = { sid, lease: job.lease }
   const target = 'graph-agent/jobs/' + job.id + '/'
-  await admin(target + 'upload', { ...data, graph, sha: 'c'.repeat(40) })
-  await admin(target + 'complete', { ...data, unchanged: false })
+  await builder(target + 'upload', { ...data, graph, sha: 'c'.repeat(40) })
+  await builder(target + 'complete', { ...data, unchanged: false })
   const { page, click } = await open('reqfirstweb', pass)
   await click('系统知识库')
   await page.getByText('可用 · V1', { exact: true }).waitFor()
@@ -73,7 +94,7 @@ try {
     .getByText(/手动更新/)
     .waitFor()
   assert.equal((await admin(root + 'graph')).job.status, 'queued')
-  assert.equal((await admin('graph-agent/claim', { sid })).job.trigger, 'update')
+  assert.equal((await builder('graph-agent/claim', { sid })).job.trigger, 'update')
   await click('新建需求')
   await page.locator('dialog [name=title], #workspace [name=title]').first().waitFor()
   const requirement = await admin(root + 'records', {

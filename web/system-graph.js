@@ -40,6 +40,17 @@ export async function mountSystemGraph(panel, { compact = false, setup = false }
   const { enabled, ownerId, ownerName, online, version, stats, job, versions, hasRepo } = graph
   const owner = ownerId === user && state.system.sourceAccess
   if (state.system && route('graph') === path) state.system.graphVersion = enabled ? version : null
+  if (setup && !admin && ownerId !== user) {
+    panel.remove()
+    return
+  }
+  const hint = ownerId === user && enabled && !hasRepo
+    ? '<p class="muted">请先由系统管理员绑定代码仓库。</p>'
+    : ownerId === user && enabled && !state.system.sourceAccess
+    ? '<p class="muted">请联系系统管理员授予本系统源码访问权，再执行建库。</p>'
+    : owner && enabled && !desktop
+      ? '<p class="muted">请在 DSH 桌面版的 Vibe 工作台中执行建库。</p>'
+      : ''
   const busy = ['queued', 'running'].includes(job?.status)
   const label = !ownerId ? '未创建' : !enabled ? '已停用' : version ? '可用 · V' + version : '待初始化'
   const progress =
@@ -50,9 +61,9 @@ export async function mountSystemGraph(panel, { compact = false, setup = false }
         : job?.stage || states[job?.status] || ''
   const update = ownerId && enabled && version ? action('立即更新', 'update', 'primary') : ''
   const resume = !!version || busy
-  const initialize = owner && desktop && enabled && resume && graph.runnerEnabled === false && !online
+  const initialize = owner && desktop && hasRepo && enabled && resume && graph.runnerEnabled === false && !online
     ? action('确认建库模型', 'initialize', 'primary')
-    : owner && desktop && enabled && !version && !busy
+    : owner && desktop && hasRepo && enabled && !version && !busy
     ? action('下载代码并初始化', 'initialize', 'primary')
     : ''
   const begin = enabled && version && can('req')
@@ -64,7 +75,7 @@ export async function mountSystemGraph(panel, { compact = false, setup = false }
   const started = job?.status === 'running'
   const checklist = [
     ['系统信息', true],
-    ['成员与角色', (state.settings?.users || []).some((user) => user.enabled && user.roles?.length)],
+    ['成员与角色', (!admin && !!state.system.roles.length) || (state.settings?.users || []).some((user) => user.enabled && user.roles?.length)],
     ['绑定代码仓库', hasRepo],
     ['指定知识库管理员', !!ownerId],
     ['下载代码', version || (started && !downloading), started && downloading],
@@ -80,11 +91,11 @@ export async function mountSystemGraph(panel, { compact = false, setup = false }
       '</ol>' +
       (progress ? '<p class="muted">' + esc(progress) + '</p>' : '') +
       '<div class="tools">' +
-      button('配置成员与角色', 'tab', 'members') +
-      (!hasRepo ? button('绑定代码仓库', 'tab', 'git', 'primary') : '') +
+      (admin ? button('配置成员与角色', 'tab', 'members') : '') +
+      (!hasRepo && admin ? button('绑定代码仓库', 'tab', 'git', 'primary') : '') +
       (hasRepo && !ownerId && admin ? action('指定知识库管理员', 'create', 'primary') : '') +
       (ownerId ? button('查看系统知识库', 'tab', 'graph') : '') +
-      initialize + begin + '</div>'
+      initialize + begin + '</div>' + hint
     : compact
     ? '<div class="between"><strong>系统知识库 · ' +
       esc(label) +
@@ -111,10 +122,10 @@ export async function mountSystemGraph(panel, { compact = false, setup = false }
               )
             : '') +
           (progress ? '<p class="muted">' + esc(progress) + '</p>' : '') +
-          (owner && desktop && !online && enabled
+          (owner && desktop && hasRepo && !online && enabled
             ? '<p class="muted">请在 DSH 确认建库模型。若持续离线，请检查插件版本和本机模型登录状态。</p>'
             : '') +
-          (owner && !desktop ? '<p class="muted">在 DSH 工作台配置本机建库环境并执行初始化。</p>' : '')
+          hint
         : '<p class="muted">' +
           (hasRepo ? '创建后由知识库管理员在 DSH 中初始化。' : '请先绑定代码仓库。') +
           '</p>') +
@@ -122,7 +133,7 @@ export async function mountSystemGraph(panel, { compact = false, setup = false }
       (!ownerId && admin && hasRepo ? action('创建知识库', 'create', 'primary') : '') +
       (ownerId && admin ? action('移交管理员', 'owner') + action(enabled ? '停用' : '启用', 'enabled') : '') +
       initialize + begin +
-      (owner && desktop && enabled && version && !busy ? action('全量重建', 'rebuild') : '') +
+      (owner && desktop && hasRepo && enabled && version && !busy ? action('全量重建', 'rebuild') : '') +
       (owner && busy ? action('取消任务', 'cancel') : '') +
       (owner && enabled && versions?.some((entry) => entry !== version)
         ? action('回滚版本', 'rollback')
