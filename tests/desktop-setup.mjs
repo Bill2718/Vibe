@@ -16,6 +16,14 @@ delete process.env.VIBE_HOME
 delete process.env.VIBE_SERVER_URL
 process.env.VIBE_ANALYSIS = process.env.VIBE_SESSIONS = '0'
 const service = createServer((req, res) => {
+  if (req.url === '/vibe/api/login') {
+    return res.writeHead(200, {'set-cookie':'vibe_'+service.address().port+'=test; HttpOnly'}).end('{}')
+  }
+  if (req.url === '/vibe/api/me') {
+    const local = req.headers['x-vibe-local-git'] === '1'
+    assert.equal(req.headers.cookie, local ? 'vibe_'+service.address().port+'=test' : undefined)
+    return res.writeHead(200, {'x-vibe-desktop-session':'ready'}).end('{"localGit":false}')
+  }
   assert.equal(req.headers.cookie, undefined)
   if (req.url === '/vibe/api/health')
     res.writeHead(200, {'content-type':'application/json'}).end('{"ok":true,"workbenchProtocol":5}')
@@ -53,6 +61,12 @@ try {
   await save({origin:'http://example.invalid',cookie},403,address)
   await save({origin,cookie,'sec-fetch-site':'cross-site'},403,address)
   await save({origin,cookie,'x-vibe-config':'0'},403,address)
+  const headers = {origin,cookie,'sec-fetch-site':'same-origin'}
+  await fetch(origin+'/vibe/api/login',{method:'POST',headers})
+  for (const [requestHeaders,status] of [[headers,'ready'],[{origin},'missing']]) {
+    const reply = await fetch(origin+'/vibe/api/me',{headers:requestHeaders})
+    assert.equal(reply.headers.get('x-vibe-desktop-session'),status)
+  }
   console.log('PASS desktop first setup, same-origin metadata, persistence, stale Vibe cookies, missing session and cross-origin rejection')
 } finally {
   for (const f of cleanups) if (typeof f === 'function') f()

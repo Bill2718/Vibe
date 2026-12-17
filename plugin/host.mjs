@@ -180,6 +180,9 @@ export async function apply(ctx) {
             if (graphWorker && key && reply.statusCode === 200 && req.method === 'POST' &&
                 /^\/vibe\/api\/systems\/\d+\/graph\/(initialize|update|rebuild|owner)$/.test(req.url))
               void graphWorker.kick()
+            // Report the local handler's decision even if a gateway strips the upstream request header.
+            if (desktop && req.url === '/vibe/api/me')
+              reply.headers['x-vibe-desktop-session'] = key && session ? 'ready' : 'missing'
             if (bind && req.url === '/vibe/api/me') reply.headers['x-vibe-sessions'] = '1'
             if (bind && desktop && req.url === '/vibe/api/me') reply.headers['x-vibe-development'] = '1'
             res.writeHead(reply.statusCode, reply.headers)

@@ -112,8 +112,13 @@ async function request(path, body, signal) {
     if (res.status === 409 && result?.error?.startsWith('账号已切换')) state.expired()
     throw Object.assign(new Error(result?.error || '连接失败，请检查 Vibe 服务'), { status: res.status })
   }
-  if(path==='me') result.nativeDevelopment=window.parent!==window && res.headers.get('x-vibe-development')==='1'
-  if (path === 'me') result.nativeSessions = window.parent !== window && res.headers.get('x-vibe-sessions') === '1'
+  if (path === 'me') {
+    result.nativeDevelopment = window.parent !== window && res.headers.get('x-vibe-development') === '1'
+    result.nativeSessions = window.parent !== window && res.headers.get('x-vibe-sessions') === '1'
+    result.desktopSession = res.headers.get('x-vibe-desktop-session')
+    if (['ready', 'missing'].includes(result.desktopSession))
+      result.localGit = result.desktopSession === 'ready'
+  }
   return result
 }
 export const dlg = $('dialog')

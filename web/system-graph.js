@@ -44,14 +44,20 @@ export async function mountSystemGraph(panel, { compact = false, setup = false }
     panel.remove()
     return
   }
-  const hint = ownerId === user && enabled && !hasRepo
-    ? '<p class="muted">请先由系统管理员绑定代码仓库。</p>'
-    : ownerId === user && enabled && !state.system.sourceAccess
-    ? '<p class="muted">请联系系统管理员授予本系统源码访问权，再执行建库。</p>'
-    : owner && enabled && !desktop
-      ? '<p class="muted">请在 DSH 桌面版的 Vibe 工作台中执行建库。</p>'
-      : ''
   const busy = ['queued', 'running'].includes(job?.status)
+  function initializationBlocker() {
+    if (!hasRepo) return '请先由系统管理员绑定代码仓库。'
+    if (!ownerId) return '请先由系统管理员指定知识库管理员。'
+    if (!enabled) return '知识库已停用，请联系系统管理员启用。'
+    if (ownerId !== user) return '当前账号不是知识库管理员，请由「' + ownerName + '」在 DSH 中初始化。'
+    if (!state.system.sourceAccess) return '请联系系统管理员授予本系统源码访问权，再执行建库。'
+    if (!desktop) return state.desktopSession === 'missing'
+      ? '未识别到 DSH 桌面会话。请完全退出 DSH，重启后重新登录 Vibe。'
+      : '未检测到本机 Git 通道。请从 DSH 桌面版的 Vibe 工作台打开。若已在 DSH 中，请更新插件并重启。'
+    if (busy) return '初始化任务' + (job.status === 'queued' ? '已排队' : '正在执行') + '，无需重复提交。'
+    return ''
+  }
+  const blocked = initializationBlocker()
   const label = !ownerId ? '未创建' : !enabled ? '已停用' : version ? '可用 · V' + version : '待初始化'
   const progress =
     job?.status === 'queued' && !online
@@ -61,11 +67,17 @@ export async function mountSystemGraph(panel, { compact = false, setup = false }
         : job?.stage || states[job?.status] || ''
   const update = ownerId && enabled && version ? action('立即更新', 'update', 'primary') : ''
   const resume = !!version || busy
-  const initialize = owner && desktop && hasRepo && enabled && resume && graph.runnerEnabled === false && !online
-    ? action('确认建库模型', 'initialize', 'primary')
-    : owner && desktop && hasRepo && enabled && !version && !busy
-    ? action('下载代码并初始化', 'initialize', 'primary')
+  const confirmModel = owner && desktop && hasRepo && enabled && resume && graph.runnerEnabled === false && !online
+  const hint = !confirmModel && blocked && (!version || (ownerId === user && !busy))
+    ? '<p class="muted" role="status">' + esc(blocked) + '</p>'
     : ''
+  const initialize = confirmModel
+    ? action('确认建库模型', 'initialize', 'primary')
+    : version || !ownerId || (!admin && ownerId !== user)
+      ? ''
+      : blocked
+        ? '<button type="button" class="soft" disabled>下载代码并初始化</button>'
+        : action('下载代码并初始化', 'initialize', 'primary')
   const begin = enabled && version && can('req')
     ? button(state.nativeSessions ? 'AI 新建需求' : '新建需求', 'startFirstRequirement', '', 'primary')
     : ''
@@ -122,7 +134,7 @@ export async function mountSystemGraph(panel, { compact = false, setup = false }
               )
             : '') +
           (progress ? '<p class="muted">' + esc(progress) + '</p>' : '') +
-          (owner && desktop && hasRepo && !online && enabled
+          (owner && desktop && hasRepo && !online && enabled && !hint
             ? '<p class="muted">请在 DSH 确认建库模型。若持续离线，请检查插件版本和本机模型登录状态。</p>'
             : '') +
           hint

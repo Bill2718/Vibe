@@ -20,14 +20,16 @@ await admin(root + 'graph/source', { uid: builderId, allowed: true })
 await builder('login', { username: 'graphbuilder', password: builderPass })
 const browser = await chromium.launch({ channel: 'chrome' })
 try {
-  async function open(username, password) {
+  async function open(username, password, session) {
     const page = await browser.newPage({ viewport: { width: 1360, height: 860 } })
     page.setDefaultTimeout(6000)
     if (username !== 'reqfirstweb')
       await page.route('**/vibe/api/me', async (route) => {
         const response = await route.fetch()
         if (!response.ok()) return route.fulfill({ response })
-        await route.fulfill({ response, json: { ...(await response.json()), localGit: true } })
+        const headers = response.headers()
+        if (session) headers['x-vibe-desktop-session'] = session
+        await route.fulfill({ response, headers, json: { ...(await response.json()), localGit: session !== 'ready' } })
       })
     await page.goto(origin + '/vibe/')
     await page.getByLabel('账号').fill(username)
@@ -46,7 +48,11 @@ try {
   await manager.page.locator('dialog [type=submit]').click()
   await manager.page.getByText('待初始化', { exact: true }).waitFor()
   assert.equal(await manager.page.locator('[data-graph-action=initialize]').count(), 0)
-  const owner = await open('graphbuilder', builderPass)
+  await manager.page.getByText(/当前账号不是知识库管理员/).waitFor()
+  const missing = await open('graphbuilder', builderPass, 'missing')
+  await missing.page.getByText(/未识别到 DSH 桌面会话/).waitFor()
+  assert.ok(await missing.page.getByRole('button', { name: '下载代码并初始化' }).isDisabled())
+  const owner = await open('graphbuilder', builderPass, 'ready')
   await owner.page.getByRole('heading', { name: '系统初始化' }).waitFor()
   for (const name of ['配置成员与角色', '绑定代码仓库', '管理仓库', '移交管理员', '编辑档案'])
     assert.equal(await owner.page.getByRole('button', { name, exact: true }).count(), 0)
@@ -58,6 +64,7 @@ try {
   const revoked = await open('graphbuilder', builderPass)
   await revoked.page.getByText(/请联系系统管理员授予本系统源码访问权/).waitFor()
   assert.equal(await revoked.page.locator('[data-graph-action=initialize]').count(), 0)
+  assert.ok(await revoked.page.getByRole('button', { name: '下载代码并初始化' }).isDisabled())
   await builder(root + 'graph/initialize', {}, 403)
   await admin(root + 'graph/source', { uid: builderId, allowed: true })
   const environmentCalls = []
