@@ -27,7 +27,7 @@
     "test:design": "npm run build:editor && bash scripts/test-analysis.sh design",
     "test:knowledge": "bash scripts/test-knowledge.sh",
     "test:joint": "bash scripts/test-joint.sh",
-    "test:graphs": "node tests/graph-search.mjs && node tests/graph-worker.mjs && node tests/requirement-graph-session.mjs && bash scripts/test-graphs.sh",
+    "test:graphs": "node tests/graph-environment-diagnostics.mjs && node tests/graph-search.mjs && node tests/graph-worker.mjs && node tests/requirement-graph-session.mjs && bash scripts/test-graphs.sh",
     "package:plugin": "node scripts/package-plugin.mjs",
     "test:first-delivery": "bash scripts/test-first-delivery.sh",
     "test:handoff": "node tests/delivery.mjs && node tests/testing-session.mjs",

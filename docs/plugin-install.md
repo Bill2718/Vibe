@@ -2,6 +2,8 @@
 
 普通用户只需安装自带 Node.js 24 的 DeepSeek Harness 桌面版和本插件。无需另装 Node.js、npm、pnpm 或 UA。知识库管理员还需要可用的 DSH 命令行、已授权的 headless 模型和 Git。设计、开发、测试人员访问仓库时也需要 Git。维护插件所用的构建工具不需要在用户电脑上安装。
 
+内置建库引擎在 DSH 的 Node.js 无法使用时，会自动尝试 PATH 中可加载 UA 的本机 Node.js 24 或以上版本。调整 PATH 后须完全重启 DSH。确认建库时可查看实际使用的 Node.js 来源和版本。
+
 ## 在 DSH 里安装
 
 1. 把 ZIP 完整解压到固定目录，保留所有子目录。Windows 建议使用短路径。

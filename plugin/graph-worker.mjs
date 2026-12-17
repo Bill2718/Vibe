@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto'
 import { join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
-import { buildGraph, readGraphWorkerConfig } from './graph-build.mjs'
+import { buildGraph, graphRuntime, readGraphWorkerConfig } from './graph-build.mjs'
 
 const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i
 const clock = 60_000
@@ -77,10 +77,12 @@ export function createGraphWorker({ home, getTarget, sessions, fetchApi = fetch,
       }
     }, clock)
     try {
+      const runtime = await graphRuntime(config)
+      signal.throwIfAborted()
       await build({
         directory: join(directory, job.repos?.length > 1 ? 'joint-' + createHash('sha256').update(job.repos.map(r => r.bindingId).sort().join()).digest('hex') : job.repo.bindingId),
         job,
-        runner: { command: config.command, args: config.args, version: config.version },
+        runner: { command: runtime.command, args: config.args, version: config.version },
         signal: AbortSignal.any([signal, AbortSignal.timeout(90 * 60_000)]),
         progress: async (next) => {
           if (!stillAuthorized()) throw new Error('登录或服务已更改')

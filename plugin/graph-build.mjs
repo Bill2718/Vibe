@@ -1,18 +1,18 @@
-import { desktopNode } from './desktop-node.mjs'
+import { desktopNode, DesktopNodeError } from './desktop-node.mjs'
 import { createHash } from 'node:crypto'
 import { dshCommand } from './dsh-command.mjs'
 import { spawn } from 'node:child_process'
 import { mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
-import { isAbsolute, join } from 'node:path'
+import { delimiter, isAbsolute, join } from 'node:path'
 
 const hash = (value) => createHash('sha256').update(value).digest('hex')
 
-export function runGraphCommand(command, args, { cwd, signal, input, capture = false } = {}) {
+export function runGraphCommand(command, args, { cwd, signal, input, capture = false, node } = {}) {
   return new Promise((resolve, reject) => {
     signal?.throwIfAborted()
     const group = process.platform !== 'win32'
     const [program, params] = command === 'dsh' ? dshCommand(args) : [command, args]
-    const executable = program === 'node' ? desktopNode() : program
+    const executable = program === 'node' ? (node || desktopNode()) : program
     const child = spawn(executable, params, { cwd, detached: group, stdio: ['pipe', 'pipe', 'ignore'] })
     const cancel = () => {
       try {
@@ -39,11 +39,56 @@ export function runGraphCommand(command, args, { cwd, signal, input, capture = f
   })
 }
 
+export class GraphConfigError extends Error {}
+
+// Probe only for an explicit check or a claimed job, never on the idle worker timer.
+export async function graphRuntime(config, paths = (process.env.PATH || '').split(delimiter)) {
+  if (!config.builtin) return config
+  const ua = config.args[1]
+  const { files } = JSON.parse(await readFile(join(ua, 'manifest.json'), 'utf8'))
+  if (!files || !Object.keys(files).length) throw new GraphConfigError('UA 清单缺少文件摘要')
+  for (const [name, expected] of Object.entries(files)) {
+    if (hash(await readFile(join(ua, name))) !== expected)
+      throw new GraphConfigError('UA 文件摘要不匹配，请重新完整解压插件')
+  }
+  const candidates = new Map()
+  try {
+    candidates.set(desktopNode(), 'DSH')
+  } catch (error) {
+    if (!(error instanceof DesktopNodeError)) throw error
+  }
+  // Only absolute PATH entries are eligible. Do not search the checkout or run shell shims.
+  for (const entry of paths) {
+    const dir = entry.replace(/^"(.+)"$/, '$1')
+    if (!isAbsolute(dir)) continue
+    const file = join(dir, process.platform === 'win32' ? 'node.exe' : 'node')
+    if (!candidates.has(file))
+      candidates.set(file, '本机')
+  }
+  const failures = []
+  for (const [command, source] of candidates) {
+    if (source === '本机' && !(await stat(command).catch(() => null))?.isFile()) continue
+    try {
+      const version = await runGraphCommand(command, [
+        '--input-type=module', '-e',
+        "if(+process.versions.node.split('.')[0]<24)process.exit(1);await import('./dist/index.js');await import('./packages/core/dist/index.js');console.log(process.versions.node)",
+      ], { cwd: ua, capture: true, signal: AbortSignal.timeout(20000) })
+      if (/^\d+\.\d+\.\d+$/.test(version) && Number(version.split('.')[0]) >= 24)
+        return { ...config, command, runtime: source + ' Node.js ' + version }
+    } catch {
+      // A broken runtime may coexist with a usable installation.
+    }
+    failures.push(source)
+  }
+  const status = source => source + ' Node.js ' + (failures.includes(source) ? '启动、版本或 UA 加载检查失败' : '未找到')
+  throw new DesktopNodeError(status('DSH') + '，' + status('本机') + '。请将可用的 Node.js 24 或以上版本加入 PATH 并完全重启 DSH')
+}
+
 export async function readGraphWorkerConfig(home) {
   const path = join(home, 'graph-worker.json')
   try {
     const { mode } = await stat(path)
-    if (mode & 0o022) throw new Error('建库配置必须仅允许管理员写入')
+    if (mode & 0o022) throw new GraphConfigError('graph-worker.json 权限不符合要求，请管理员检查写权限')
     const value = JSON.parse(await readFile(path, 'utf8'))
     if (
       !value ||
@@ -54,27 +99,34 @@ export async function readGraphWorkerConfig(home) {
         (!Array.isArray(value.systems) ||
           value.systems.some((sid) => !Number.isSafeInteger(sid) || sid <= 0)))
     )
-      throw new Error('建库配置无效')
+      throw new GraphConfigError('graph-worker.json 配置无效，请核对 command、args 和 systems')
     return { ...value, builtin: false }
   } catch (error) {
+    if (error instanceof GraphConfigError) throw error
     if (error.code === 'ENOENT') {
       const ua = join(import.meta.dirname, 'vendor', 'ua')
       const manifest = await readFile(join(ua, 'manifest.json'), 'utf8').catch((error) => {
-        if (error.code !== 'ENOENT') throw error
-        return null
+        if (error.code === 'ENOENT') return null
+        throw new GraphConfigError('当前插件无法读取 vendor/ua/manifest.json，请检查访问权限')
       })
-      if (!manifest) return null
-      const { platform, platforms = [platform], version } = JSON.parse(manifest)
+      if (manifest === null) return null
+      let metadata
+      try {
+        metadata = JSON.parse(manifest)
+        if (!metadata || typeof metadata !== 'object') throw Error()
+      } catch {
+        throw new GraphConfigError('当前插件的 vendor/ua/manifest.json 格式无效')
+      }
+      const { platform, platforms = [platform], version } = metadata
       if (!Array.isArray(platforms) || !platforms.includes(process.platform + '-' + process.arch))
-        throw new Error('请选择当前平台的插件包')
+        throw new GraphConfigError('当前插件不支持 DSH 运行平台 ' + process.platform + '-' + process.arch)
       return {
         builtin: true,
         version,
-        command: desktopNode(),
         args: [join(import.meta.dirname, 'graph-dsh.mjs'), ua],
       }
     }
-    throw error
+    throw new GraphConfigError('无法读取或解析 graph-worker.json，请检查文件权限和 JSON 格式')
   }
 }
 
