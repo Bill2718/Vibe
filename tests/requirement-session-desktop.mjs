@@ -1,3 +1,4 @@
+import { seedRequirementGraph } from './requirement-graph-fixture.mjs'
 import { readFileSync, existsSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import { _electron, expect } from '@playwright/test'
@@ -8,6 +9,7 @@ const api = client()
 await api('login', { username: 'admin', password })
 const { id } = await api('systems', { name: '设备运维演练', code: 'EAM', description: '管理工单列表' })
 const root = 'systems/' + id
+await seedRequirementGraph(id)
 const versions = async () => (await api(root + '/board/requirements/1')).records
 const read = async (record) => (await api(root + '/board/records/' + record.id)).content
 const url = process.env.VIBE_SERVER_URL

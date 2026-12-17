@@ -5,7 +5,7 @@ import { authorize, check, id, transaction } from './core.ts'
 import { today } from './schedule.ts'
 
 const mount = '/systems/:sid/board/records'
-const canSeeGit = (roles: string[]) => roles.some((role) => ['admin', 'dev', 'design', 'test'].includes(role))
+
 const projection = `
   SELECT r.id,r.num,r.kind,r.version,r.parent,r.uid,r.created,u.name AS author,
     CASE WHEN q.proposer<>r.uid THEN q.proposer END AS proposer,
@@ -98,7 +98,7 @@ export function installQueries(api: express.Router) {
           SELECT r.* FROM ancestry a JOIN records r ON r.id=a.id
         )
         ${projection}`,
-          [sid, cursor, canSeeGit(system.roles), limit],
+          [sid, cursor, system.sourceAccess, limit],
         )
         const numbers = cursor === null && limit === null ? null : [...new Set(rows.map((r) => r.num))]
         const { rows: involved } = await c.query(
@@ -180,7 +180,7 @@ export function installQueries(api: express.Router) {
         const system = await authorize(c, res.locals.user.id, sid)
         const { rows: records } = await c.query(
           `WITH selected AS (SELECT * FROM records WHERE sid=$1 AND num=$2) ${projection}`,
-          [sid, num, canSeeGit(system.roles)],
+          [sid, num, system.sourceAccess],
         )
         check(records.length, '需求不存在', 404)
         return { records, times: await slots(c, sid, num) }
@@ -197,14 +197,23 @@ export function installQueries(api: express.Router) {
         const {
           rows: [row],
         } = await c.query(
-          `SELECT r.id,r.content,h.snapshot AS timing
-        FROM records r LEFT JOIN record_times l ON l.record=r.id
+          `SELECT r.id,r.content,h.snapshot AS timing,k.review AS knowledge, g.version AS "graphVersion"
+        FROM records r LEFT JOIN record_knowledge k ON k.record=r.id AND k.sid=r.sid
+        LEFT JOIN graph_references g ON g.record=r.id AND g.sid=r.sid
+        LEFT JOIN record_times l ON l.record=r.id
         LEFT JOIN time_history h ON h.slot=l.slot AND h.revision=l.revision
         WHERE r.sid=$1 AND r.id=$2`,
           [sid, record],
         )
         check(row, '成果不存在', 404)
-        if (!canSeeGit(system.roles)) {
+        if (!row.graphVersion) delete row.graphVersion
+        if (!row.knowledge) delete row.knowledge
+        else {
+          const { status, revision, reason, references, prior, requirementPrior, developmentPrior, codingPrior } = row.knowledge
+          row.knowledge = { status, revision, reason, prior, requirementPrior, developmentPrior, codingPrior, references: references.map(
+            ({ ref, target, note, cases }: Record<string, unknown>) => ({ ref, target, note, cases })) }
+        }
+        if (!system.sourceAccess) {
           delete row.content.git
           delete row.content.developmentSession
         }

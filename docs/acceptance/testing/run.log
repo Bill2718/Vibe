@@ -1,0 +1,25 @@
+2026-12-17T02:57:08.882Z v24.14.1 main 857409e61675fa030c77ebdcba1d3c9fe7e71aad base dc4ab5da6356481a23aaf77127669c2d5b134aea
+M	src/filters.js
+A	src/filters.test.js
+M	src/orders.js
+A	src/orders.test.js
+1..14
+# tests 14
+# suites 0
+# pass 14
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 8.726208
+TC-01 PASS [["A","B"],["A1","B1","A2"],3,"r1"]
+TC-02 PASS [["A"],["A1","A2"],2,"r2"]
+TC-03 PASS [[],[],0,"r3"]
+TC-04 PASS [["A1","A2"],2,"r2"]
+TC-05 PASS [0,["A1","A2"],2,"r1"]
+TC-06 PASS [[["A","B"],["A1","B1","A2"],3,"r1"],[["A"],["A1","A2"],2,"r2"]]
+TC-07 PASS [[],0,"r1"]
+TC-08 PASS [["B1"],3,"r1"]
+TC-09 PASS [[["B1"],3,"r1"],[["A2"],2,"r2"],[[],0,"r2"]]
+TC-10 BLOCKED 缺少列表组件与浏览器入口。
+TC-11 BLOCKED 缺少真实授权服务、版本生成与客户端缓存实现。

@@ -2,7 +2,7 @@ import { chromium } from '@playwright/test'
 import { mkdirSync, writeFileSync, readFileSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'
 import { join } from 'node:path'
-import { password, source, home, origin, client } from '../scripts/local-client.mjs'
+import { openWorkbench, password, source, home, origin, client } from '../scripts/local-client.mjs'
 import assert from 'node:assert/strict'
 import { randomBytes } from 'node:crypto'
 
@@ -138,7 +138,7 @@ async function verifyMedia(root, label) {
 
 const labels = ['需求人员', '设计人员', '开发人员', '测试人员']
 try {
-  await p.goto(origin + '/?vibe=1')
+  await openWorkbench(p)
   for (const label of ['继续', '稍后配置']) {
     const btn = p.getByRole('button', { name: label, exact: true })
     await p.addLocatorHandler(btn, () => btn.click())
@@ -188,6 +188,7 @@ try {
   await shot('roles')
   await save('保存')
   await shot('members')
+  await admin('systems/1/graph/source', {uid:2,allowed:true})
   await click('移除')
   await click('取消', form)
   await click('系统档案')
@@ -625,8 +626,10 @@ try {
   await click('返回列表', reader)
   await nav('系统管理')
   assert.equal(await btn('成员与角色').count(), 0)
-  await click('代码仓库')
-  await btn('下载代码').waitFor()
+  assert.equal(await btn('代码仓库').count(), 0)
+  assert.equal(await btn('下载代码').count(), 0)
+  await click('系统知识库')
+  await w.getByText('未创建',{exact:true}).waitFor()
   assert.equal(await btn('重新绑定').count(), 0)
   const denied = await p.request.post(origin + '/vibe/api/systems/1/uploads/test?name=case.csv', {
     data: csv,

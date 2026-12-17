@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Vibe · 工单筛选交付演练</title>
+<style>
+*{box-sizing:border-box}body{min-width:960px;margin:0;color:#172644;font:15px/1.7 system-ui,sans-serif;background:#f5f7fb}
+header,nav,footer,.bar{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+header{background:#152440;color:white;padding:13px 4%}header strong{font-size:20px;letter-spacing:1px}header small{color:#becce5}
+button{cursor:pointer;font:inherit;font-size:14px;border:1px solid #d9e1ee;border-radius:7px;background:white;color:#334561;padding:8px 15px;transition:background .16s}
+button:hover{background:#ecf1fe}header button{background:transparent;color:white;border-color:#536483;margin-left:auto}header button:hover{background:#354562}
+main{max-width:1290px;margin:auto;padding:28px 4%}
+h1,h2,h3,p{margin:0}h1{font-size:25px}h2{font-size:21px}h3{font-size:15px;margin-top:18px}small,.muted{color:#63738c;font-size:13px}
+nav{margin:22px 0 16px;gap:0;border-bottom:1px solid #d8e0ee}
+nav button{flex:1;background:none;border:none;border-radius:0;border-bottom:3px solid transparent;padding:13px 0}
+nav button.current{border-color:#285de0;color:#204fc4;font-weight:650}
+button:disabled{color:#8995a9;cursor:default;background:none}
+section{display:grid;grid-template-columns:36% 64%;background:white;border:1px solid #dfe5ee;border-radius:12px;overflow:hidden}
+aside,article{padding:clamp(20px,2.6vw,38px)}aside{background:#fafbfe;border-right:1px solid #e4e9f1}article{min-height:435px}
+blockquote{margin:24px 0;background:#eaf0ff;padding:16px;border-radius:12px 12px 0 12px;color:#224583}
+aside p{margin:10px 0 20px}aside strong,.tag{color:#2454c6}code{font-size:13px}
+article p{color:#45546a;margin:4px 0}article h2{padding:9px 0 17px;border-bottom:1px solid #e5e9f2}
+footer{border-top:1px solid #e4e9f1;padding:16px 24px;background:white;grid-column:1/-1}
+footer small,.bar h1{margin-right:auto}.primary{background:#2459d8;color:white;border-color:#2459d8}.primary:hover{background:#1647ba}
+.notice{background:#fff4de;padding:13px;margin-bottom:16px;color:#804805;border-radius:8px}
+details{margin:15px 0}summary{cursor:pointer;color:#365481}details p{padding:10px 0}
+@media(prefers-reduced-motion:no-preference){article,details[open] p{animation:enter .24s ease-out}@keyframes enter{from{opacity:.4;transform:translateY(4px)}}}
+</style>
+<header><strong>DSH　/　Vibe</strong><small>离线演练 · 角色自动切换 · 不调用模型或 Git</small><button onclick="location.reload()">重新演练</button></header>
+<main id="app"></main>
+<script>
+const names=['需求','方案','开发设计','开发记录','成果']
+const actors=['业务人员 · 林珊','方案人员 · 陈默','开发人员 · 周南','开发人员 · 周南','需求维护人 · 林珊']
+const skills=['requirement','design','development','development']
+const req=['需求背景|班组每天从大量历史工单中寻找未完成事项。','需求目标|进入列表即可处理待办，同时保留历史查询入口。','详细需求|未完成包括待接单、处理中、待验收。菜单进入重置筛选，刷新保留选择。','验收标准|AC-01　菜单进入只见三类未完成工单。','|AC-02　切到全部后刷新仍显示全部。']
+const design=['业务设计|区分从菜单进入和刷新当前页面。','技术设计|用页面地址保存筛选值，菜单链接不带筛选参数。','界面说明|列表顶部提供「未完成 / 全部」，选中项与查询一致。','实施任务|D-01 默认筛选与状态映射 → AC-01。D-02 刷新恢复 → AC-02。','测试建议|准备三种未完成工单和一张已完成工单，分别验证结果为 3 条和 4 条。']
+const td=['范围与依据|D-01、D-02 · 隔离项目 eam-ui · 基线 81ad972（示例缩写）','技术路径与契约|只改列表筛选。沿用查询接口和原有数据权限。','数据库变更|无。状态取自现有工单枚举。','文件变更|修改列表页、菜单入口及列表测试。','函数与逻辑|resolveFilter 在参数为 all 时显示全部，缺失或非法时回到未完成。','单测与回归|断言 3 / 4 条并核对 ID。非法参数回退，越权工单始终不可见。','风险与确认|独立复审已核销刷新丢失问题。旧书签缺参数时使用新默认值。']
+const plan=['DEV-01 · D-01 · AC-01|先补菜单进入用例，再调整默认筛选。','DEV-02 · D-02 · AC-02|补刷新与非法值用例，更新参数读取逻辑。','执行范围|仅列表、菜单和对应测试。禁止修改同步副本。']
+const dev=['变更说明|菜单进入默认未完成，刷新保留全部。覆盖 DEV-01、DEV-02。','自测情况|示例运行 list.spec：4 项通过。默认 3 条、刷新 4 条、非法值回退、权限隔离。','代码评审|已复核本次差异，无阻断。未实测多标签页切换。','测试注意事项|复核旧书签与多标签页切换。异常时回退本次筛选改动。']
+const steps=[
+[0,'工单太多了，进来只想看没处理完的，历史也得能查。','哪些状态算未完成？切到全部后刷新，要保留选择吗？','回答并生成需求','业务原话',['已知|需要默认筛选和历史查询入口。','待确认|未完成的范围、刷新规则。']],
+[0,'待接单、处理中、待验收。刷新保留选择，从菜单重新进入才恢复默认。','已整理四章需求，刷新与重新进入分别验收。','采用到正文','需求建议',req],
+[0,'核对一下验收标准。','当前内容仅在编辑器中。提交成功后方案人员才能接手。','提交需求','需求预览',req],
+[1,'按 EAM-0001 需求 V1 出方案。','已读回需求 V1。陈默从待办打开即可查看原文和验收项。','生成方案','需求 V1',req],
+[1,'怎么避免刷新时又变回未完成？','保留地址参数。菜单入口单独处理，避免影响刷新。','采用到正文','方案建议',design],
+[1,'按这版交给开发。','请核对任务和验收项的对应关系。','提交方案','方案预览',design],
+[2,'基于方案 V1 做开发设计。','父需求 V1。请核对隔离项目、分支、基线和外发范围。本次只读调查。','进入项目并生成设计','方案 V1',design],
+[2,'先看复审结果。','首评发现刷新丢失选择，已修订并复审。当前未改代码。','采用到开发设计','技术设计 · 复审完成',td],
+[2,'把这版归档。','提交只保存开发设计。执行前还要确认具体版本和范围。','提交开发设计','开发设计预览',td],
+[2,'按已提交的设计开展开发。','开发设计 V1 已读回，依据与评审稿一致。确认后将自动规划、编码、自测和审查差异。','确认 V1 并执行开发','开发设计 V1',td],
+[3,'检查本次变更是否可以提交。','计划已执行。模拟自测与评审完成，尚未生成 Git 提交。','确认本地 Git 提交','执行结果',plan.concat(dev)],
+[3,'仅提交已测文件。','示例提交 b7c61ad 仅在本地。请按团队流程同步后再核验。','模拟同步并核验提交','待核验 · 禁止登记',dev],
+[3,'选择 b7c61ad 整理记录。','示例仓库已可读取该提交，差异与已测内容一致。','回填开发记录','交接建议',dev],
+[3,'检查父版本与自测。','依据开发设计 V1。登记后可由测试人员选择这次记录。','登记开发','开发记录预览',dev],
+[4,'现在做到哪了？','开发已登记，系统测试尚无报告。排期保持原值。','重新演练','交付链',['需求 V1 → 方案 V1|AC-01 → D-01　·　AC-02 → D-02','开发设计 V1 → 开发第 1 次|周南已登记，测试人员可从这次记录准备测试。','系统测试|尚未验证。']]]
+let pos=0,view=0,changed=false,ack=false,blocked=false
+const starts=[0,3,6,10,14]
+function jump(i){view=i;render()}
+function next(){
+ if(view!==steps[pos][0]) return jump(steps[pos][0])
+ if(changed&&!ack){ack=true}
+ else if(blocked){blocked=false}
+ else if(pos===14)return location.reload()
+ else pos++
+ view=steps[pos][0];render();window.scrollTo(0,0)
+}
+function render(){
+ const active=steps[pos][0],history=view!==active
+ const [,quote,reply,action,title,rows]=steps[history?starts[view+1]-1:pos]
+ const warning=changed&&!ack&&!history,stop=blocked&&!history
+ const status=['需求 V1','方案 V1','开发设计 V1','开发第 1 次']
+ const selected=history?status[view]:title
+ app.innerHTML=`
+ <small>设备运维系统　/　${pos<3?'新建需求':'EAM-0001'}　/　${actors[view]}</small>
+ <div class="bar"><h1>工单列表默认显示未完成</h1><small>${status.filter((s,i)=>pos>=[3,6,9,14][i]).join('　→　')||'尚未提交'}</small></div>
+ <nav>${names.map((n,i)=>`<button class="${i===view?'current':''}" onclick="jump(${i})" ${i>active?'disabled':''}>${i<active?'✓ ':''}${n}</button>`).join('')}</nav>
+ ${changed?'<div class="notice">需求 V2 新增「待审核」。当前交付仍依据 V1。'+(ack?'已选择按原范围继续，V2 待另行评估。':'请核对影响，原设计和测试未覆盖新增状态。')+'</div>':''}
+ ${stop?'<div class="notice">独立评审发现非法筛选参数可绕过默认值。已暂停，修订后需重新评审。</div>':''}
+ <section><aside><strong>${history?'历史成果':view===4?'Vibe · 成果':view>=2?'DSH · 项目会话':'DSH · Vibe 工作台'}</strong>
+ <p><code>${history?'只读':skills[view]?'vibe-'+skills[view]:'按需求查看进展'}</code></p>
+ ${history?'<p>已提交版本。返回当前任务后可继续演练。</p>':`<blockquote>${quote}</blockquote><b>Vibe</b><p>${stop?'异常分支演练中，原稿不可采用。':reply}</p>`}
+ ${view>0?'<small>依据　'+status.slice(0,view).join(' / ')+'</small>':''}</aside>
+ <article><small>${history?'正式版本':pos===14?'成果看板':'交付物预览 · 示例节选'}</small><h2>${stop?'待修订':selected}</h2>
+ ${rows.map(r=>{const [h,p]=r.split('|');return (h?'<h3>'+h+'</h3>':'')+'<p>'+p+'</p>'}).join('')}
+ ${view===3&&pos>=11?'<h3>Git · 仅演示缩写</h3><p>eam-ui / feature/filter · b7c61ad</p>':''}</article>
+ <footer><small>${history?'历史回看':(pos+1)+' / '+steps.length+'　'+actors[view]}</small>
+ ${!history&&pos===7&&!blocked?'<button onclick="blocked=true;render()">模拟评审阻断</button>':''}
+ ${!history&&pos>=6&&!changed?'<button onclick="changed=true;render()">模拟需求升版</button>':''}
+ <button class="primary" onclick="next()">${history?'返回当前任务':warning?'保留 V1 继续演练':stop?'修订并重新评审':action} →</button></footer></section>
+ <details><summary>演练说明与边界</summary><p>按主按钮体验预设对话，点击已完成阶段回看。需求升版演练仅展示保留旧版路径。示例不保存数据，刷新会重置。实际系统需分别核对角色、完整 SHA 和提交回执。</p></details>`
+}
+render()
+</script></html>

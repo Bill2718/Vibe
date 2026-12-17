@@ -3,6 +3,7 @@ import { join } from 'node:path'
 import { z } from 'zod'
 import type { PoolClient } from 'pg'
 import { check, home } from './core.ts'
+import {resetGraph} from './graphs.ts'
 import { audit } from './administration.ts'
 
 // Historical evidence readers only. A current binding never points at server files.
@@ -74,6 +75,7 @@ export async function bind(
     `UPDATE systems SET repo=$1,analysis_dirs='{}',analysis_cloud=false,design_cloud=false,development_cloud=false WHERE id=$2`,
     [repo, sid],
   )
+  await resetGraph(c,sid)
   await audit(c, uid, sid, 'repository.bind', { bindingId: repo.bindingId, branch })
   return repo
 }

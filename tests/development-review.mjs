@@ -134,3 +134,53 @@ for (const code of ['return rate.fee(n, variable)','return rate.fee(n, 2)+rate.f
 }
 await assert.rejects(runDevelopment(model(),{...scoped,sourceChecks:[{...spec,sha:'b'.repeat(40)}]}),/源码复核未完成/)
 console.log('PASS 透传默认值、相邻路径混用、修订后拦截、歧义与基线不符')
+
+{
+  const knowledge = { 本轮: [{ ref: 'K1', excerpt: '空授权返回空集' }], 需求引用: { status: 'empty' }, 方案引用: { status: 'found' } }
+  const decisions = [{ ref: 'K1', target: '技术路径与契约', note: '空集短路' }]
+  const llm = model('# 技术设计（TD V2，状态：待评审）\n' + draft, review([]), JSON.stringify({ decisions }))
+  let checks = 0
+  const input = { ...args, knowledge, verify: async () => { checks++ } }
+  const result = await runDevelopment(llm, input)
+  assert.deepEqual(result.knowledge, { decisions })
+  assert.match(result.design, /^# 技术设计（TD V2）/)
+  assert.doesNotMatch(llm.calls[1].messages[0].content[0].text, /待评审/)
+  assert.equal(checks, 3)
+  for (const call of llm.calls) assert.match(call.messages[0].content[0].text, /空授权返回空集/)
+  await assert.rejects(runDevelopment(model(draft, review([]), '{"decisions":[]}'), input), /核对不完整/)
+  const revoked = model(draft)
+  await assert.rejects(runDevelopment(revoked, { ...input, verify: async () => {
+    if (revoked.calls.length) throw Error('已撤权')
+  } }), /已撤权/)
+  assert.equal(revoked.calls.length, 1)
+  console.log('PASS knowledge to generator and independent reviewer, incomplete references and revocation')
+}
+
+{
+  const knowledge = { 本轮: [{ref:'K1',excerpt:'先过滤再分页'}] }
+  const input = { stage:'code-review', basis: basis + JSON.stringify(knowledge), knowledge,
+    verify: async () => {}, artifact:JSON.stringify({tracked:'基线差异',added:'自测文件'}),
+    finalFiles:{'src/orders.js':'过滤逻辑'} }
+  const decisions=[{ref:'K1',target:'自测情况',note:'分页断言通过'}]
+  const llm=model(JSON.stringify({corrections:[],advisories:[],decisions}))
+  const result=await runDevelopment(llm,input)
+  assert.deepEqual(result.decisions,decisions)
+  for (const value of ['先过滤再分页','基线差异','自测文件','过滤逻辑'])
+    assert.ok(llm.calls[0].messages[0].content[0].text.includes(value))
+  await assert.rejects(runDevelopment(model(verdict([])),input),/逐项核对/)
+  const blocked=await runDevelopment(model(verdict(['未覆盖分页'])),input)
+  assert.equal(blocked.status,'blocked')
+  await assert.rejects(runDevelopment(model(),{...input,verify:async()=>{throw Error('来源已变')}}),/来源已变/)
+  console.log('PASS coding review requires live evidence and decisions, blocks missing tests')
+}
+
+{
+  const scope={files:['src/a.js'],version:'V1',sha,acceptance:['AC1'],tasks:['T1']}
+  const input={stage:'plan',basis:'V1 '+sha+' src/a.js AC1 T1 先过滤再分页',scope,
+    knowledge:{本轮:[{ref:'K1'}]},verify:async()=>{},fixedStep:true}
+  await assert.rejects(runDevelopment(model('{"conflicts":["K1 与授权契约冲突"]}'),input),/上游契约冲突/)
+  await assert.rejects(runDevelopment(model('{}'),input),/未完成知识冲突核对/)
+  const plan=await runDevelopment(model(JSON.stringify({conflicts:[],change:'实现',test:'自测',expected:'结果',onFailure:'修正'})),input)
+  assert.equal(plan.status,'planned')
+  console.log('PASS coding plan conflict check before workspace creation')
+}

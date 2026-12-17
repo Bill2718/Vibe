@@ -1,3 +1,4 @@
+import { desktopNode } from './desktop-node.mjs'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import { join, dirname } from 'node:path'
@@ -7,8 +8,10 @@ import { readablePath, unsafeLine } from '../server/snapshot.mjs'
 import { snapshot, packet, delivery } from './skills/vibe-development/scripts/execution.mjs'
 const run = promisify(execFile)
 const env = {
-  PATH: '/usr/local/bin:/opt/homebrew/bin:/usr/bin:/bin',
-  GIT_CONFIG_GLOBAL: '/dev/null',
+  ...(process.platform === 'win32'
+    ? { PATH: process.env.PATH, SystemRoot: process.env.SystemRoot }
+    : { PATH: '/usr/local/bin:/opt/homebrew/bin:/usr/bin:/bin' }),
+  GIT_CONFIG_GLOBAL: process.platform === 'win32' ? 'NUL' : '/dev/null',
   GIT_CONFIG_NOSYSTEM: '1',
   GIT_TERMINAL_PROMPT: '0',
   LANG: 'C',
@@ -105,7 +108,8 @@ export async function test(t, signal) {
   const files = t.plan.scope.files.filter((f) => /\.(test|spec)\.[cm]?js$/.test(f))
   check(files.length, '需在计划中包含 Node 测试文件')
   for (const path of t.plan.scope.files) await safeFile(t, path)
-  const node = await realpath('/usr/local/bin/node').catch(() => realpath('/opt/homebrew/bin/node'))
+  check(process.platform === 'darwin', '此平台尚无受支持的开发自测沙箱，请在已配置隔离环境的 macOS 上执行自测')
+  const node = await realpath(desktopNode())
   const allowedFiles = t.plan.scope.files.map((path) => join(t.cwd, path))
   const literals = new Set([t.cwd, ...allowedFiles])
   for (const file of allowedFiles)

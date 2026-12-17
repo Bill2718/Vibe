@@ -60,11 +60,11 @@ export function mountDesignAnalysis(form, { num, getBase }) {
   panel.innerHTML = `
     <h2>方案设计助手</h2>
     <p class="analysis-help">桌面 DSH · DeepSeek V4 Flash 将收到所选需求、方案文字、讨论内容、授权文件名和相关源码片段。</p>
-    <p class="analysis-help">当前系统分支　${esc([state.system.branch, state.system.sha?.slice(0, 10)].filter(Boolean).join(' · ') || '尚未绑定 Git')}</p>
+    <p class="analysis-help">当前系统分支　${esc([state.system.repo?.branch || state.system.branch, state.system.sha?.slice(0, 10)].filter(Boolean).join(' · ') || '尚未绑定 Git')}</p>
     <div class="analysis-history"></div>
     <label>补充约束或回答问题<textarea rows="3" maxlength="8000" placeholder="例如，沿用现有筛选控件"></textarea></label>
     <label>局部修订范围<select class="analysis-scope"><option value="">选择段落</option></select></label>
-    <label class="analysis-git-choice"><input type="checkbox" class="analysis-without-git"> 不查 Git，仅按需求起草</label>
+    <label class="analysis-git-choice"><input type="checkbox" class="analysis-without-git"> 不查 Git，按需求及可用制度起草</label>
     <div class="analysis-actions">
       <button type="button" class="primary analysis-generate">生成方案</button>
       <button type="button" class="soft analysis-revise">局部修订</button>
@@ -78,6 +78,12 @@ export function mountDesignAnalysis(form, { num, getBase }) {
       <button type="button" class="soft analysis-clear-ticket" hidden>移除分析依据</button>
     </div>`
   const get = (selector) => $(selector, panel)
+  if (state.system.repo?.bindingId) {
+    const choice = get('.analysis-without-git')
+    choice.checked = true
+    choice.disabled = true
+    choice.parentElement.append('。查阅个人 Git 副本请从桌面 AI 方案会话进入。')
+  }
   const input = $('textarea', panel)
   const scope = get('.analysis-scope')
   const status = get('.analysis-status')
@@ -173,10 +179,12 @@ export function mountDesignAnalysis(form, { num, getBase }) {
       input.value.trim() ||
       { create: '按所选版本生成方案', revise: '修订选定段落', review: '检查验收覆盖及设计遗漏' }[mode]
     try {
+      const knowledge = await form.searchKnowledge?.(prompt, call.signal)
       const reply = await api(
         path,
         {
           ...selectedBasis,
+          knowledge,
           mode,
           session,
           messages: [...messages, prompt].slice(-12),
@@ -187,6 +195,7 @@ export function mountDesignAnalysis(form, { num, getBase }) {
         { signal: call.signal },
       )
       if (!active() || call.signal.aborted || !same(basis(), selectedBasis)) return
+      if (knowledge && form.knowledgeTicket !== knowledge.ticket) throw Error('知识参考已变化，请重新生成方案')
       session = reply.session
       if (mode !== 'review') {
         messages = [...messages, prompt].slice(-11)
@@ -199,7 +208,7 @@ export function mountDesignAnalysis(form, { num, getBase }) {
         const after = item.after ?? item.value
         return target && typeof after === 'string' ? [{ target, after }] : []
       })
-      proposal = { start, candidates, expected: start, selected: new Set(), reply, targets, selectedBasis }
+      proposal = { knowledge, start, candidates, expected: start, selected: new Set(), reply, targets, selectedBasis }
       const statuses = {
         checked: '已核对代码',
         partial: '已部分核对代码',
@@ -251,6 +260,8 @@ export function mountDesignAnalysis(form, { num, getBase }) {
 
   async function adopt(indices) {
     if (controller || !proposal) return
+    if (proposal.knowledge && proposal.knowledge.ticket !== form.knowledgeTicket)
+      throw Error('知识参考已变化，请重新生成方案')
     const { candidates, expected, selected, reply, targets, selectedBasis } = proposal
     if (!same(basis(), selectedBasis) || !same(snapshot(), expected))
       throw new Error('依据或正文已变更，请重新生成建议。')

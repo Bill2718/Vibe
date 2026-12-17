@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs'
 import { chromium } from '@playwright/test'
 import { executionRules } from '../plugin/development.mjs'
 import { installRequirement } from '../plugin/requirement.mjs'
-import { client, origin, password } from '../scripts/local-client.mjs'
+import { openWorkbench, client, origin, password } from '../scripts/local-client.mjs'
 
 let provider
 installRequirement({ skills: { registerProvider: (factory) => { provider = factory() } } })
@@ -44,7 +44,7 @@ try {
   })
   page.setDefaultTimeout(10000)
   const app = page.frameLocator('#vibe-surface')
-  await page.goto(origin + '/?vibe=1')
+  await openWorkbench(page)
   for (const label of ['继续', '稍后配置']) {
     const control = page.getByRole('button', { name: label, exact: true })
     await page.addLocatorHandler(control, () => control.click())

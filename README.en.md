@@ -11,7 +11,7 @@
   <a href="#development">Development</a>
 </p>
 
-Vibe is a self-hosted web application with an optional plugin for [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness). It connects requirements, designs, Git commits and test reports within each system. The Gantt view compares planned and actual dates across all requirements. Administrators configure repository URLs and branches. Members download their own copies through the desktop plugin using their local Git credentials.
+Vibe is a self-hosted web application with an optional plugin for [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness). It connects requirements, designs, Git commits and test reports within each system. The Gantt view compares planned and actual dates across all requirements. Administrators configure repository URLs and branches. Members with explicit source access download their own copies through the desktop plugin using their local Git credentials.
 
 ![Gantt view showing planned and actual dates for four requirements](docs/acceptance/screens/gantt.png)
 
@@ -19,9 +19,11 @@ Vibe is a self-hosted web application with an optional plugin for [DeepSeek Harn
 
 Get the matching archives from [GitHub Releases](https://github.com/Bill2718/Vibe/releases/latest). Deploy Vibe-DSH once per team. Launch desktop DSH once and quit it before installing Vibe-Plugin on each desktop. All four Skills are included. Vibe-Skills is a separate reference archive. Upgrade the server first. Open DSH normally, paste the shared HTTPS address and sign in. Both desktop features are enabled by default. See the [deployment guide](docs/deployment.md).
 
+Requirements AI uses a business graph published by the designated maintainer through DSH. The Vibe server schedules jobs and searches snapshots without cloning code or calling a model. See the [setup guide](docs/graph-worker.md).
+
 ## Quick start
 
-Vibe 0.4.0 has been tested locally on macOS. The interface and detailed guides are in Simplified Chinese. The management workflow runs without model credentials.
+The 0.5 release candidate includes a platform-specific UA runtime in the desktop archive. See the [local validation record](docs/acceptance/first-delivery.md). The interface and detailed guides are in Simplified Chinese. The management workflow runs without model credentials.
 
 For the standalone browser UI run `npm ci` and `npm run start:web`, then open [Vibe](http://127.0.0.1:4671/vibe/). Sign in with the initial credentials in `.local/access.txt`. This mode does not require DSH or pnpm. See [deployment](docs/deployment.md) for Docker Compose and plugin configuration.
 

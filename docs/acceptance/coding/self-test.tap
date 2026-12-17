@@ -1,0 +1,94 @@
+TAP version 13
+# Subtest: T1 多授权车间首次进入默认选中全部授权车间
+ok 1 - T1 多授权车间首次进入默认选中全部授权车间
+  ---
+  duration_ms: 0.497292
+  type: 'test'
+  ...
+# Subtest: T2 单授权车间首次进入默认选中该车间
+ok 2 - T2 单授权车间首次进入默认选中该车间
+  ---
+  duration_ms: 0.044084
+  type: 'test'
+  ...
+# Subtest: T3 无授权车间时默认筛选为空
+ok 3 - T3 无授权车间时默认筛选为空
+  ---
+  duration_ms: 0.039458
+  type: 'test'
+  ...
+# Subtest: 授权车间去重并保留上游顺序
+ok 4 - 授权车间去重并保留上游顺序
+  ---
+  duration_ms: 0.039917
+  type: 'test'
+  ...
+# Subtest: T8 改变车间筛选时按集合内容重置分页
+ok 5 - T8 改变车间筛选时按集合内容重置分页
+  ---
+  duration_ms: 0.067084
+  type: 'test'
+  ...
+# Subtest: T1 多授权车间列表默认返回全部授权工单
+ok 6 - T1 多授权车间列表默认返回全部授权工单
+  ---
+  duration_ms: 0.071167
+  type: 'test'
+  ...
+# Subtest: T3 无授权车间时列表为空，显式空集不回退
+ok 7 - T3 无授权车间时列表为空，显式空集不回退
+  ---
+  duration_ms: 0.050083
+  type: 'test'
+  ...
+# Subtest: T4 未授权车间工单不可见
+ok 8 - T4 未授权车间工单不可见
+  ---
+  duration_ms: 0.03625
+  type: 'test'
+  ...
+# Subtest: T5 车间筛选支持多车间数组、旧单值和未授权求交
+ok 9 - T5 车间筛选支持多车间数组、旧单值和未授权求交
+  ---
+  duration_ms: 0.086333
+  type: 'test'
+  ...
+# Subtest: T6 撤权后重新进入仅返回剩余授权车间
+ok 10 - T6 撤权后重新进入仅返回剩余授权车间
+  ---
+  duration_ms: 0.096709
+  type: 'test'
+  ...
+# Subtest: T7 scopeRevision 取可信快照，不采信客户端传值
+ok 11 - T7 scopeRevision 取可信快照，不采信客户端传值
+  ---
+  duration_ms: 0.076042
+  type: 'test'
+  ...
+# Subtest: T10 先授权过滤再分页，total 为过滤后总数
+ok 12 - T10 先授权过滤再分页，total 为过滤后总数
+  ---
+  duration_ms: 0.052625
+  type: 'test'
+  ...
+# Subtest: pageAfterScope
+ok 13 - pageAfterScope
+  ---
+  duration_ms: 0.055334
+  type: 'test'
+  ...
+# Subtest: resolveWorkshopScope 覆盖去重、旧单值和显式空集
+ok 14 - resolveWorkshopScope 覆盖去重、旧单值和显式空集
+  ---
+  duration_ms: 0.042959
+  type: 'test'
+  ...
+1..14
+# tests 14
+# suites 0
+# pass 14
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 13.857583

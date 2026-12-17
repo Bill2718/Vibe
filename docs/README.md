@@ -17,8 +17,8 @@
 | 查某份报告依据的需求版本，登记修复与复测 | [版本与交付](guide/workflow.md) |
 | 从 DSH 会话新建需求、局部修订、查询和提交 | [需求会话](guide/requirement-session.md) |
 | 写需求、编辑测试项表格、粘贴截图或上传文件 | [文档与附件](guide/editor.md) |
-| 在 DSH 中带入需求和 Git，起草、修订与提交方案 | [方案会话](guide/design-session.md) |
-| 按所选需求版本和本地代码生成五章方案 | [方案设计助手](guide/design-analysis.md) |
+| 在 DSH 中结合指定需求、知识库和个人 Git 副本提交方案 | [方案会话](guide/design-session.md) |
+| 在表单中核对知识参考，生成和检查五章方案 | [方案设计助手](guide/design-analysis.md) |
 | 在 DSH 中起草开发设计、编码、自测、提交并登记 | [开发会话](guide/development-session.md) |
 | 从方案编写详细技术设计，确认设计后自动规划、编码和自测 | [代码开发助手](guide/development.md) |
 | 结合文档和代码设计测试项、执行测试与回填报告 | [系统测试助手](guide/testing.md) |
@@ -37,10 +37,12 @@
 
 ## 设计资料
 
+[系统知识库接入设计 v0.1（评审稿）](Vibe-系统知识库接入设计-v0.1.md)
+
 [DSH 原生 Session 与共享服务评审](review/dsh-flow/review-v2.md) · [早期三阶段演练](review/dsh-flow/index.html)
 
 [桌面界面评审](review/README.md) 和 [阶段时间管理方案](schedule/README.md) 保留了设计过程。评审稿和原型中的数据可能与当前示例不同。
 
 ## 另行开发的扩展（管理版默认关闭）
 
-[配置桌面 DSH、授权 DeepSeek 读取 Git 并采用富文本建议](guide/requirement-analysis.md)。手工编辑仍可独立使用。
+[使用系统业务图谱进行 AI 需求分析](guide/requirement-analysis.md)。手工编辑仍可独立使用。

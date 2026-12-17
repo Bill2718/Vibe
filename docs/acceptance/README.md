@@ -1,3 +1,7 @@
+[编码与自测知识库联测](coding/README.md)
+
+[开发设计知识库联测](development/README.md)
+
 [查看 DSH 个人 Git 副本验收](client-git.md)
 
 [查看 V0.4 双入口管理版验收](management-0.4.md)

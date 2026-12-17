@@ -1,19 +1,19 @@
 {
   "name": "vibe-workbench",
-  "version": "0.4.0",
+  "version": "0.5.0-rc.2",
   "private": true,
   "type": "module",
   "engines": {
     "node": ">=24.12 <25"
   },
   "scripts": {
-    "check": "tsc --noEmit && node --check plugin/skills/vibe-development/scripts/execution.mjs && node --check plugin/precision.mjs && node --check plugin/skills/vibe-development/scripts/discover.mjs && node --check plugin/source-review.mjs && node --check plugin/skills/vibe-development/scripts/source-chain.mjs && node --check plugin/design-review.mjs && node --check plugin/dev-workspace.mjs && node --check plugin/development-session.mjs && node --check plugin/development.mjs && node --check plugin/requirement.mjs && node --check web/testing.js && node --check web/design.js && node --check web/analysis.js && node --check server/snapshot.mjs && node --check plugin/design-session.mjs && node --check plugin/session.mjs && node --check plugin/vibe-record.mjs && node --check plugin/client.js && node --check plugin/connection.mjs && node --check plugin/host.mjs && node --check plugin/local-git.mjs && node --check web/recovery.js && node --check web/app.js && node --check web/documents.js && node --check web/settings.js && node --check web/ui.js && node --check web/forms.js && node --check editor/index.js && node --check editor/templates.js && node --check editor/legacy.js && node --check editor/uploads.js && node --check web/schedule.js && node --check web/time-fields.js && node --check web/calendar.js && node --check web/timeline.js && node --check web/gantt.js && node --check web/gantt-scale.js",
+    "check": "tsc --noEmit && node --check plugin/graph-dsh.mjs && node --check plugin/graph-codex.mjs && node --check plugin/graph-worker.mjs && node --check plugin/graph-build.mjs && node --check web/system-graph.js && node --check plugin/skills/vibe-development/scripts/execution.mjs && node --check plugin/precision.mjs && node --check plugin/skills/vibe-development/scripts/discover.mjs && node --check plugin/source-review.mjs && node --check plugin/skills/vibe-development/scripts/source-chain.mjs && node --check plugin/design-review.mjs && node --check plugin/dev-workspace.mjs && node --check plugin/development-session.mjs && node --check plugin/development.mjs && node --check plugin/requirement.mjs && node --check web/testing.js && node --check web/design.js && node --check web/analysis.js && node --check web/record-knowledge.js && node --check server/snapshot.mjs && node --check plugin/design-session.mjs && node --check plugin/session.mjs && node --check plugin/vibe-record.mjs && node --check plugin/client.js && node --check plugin/connection.mjs && node --check plugin/host.mjs && node --check plugin/local-git.mjs && node --check web/recovery.js && node --check web/app.js && node --check web/documents.js && node --check web/settings.js && node --check web/ui.js && node --check web/forms.js && node --check editor/index.js && node --check editor/templates.js && node --check editor/legacy.js && node --check editor/uploads.js && node --check web/schedule.js && node --check web/time-fields.js && node --check web/calendar.js && node --check web/timeline.js && node --check web/gantt.js && node --check web/gantt-scale.js && node --check plugin/graph-environment.mjs && node --check plugin/delivery.mjs && node --check web/delivery.js && node --check plugin/testing-session.mjs && node --check plugin/testing-execution.mjs && node --check scripts/package-plugin.mjs",
     "start:web": "bash scripts/start-web.sh",
-    "test:all": "npm run check && npm test && npm run test:entry && bash scripts/test-git.sh",
+    "test:all": "npm run check && npm test && npm run test:entry && bash scripts/test-git.sh && npm run test:graphs && npm run test:handoff",
     "test:entry": "bash scripts/test-entry.sh",
     "start": "bash scripts/start.sh",
     "stop": "bash scripts/stop.sh",
-    "test:analysis": "npm run build:editor && node tests/evidence.mjs && node tests/analysis.mjs && bash scripts/test-analysis.sh",
+    "test:analysis": "node tests/evidence.mjs && node tests/analysis.mjs && npm run test:graphs",
     "test": "npm run build:editor && node tests/document.mjs && node tests/calendar.mjs && node tests/gantt.mjs && bash scripts/test.sh",
     "demo": "bash scripts/demo.sh",
     "demo:stop": "bash scripts/demo.sh stop",
@@ -24,7 +24,13 @@
     "test:design-session": "bash scripts/test-design-session.sh",
     "test:requirement-session": "bash scripts/test-requirement-session.sh",
     "test:testing": "npm run build:editor && bash scripts/test-analysis.sh testing",
-    "test:design": "npm run build:editor && bash scripts/test-analysis.sh design"
+    "test:design": "npm run build:editor && bash scripts/test-analysis.sh design",
+    "test:knowledge": "bash scripts/test-knowledge.sh",
+    "test:graphs": "node tests/graph-search.mjs && node tests/graph-worker.mjs && node tests/requirement-graph-session.mjs && bash scripts/test-graphs.sh",
+    "package:plugin": "node scripts/package-plugin.mjs",
+    "test:first-delivery": "bash scripts/test-first-delivery.sh",
+    "test:handoff": "node tests/delivery.mjs && node tests/testing-session.mjs",
+    "package:server": "node scripts/package-server.mjs"
   },
   "dependencies": {
     "@blocknote/core": "0.58.0",

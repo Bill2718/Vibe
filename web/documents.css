@@ -690,3 +690,32 @@ footer {
   margin-bottom: 12px;
 }
 .conflict label { display: flex; gap: 8px; align-items: center; }
+
+.req-knowledge {
+  background: #f5faf8;
+  border: 1px solid #d1e7df;
+  border-radius: 8px;
+  padding: 12px 16px;
+  margin: 12px 0;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+.req-knowledge summary { color: #106745; cursor: pointer; font-weight: 600 }
+.req-knowledge p { margin: 8px 0; white-space: pre-wrap }
+.req-knowledge .tools input { flex: 1; min-width: 120px }
+.req-knowledge .kb-hit { border-top: 1px solid #d1e7df; padding: 10px 0 }
+.req-knowledge select { margin: 0 8px 8px }
+.req-knowledge .kb-results input { width: 100% }
+.req-knowledge .kb-prior {
+  margin: 12px 0;
+  border-left: 3px solid #75b79d;
+  padding-left: 12px;
+}
+.git-trace:not(:empty) {
+  border-top: 1px solid #d1e7df;
+  padding-top: 14px;
+  margin-top: 18px;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.git-trace p { margin: 8px 0 }

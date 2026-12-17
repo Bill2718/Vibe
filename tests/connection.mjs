@@ -19,13 +19,13 @@ for (const bad of [
   assert.throws(() => serviceUrl(bad))
 const home = realpathSync(mkdtempSync(join(tmpdir(), 'vibe-connection-')))
 const cwd = process.cwd()
-let valid = false,
+let protocol = 4, valid = false,
   changes = 0
 const server = createServer((req, res) => {
   assert.equal(req.headers.cookie, undefined)
   assert.equal(req.headers.authorization, undefined)
   if (req.url === '/vibe/api/health')
-    return res.writeHead(200, { 'content-type': 'application/json' }).end('{"ok":true}')
+    return res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ok:true,workbenchProtocol:protocol}))
   assert.equal(req.url, '/vibe/')
   res.writeHead(200, { 'content-type': 'text/html' }).end(valid ? '<title>Vibe 研发管理</title>' : 'other')
 })
@@ -59,6 +59,8 @@ try {
   assert.equal(await save(initial), 400)
   assert.equal(initial.target, null)
   valid = true
+  assert.equal(await save(initial), 400)
+  protocol = 5
   assert.equal(await save(initial), 200)
   assert.equal(await save(initial), 409)
   assert.equal(await save(initial, 'desktop', address), 200)

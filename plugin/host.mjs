@@ -1,5 +1,9 @@
+import { handleGraphEnvironment } from './graph-environment.mjs'
+import { handleDelivery } from './delivery.mjs'
 import { handleGit } from './local-git.mjs'
+import { createGraphWorker } from './graph-worker.mjs'
 import { createHash } from 'node:crypto'
+import { realpathSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { request as http } from 'node:http'
 import { request as https } from 'node:https'
@@ -9,9 +13,14 @@ import { connection } from './connection.mjs'
 export const name = 'vibe-workbench'
 const desktop =
   !process.env.VIBE_HOME &&
-  [join(homedir(), '.dsh'), process.env.DSH_HOME].some(
-    (home) => home && process.cwd() === join(home, 'profiles/desktop'),
-  )
+  [process.env.DSH_HOME, join(homedir(), '.dsh')].some((home) => {
+    if (!home) return false
+    try {
+      return realpathSync(process.cwd()) === realpathSync(join(home, 'profiles/desktop'))
+    } catch {
+      return false
+    }
+  })
 const enabled = (name) => (process.env[name] === undefined ? desktop : process.env[name] === '1')
 const analysis = enabled('VIBE_ANALYSIS')
 const native = enabled('VIBE_SESSIONS')
@@ -39,7 +48,19 @@ export async function apply(ctx) {
   // Desktop forwards its own session cookie. Keep the corresponding Vibe
   // session in memory and forward it only to the administrator-configured origin.
   const sessions = new Map()
-  const config = connection(home, desktop, () => sessions.clear())
+  const config = connection(home, desktop, () => {
+    sessions.clear()
+    graphWorker?.invalidate()
+  })
+  const graphWorker = desktop ? createGraphWorker({ home, getTarget: () => config.target, sessions }) : null
+  if (graphWorker) ctx.effect(() => {
+    const timer = setInterval(graphWorker.kick, 60_000)
+    timer.unref()
+    return () => {
+      clearInterval(timer)
+      graphWorker.stop()
+    }
+  })
   const bind =
     native &&
     (await import('./session.mjs')).installSessions(
@@ -88,12 +109,25 @@ export async function apply(ctx) {
             '/vibe/api/requirement-session',
             '/vibe/api/design-session',
             '/vibe/api/development-session',
+            '/vibe/api/testing-session',
+            '/vibe/api/testing-session/report',
           ].includes(req.url)
         )
           return bind(req, res, session)
         if (session) headers.cookie = session
         const local = desktop ? !!key : process.env.VIBE_LOCAL_GIT === '1' && !!process.env.VIBE_GIT_HOME
         if (local) headers['x-vibe-local-git'] = '1'
+        const environment = /^\/vibe\/api\/systems\/([1-9]\d*)\/local\/graph-environment$/.exec(req.url)
+        if (environment && desktop && key) return handleGraphEnvironment(req, res, {
+          home, target, session, sid: Number(environment[1]), kick: graphWorker.kick,
+        })
+        const delivery = /^\/vibe\/api\/systems\/([1-9]\d*)\/local\/delivery\/([1-9]\d*)\/(push|verify)$/.exec(req.url)
+        if (delivery && local) return handleDelivery(req, res, {
+          target, session, user: headers['x-vibe-user'], sid: Number(delivery[1]),
+          recordId: Number(delivery[2]), action: delivery[3],
+          home: desktop ? join(process.cwd(), '.vibe') : process.env.VIBE_GIT_HOME,
+          fixtures: desktop ? undefined : process.env.VIBE_GIT_FIXTURES,
+        })
         const match = /^\/vibe\/api\/systems\/([1-9]\d*)\/local\/(status|download|sync|commits)$/.exec(
           req.url,
         )
@@ -132,8 +166,13 @@ export async function apply(ctx) {
                   sessions.set(key, session)
                 }
               }
+              graphWorker?.invalidate()
+              void graphWorker?.kick()
               delete reply.headers['set-cookie']
             }
+            if (graphWorker && key && reply.statusCode === 200 && req.method === 'POST' &&
+                /^\/vibe\/api\/systems\/\d+\/graph\/(initialize|update|rebuild|owner)$/.test(req.url))
+              void graphWorker.kick()
             if (bind && req.url === '/vibe/api/me') reply.headers['x-vibe-sessions'] = '1'
             if (bind && desktop && req.url === '/vibe/api/me') reply.headers['x-vibe-development'] = '1'
             res.writeHead(reply.statusCode, reply.headers)

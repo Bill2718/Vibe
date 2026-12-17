@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { chromium } from '@playwright/test'
 import { installRequirement } from '../plugin/requirement.mjs'
-import { client, origin, password } from '../scripts/local-client.mjs'
+import { openWorkbench, client, origin, password } from '../scripts/local-client.mjs'
 
 let provider
 installRequirement({ skills: { registerProvider: (factory) => { provider = factory() } } })
@@ -59,7 +59,7 @@ try {
   })
   page.setDefaultTimeout(10000)
   const app = page.frameLocator('#vibe-surface')
-  await page.goto(origin + '/?vibe=1')
+  await openWorkbench(page)
   for (const label of ['继续', '稍后配置']) {
     const control = page.getByRole('button', { name: label, exact: true })
     await page.addLocatorHandler(control, () => control.click())
@@ -152,6 +152,30 @@ try {
   for (const part of [report.environment, report.issues, 'QA-02/run.log:18', '缺少账号'])
     assert.ok(JSON.stringify(content.doc).includes(part), part)
   assert.ok(!JSON.stringify(content.doc).includes('BUG-01'))
+  // The host session contract is isolated here. The real tool runs separately in testing-session.mjs.
+  await page.route('**/vibe/api/me', async route => {
+    const response = await route.fetch()
+    await route.fulfill({ response, headers: {...response.headers(), 'x-vibe-sessions':'1'} })
+  })
+  await page.route('**/vibe/api/testing-session/report', async route => {
+    const data = route.request().postDataJSON()
+    assert.equal(data.record, plan.devId)
+    assert.equal(data.id, 'handoff-test')
+    await route.fulfill({json:{report:{draft:report}}})
+  })
+  await page.reload()
+  await app.getByLabel('切换系统').selectOption(String(id))
+  await app.locator('nav').getByText('系统测试').click()
+  await app.locator('table').getByText('登记测试').first().click()
+  await parent.selectOption(String(plan.devId))
+  await form.getByText('系统测试助手 · 设计、执行与报告').click()
+  await form.evaluate((_,key)=>sessionStorage.setItem(key,'handoff-test'),'vibe-test-session:1:'+id+':'+plan.devId)
+  await form.getByText('读取会话报告', {exact:true}).click()
+  await adopt.click()
+  assert.equal(await cells.nth(9).textContent(), '阻塞')
+  assert.equal(await form.locator('[name=result]').inputValue(), '未完成')
+  assert.ok((await form.locator('#notebook').textContent()).includes(report.environment))
+  console.log('PASS 从同一开发记录读取会话报告、预览并采用')
   assert.deepEqual(errors, [])
   console.log('PASS 测试技能、两种开发依据、历史报告、版本错配、五列回填、保护人工结果、提交回读')
 } finally {

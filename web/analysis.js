@@ -194,10 +194,12 @@ export function mountRequirementAnalysis(form, basis) {
       clearSuggestions()
       status.textContent = '正在核对本地代码和需求内容…'
       const turns = [...messages, prompt || '检查当前需求的遗漏'].slice(-12)
+      const knowledge = await form.searchKnowledge?.(turns.join(' '), call.signal)
       const reply = await api(
         analysisPath,
         {
           ...basis,
+          knowledge,
           mode,
           engine: 'deepseek',
           messages: turns,
@@ -207,6 +209,7 @@ export function mountRequirementAnalysis(form, basis) {
         { signal: call.signal },
       )
       if (!active() || call.signal.aborted) return
+      if (knowledge && form.knowledgeTicket !== knowledge.ticket) throw Error('知识参考已变化，请重新生成建议')
       session = reply.session
       if (mode !== 'review') {
         messages.push(prompt)
@@ -223,7 +226,7 @@ export function mountRequirementAnalysis(form, basis) {
       panel.scrollTop = 0
       $('.body', form).scrollTop = 0
       const snapshotMatches = equal(snapshot(), start)
-      proposed = { start, targets, table, selected: new Set() }
+      proposed = { start, targets, table, knowledge, selected: new Set() }
       const candidates = (mode === 'review' ? [] : reply.suggestions)
         .map((suggestion) => {
           const target =
@@ -290,6 +293,8 @@ export function mountRequirementAnalysis(form, basis) {
   const apply = async (indices) => {
     if (!response || !proposed || controller) return
     const { start, candidates, selected } = proposed
+    if (proposed.knowledge && proposed.knowledge.ticket !== form.knowledgeTicket)
+      throw Error('知识参考已变化，请重新生成建议')
     const current = snapshot()
     const expected = proposed.applied || start
     if (!equal(current, expected)) throw new Error('正文已变更，请重新生成建议。')

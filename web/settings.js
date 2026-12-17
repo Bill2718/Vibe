@@ -15,6 +15,7 @@ import {
   table,
   date,
 } from './ui.js'
+import { mountSystemGraph } from './system-graph.js'
 import { current, timeLine, dateFields, readChange, status } from './time-fields.js'
 const manage = (act, v) => api(route('manage/' + act), v)
 const line = (key, value) =>
@@ -60,13 +61,13 @@ export function settings() {
   const a = s.system,
     p = s.settings
   if (s.user.root) $('#adminTools').innerHTML = button('新建系统', 'newSystem', '', 'primary')
-  const tabs = { profile: '系统档案', git: '代码仓库', members: '成员与角色' }
-  const tab = p || s.tab === 'git' ? s.tab || 'profile' : 'profile'
+  const tabs = { profile: '系统档案', git: '代码仓库', graph: '系统知识库', knowledge: '企业文档知识库', members: '成员与角色' }
+  const tab = p || ['git', 'graph', 'knowledge'].includes(s.tab) ? s.tab || 'profile' : 'profile'
   let html =
     a.enabled || p
       ? '<div class="segment settings-tabs">' +
         Object.entries(tabs)
-          .filter(([key]) => p || key !== 'members')
+          .filter(([key]) => (p || key !== 'members') && (key !== 'git' || p || a.sourceAccess))
           .map(([k, v]) => button(v, 'tab', k, tab === k ? 'selected' : ''))
           .join('') +
         '</div>'
@@ -89,11 +90,14 @@ export function settings() {
           '</div></div>'
         : '') +
       '</section>'
+    if (a.enabled && p) {
+      html += '<section class="block" id="system-setup" aria-live="polite">正在读取初始化进度…</section>'
+    }
     if (p) {
       html +=
         '<section class="block">' +
         title('代码仓库', button('管理仓库', 'tab', 'git')) +
-        line('当前分支', a.repo?.branch || '尚未绑定') +
+        line('当前分支', (a.repo || p.repo)?.branch || '尚未绑定') +
         '</section>' +
         '<section class="block">' +
         title('系统成员', button('管理成员', 'tab', 'members')) +
@@ -103,24 +107,26 @@ export function settings() {
     }
   }
   if (tab === 'git') {
-    const r = a.repo
+    const r = a.repo || p?.repo
     html += r
       ? '<section class="block">' +
         title('Git 仓库', a.enabled && p ? button('重新绑定', 'bind') : '') +
         line('仓库地址', r.source) +
         line('绑定分支', r.branch) +
         (s.analysisEnabled && a.enabled && p
-          ? title('代码分析授权', button('配置需求分析', 'analysisScope', '', 'soft')) +
+          ? title('代码分析授权', button('配置技术阶段授权', 'analysisScope', '', 'soft')) +
             line('方案设计', p.design ? p.directories.join('、') : '未授权') + line('代码开发',p.development?p.directories.join('、'):'未授权')
           : '') +
         '</section><section class="block">' +
         title('本地副本') +
-        (s.localGit && a.enabled
+        (s.localGit && a.enabled && a.sourceAccess
           ? '<div id="local-copy"></div>'
           : '<p class="muted">' +
-            (a.enabled
-              ? '请打开 DSH 桌面插件，使用本机 Git 凭据下载或同步代码。'
-              : '启用系统后可下载代码。') +
+            (!a.sourceAccess
+              ? '需要单独的源码访问授权。'
+              : a.enabled
+                ? '请打开 DSH 桌面插件，使用本机 Git 凭据下载或同步代码。'
+                : '启用系统后可下载代码。') +
             '</p>') +
         '</section>'
       : empty(
@@ -130,6 +136,12 @@ export function settings() {
             : '由系统管理员配置仓库地址和分支。',
           a.enabled && p ? button('绑定仓库', 'bind', '', 'primary') : '',
         )
+  }
+  if (tab === 'graph') {
+    html += '<section class="block" id="system-graph" aria-live="polite">正在读取系统知识库…</section>'
+  }
+  if (tab === 'knowledge') {
+    html += '<section class="block" id="knowledge" aria-live="polite">正在读取知识库配置…</section>'
   }
   if (tab === 'members') {
     html +=
@@ -141,7 +153,7 @@ export function settings() {
       ) +
       '</div>' +
       table(
-        ['姓名', '账号', '角色', '操作'],
+        ['姓名', '账号', '角色', '源码权限', '操作'],
         p.users
           .filter((u) => u.roles)
           .map((u) => [
@@ -150,6 +162,7 @@ export function settings() {
             '<div class="role-list">' +
               u.roles.map((r) => '<span>' + roles[r] + '</span>').join('') +
               '</div>',
+            (u.sourceAccess ? '已授权' : '未授权') + (u.root || !u.roles.some((role) => role !== 'req') && !u.sourceAccess ? '' : '　' + button('配置', 'sourceAccess', u.id)),
             u.root
               ? '超级管理员 · 全部权限'
               : button('配置角色', 'member', u.id) +
@@ -158,6 +171,9 @@ export function settings() {
       )
   }
   $('#workspace').innerHTML = '<div class="settings">' + html + '</div>'
+  if ($('#system-graph')) void mountSystemGraph($('#system-graph'))
+  if ($('#system-setup')) void mountSystemGraph($('#system-setup'), { setup: true })
+  if ($('#knowledge')) void knowledgePanel($('#knowledge'), !!p)
   if ($('#local-copy')) void localCopy('status')
 }
 export function accounts() {
@@ -332,10 +348,25 @@ export const settingsActions = {
       { destructive: true },
     )
   },
+  sourceAccess: (id) => {
+    const member = s.settings.users.find((item) => item.id === Number(id))
+    if (!member) throw Error('成员信息已变更，请刷新页面')
+    modal(
+      '配置源码访问权限',
+      '<label><input type="checkbox" name="allowed" ' +
+        (member.sourceAccess ? 'checked' : '') + '> 允许 ' + esc(member.name) + ' 通过 Vibe 访问本系统源码</label>' +
+        '<p class="muted">成员仍须使用个人 Git 凭据。需求会话只查询业务图谱。</p>',
+      '保存',
+      async (value) => {
+        await api(route('graph/source'), { uid: member.id, allowed: value.allowed === 'on' })
+        return '已保存源码访问权限'
+      },
+    )
+  },
   analysisScope: () =>
     modal(
-      '需求、方案与开发 · 本地 Git 授权',
-      '<p>保存非空范围即授权通过桌面 DSH 将目录内文件名及相关源码片段发送至 DeepSeek。请排除机密、个人信息和禁止外发的文件。</p>' +
+      '方案与开发 · 本地 Git 授权',
+      '<p>启用相应技术阶段后，桌面 DSH 可将授权目录内的文件名及相关源码片段发送至 DeepSeek。请排除机密、个人信息和禁止外发的文件。</p>' +
         field(
           '允许的相对目录，每行一个',
           'scope',
@@ -345,7 +376,7 @@ export const settingsActions = {
         ) +
         '<label><input type="checkbox" name="design" ' +
         (s.settings.design ? 'checked' : '') +
-        '> 同时授权方案设计使用上述范围</label>' +
+        '> 授权方案设计使用上述范围</label>' +
         '<label><input type="checkbox" name="development" '+(s.settings.development?'checked':'')+'> 授权开发会话将范围内的实现与测试文件、差异及运行结果发送至 DeepSeek。确认设计后在隔离副本编码、自测</label>' +
         '<p class="muted">输入 . 代表全部可检索目录。留空关闭代码分析，重新绑定后需重新授权。</p>',
       '保存范围',
@@ -367,7 +398,7 @@ export const settingsActions = {
       r ? '重新绑定' : '绑定仓库',
       field('仓库地址', 'source', r?.source, 'required type="url" maxlength="1000" placeholder="https://…"') +
         field('分支', 'branch', r?.branch || 'main') +
-        '<p class="muted">成员可在 DSH 桌面插件中使用自己的 Git 凭据下载。</p>',
+        '<p class="muted">已获源码授权的成员可在 DSH 桌面插件中使用自己的 Git 凭据下载。</p>',
       '保存配置',
       async (v) => {
         await manage('bind', v)
@@ -386,4 +417,101 @@ export const settingsActions = {
       notify('已复制本机路径')
     }
   },
+}
+
+async function knowledgePanel(panel, admin) {
+  const root = route('')
+  if (!s.system.enabled) {
+    panel.textContent = '请先启用系统，再管理知识库。'
+    return
+  }
+  let k
+  try {
+    k = await api(root + 'knowledge')
+  } catch (err) {
+    panel.innerHTML = '<p class="error">' + esc(err.message) + '</p>' + button('重新加载', 'tab', 'knowledge')
+    return
+  }
+  if (!panel.isConnected) return
+  const { state, revision, options } = k
+  const bound = state !== 'unbound'
+  const active = state === 'active'
+  const selected = options?.some(x => x.source === k.source) ? k.source : options?.[0]?.source
+  const tool = (id, label, cls = 'soft') =>
+    '<button type="button" class="' + cls + '" id="kb-' + id + '">' + label + '</button>'
+  panel.innerHTML =
+    title('WeKnora 知识库') +
+    line('绑定状态', active ? '已绑定' : bound ? '已停用' : '未绑定') +
+    (bound
+      ? line('知识库', k.name || '来源不可用，请联系系统管理员') +
+        (admin ? line('连接配置', k.source) + line('租户 ID', k.tenant) + line('知识库 ID', k.kb) : '') +
+        line('授权方式', '系统成员共享 · 只读') +
+        line('知识库使用', k.model ? '允许模型参考知识片段' : '仅限人工查阅') +
+        line('绑定验证时间', date(k.verified, true))
+      : '<p class="muted">知识库为可选配置。未绑定时，各阶段可照常使用。</p>') +
+    '<div class="tools">' +
+    (active && k.available ? tool('check', '验证连接') : '') +
+    (admin && active ? tool('disable', '停用知识库') : '') +
+    (admin && bound ? tool('unbind', '解除绑定', 'link danger') : '') +
+    '</div><p id="kb-status" role="status"></p>'
+  const status = $('#kb-status', panel)
+  async function probe(btn, path, body) {
+    btn.disabled = true
+    status.textContent = '正在读取库信息并验证检索…'
+    try {
+      const r = await api(root + path, body)
+      if (!panel.isConnected) return
+      status.className = 'muted'
+      status.textContent = r.name + ' · 连接正常 · ' + (r.hits ? '检索成功' : '检索成功，暂无命中') +
+        ' · ' + date(r.verified, true)
+      return r
+    } catch (err) {
+      status.className = 'error'
+      status.textContent = err.message
+    } finally {
+      btn.disabled = false
+    }
+  }
+  const check = $('#kb-check', panel)
+  if (check) check.onclick = () => probe(check, 'knowledge/check', { revision })
+  if (!admin) return
+  for (const action of ['disable', 'unbind']) {
+    const btn = $('#kb-' + action, panel)
+    if (btn) btn.onclick = () => modal(btn.textContent,
+      '<p>' + (action === 'disable' ? '暂停访问，恢复时需重新验证。' : '将移除当前系统的绑定，保留历史记录。') +
+      '此操作不会删除 WeKnora 中的文档，也不会影响其他系统。</p>', btn.textContent,
+      async () => {
+        await api(root + 'manage/knowledge-' + action, { revision })
+        return action === 'disable' ? '知识库已停用' : '已解除绑定'
+      }, { destructive: true })
+  }
+  const setup = document.createElement('section')
+  setup.className = 'block knowledge-setup'
+  panel.after(setup)
+  setup.innerHTML = title(active ? '更换知识库' : bound ? '恢复或更换知识库' : '绑定知识库') +
+    (options?.length
+      ? '<label>可用连接<select>' + options.map(x => option(x.source, x.source, selected)).join('') +
+        '</select></label><p class="muted">仅可选择运维已授权给本系统的共享库。验证时仅发送固定测试词。</p>' +
+        tool('verify', '验证并预览', 'primary')
+      : '<p class="muted">' + (options === null ? '连接配置异常，请联系运维检查配置文件。' :
+        '暂无可用连接。请联系运维为本系统配置 WeKnora 只读连接，系统 ID 为 ' + s.system.id + '。') + '</p>')
+  const verify = $('#kb-verify', setup)
+  if (!verify) return
+  const select = $('select', setup)
+  verify.onclick = async () => {
+    const x = options.find(item => item.source === select.value)
+    const body = { source: x.source, revision }
+    select.disabled = true
+    const r = await probe(verify, 'manage/knowledge-verify', body)
+    select.disabled = false
+    if (!r) return
+    modal('确认知识库绑定', line('知识库', r.name) + line('租户 ID', r.tenant) +
+      line('知识库 ID', r.kb) +
+      line('知识库使用', r.model ? '允许模型参考知识片段' : '仅限人工查阅') + line('只读检索', r.hits ? '成功' : '成功，暂无命中') +
+      '<p>请确认此库允许本系统所有成员查阅。' + (bound ? '保存后将替换当前配置。' : '') + '</p>',
+      '保存绑定', async () => {
+        await api(root + 'manage/knowledge-bind', { ...body, preview: r.preview })
+        return '知识库已绑定'
+      }, { pending: '正在复验并保存…' })
+  }
 }

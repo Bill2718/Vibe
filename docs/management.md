@@ -8,7 +8,7 @@
 
 - `GET health` 和 `POST login` 无需会话。其余接口使用登录返回的 HttpOnly Cookie，服务端会话有效期为 12 小时。
 - 写操作使用同源 POST，发送 `X-Vibe: 1`。浏览器同时携带 `X-Vibe-User`，值为当前账号 ID，用于发现其他标签页切换登录的情况。
-- 除二进制上传外，POST 使用 `application/json`，无参数时发送 `{}`。JSON 请求体限制 512 KB。原始文件流见[图片与附件](#图片与附件)。
+- 除二进制上传外，POST 使用 `application/json`，无参数时发送 `{}`。除图谱上传外，JSON 请求体限制 512 KiB。原始文件流见[图片与附件](#图片与附件)。
 - 服务端统一校验身份与系统权限。可参考[本地测试客户端](../scripts/local-client.mjs)和[示例初始化](../scripts/example.mjs)。请勿在共享脚本中保存登录信息。
 
 ## 接口
@@ -177,19 +177,27 @@ Git 在当前用户的电脑上运行，远端认证使用个人 Git 凭据。�
 | 429 | 登录失败次数过多，稍后重试 |
 | 500 | 查看对应实例的管理服务日志 |
 
-## 可选扩展（默认关闭） · 需求分析
+## 系统知识图谱与需求分析
 
-见[配置及使用](guide/requirement-analysis.md)。沿用已登录会话及现有写请求来源检查。下列路径相对 /vibe/api/systems/{sid}。
+[管理员建库](graph-worker.md) · [需求分析](guide/requirement-analysis.md)。下表路径相对 `/vibe/api/systems/{sid}`。所有写操作为 POST。GET me 的每个系统增加 sourceAccess、graphOwner、graphRunner 及 graphVersion。无源码权限时 repo 为 null，未发布或停用时 graphVersion 为 null。
 
-| 方法及路径 | 约定 |
+| 路径 | 权限和行为 |
 |---|---|
-| POST manage/analysis | 系统管理员提交 directories 数组，最多 24 条相对路径。非空范围必须显式传 deepseek=true，授权将匹配文件名和源码片段发送至 DeepSeek。空数组关闭。GET settings 返回已授权的目录。重新绑定清空授权 |
-| POST analysis | req 角色传入 base、可选 num、mode（create、revise 或 review）、messages、targets、可选 session 和 engine（仅支持 deepseek）。返回任务标识、ticket、engine、status、findings、questions、warnings、coverage、suggestions。系统管理员另获 audit，包括检索步骤、引用行号和复核标识。review 不返回可采用的修改 |
-| POST analysis/verify | 传入 ticket，在应用编辑器修改前重新核对登录、角色、作者、基线和范围 |
-| POST records | req 可以附加 analysis 字段，值为已采用建议的 ticket。服务再次验证，并将证据与 records 同事务写入 |
-| GET analysis/evidence/{record} | 当前系统管理员按记录 ID 查看基线、引擎、检索位置与结论，未关联返回 null。没有源码内容 |
+| GET graph、graph/jobs、graph/jobs/{id} | 系统成员读取状态、最近 50 个任务或单次任务，不返回原始图谱和工作目录 |
+| graph、graph/owner | 系统管理员提交 ownerId 创建或移交。移交后在有可用版时自动安排重建 |
+| graph/source | 系统管理员提交 uid、allowed 管理源码授权。纯需求成员不可授予 |
+| graph/enabled、graph/aliases | 系统管理员提交 enabled 启停，或提交 term、aliases 配置同义词 |
+| GET 和 POST local/graph-environment | 仅 DSH 桌面，管理员检查本机环境，确认时提交 bindingId 并探测模型 |
+| graph/runner | 当前有源码权限的知识库管理员提交 bindingId，启用本系统内置执行器。移交或换绑失效 |
+| graph/update | 任一系统成员发起立即更新。重复触发返回现有任务，运行中合并为一次后续检查 |
+| graph/initialize、graph/rebuild、graph/cancel、graph/rollback | 有源码权限的知识库管理员操作。回滚需提交 version |
+| graph/search、graph/workflow、graph/rules、graph/related | 需求人员提交 version、base、可选 num 和 query。查询使用业务词，展开使用节点编号。响应包含 hits、warnings、version、ticket |
+| records | 原生需求会话随草稿提交 graph 对象，包含 version 和本轮 tickets。凭据有效期一小时，至少含一次 search。事务内复查登录、角色、维护人、需求基线和生效图谱版本。手工需求可省略 graph |
+| manage/analysis | 管理员配置方案与开发技术阶段共用的目录，使用 design 和 development 分别开通用途。非空 directories 最多 24 项且须提交 deepseek=true。需求会话不读取此范围 |
 
-targets 每项包含临时 id、kind 与 value。标题、背景、目标与详细需求使用字符串，验收行使用两个字符串。suggestions 按 target、after 返回，case+ 表示新增行。服务端任务与登录会话绑定。模型异常、授权不符或版本变化时不得用旧回复覆盖当前稿。
+管理员插件沿用登录会话向 `/vibe/api/graph-agent/heartbeat` 与 `claim` 提交 sid。claim 返回 job 或 null。任务中的 lease 是一次性任务租约。同一账号多端登录只有一个进程能领取同一任务。无需注册设备。续租、候选上传、完成、失败分别向 `graph-agent/jobs/{id}/progress`、`upload`、`complete`、`fail` 提交 sid 和 lease，附带相应 stage、graph 与 sha、unchanged 或 reason。图谱上传 JSON 上限 12 MiB，其余 JSON 请求沿用 512 KiB。失去授权或租约失效时不能继续发布。
+
+旧需求表单 analysis、analysis/verify 停止提供模型服务，开启分析功能时返回 410。历史需求文件保留，旧采用凭据无法写入新版本。
 
 ## DSH 方案会话
 
@@ -202,3 +210,62 @@ targets 每项包含临时 id、kind 与 value。标题、背景、目标与详�
 [桌面操作](guide/development-session.md)。插件本机 POST /vibe/api/development-session 用 sid、num、parent（所选方案）、record（最新开发设计或 null）和 coding 绑定一次桌面任务。GET systems/{sid}/development-session 返回授权目录和仓库范围摘要。GET systems/{sid}/development-session/mine 仅返回本人最近一百条开发设计和开发记录。两项均检查 dev 权限。
 
 管理接口 manage/analysis 在非空目录下用 development=true 单独启用开发。开发设计与开发记录沿用 records 和 requestId，增加 developmentSession 对象，包含 scope 与基线 sha。客户端核对实际 Git，服务在事务内重新检查仓库与授权摘要。开发记录要求关联当前开发设计，且两者基线相同。content.git.sha 指向本次本地提交。服务端只保存客户端登记信息，不能证明远端已经收到提交。未带 developmentSession 的手工流程维持原契约。
+
+## 系统知识库
+
+下列接口相对 `/vibe/api/systems/{sid}/`。所有 POST 传当前整数 revision，首次为 0。成员可读状态和验证当前有效连接，管理动作限系统管理员。系统须启用。
+
+| 方法与路径 | 行为 |
+| --- | --- |
+| GET knowledge | 返回 state、revision 和可用状态。仅管理员可见预置 options。空数组表示未授权连接，null 表示配置错误 |
+| POST knowledge/check | 固定词验证当前绑定，返回 name、hits、verified，不返回片段和凭据 |
+| POST manage/knowledge-verify | 另传 source，返回验证结果、tenant、kb、preview。不会改变绑定 |
+| POST manage/knowledge-bind | 另传 source 和前一步的 preview。复验目标，成功后新增 active 版本 |
+| POST manage/knowledge-disable | 将 active 变为 disabled，恢复需重新预览并绑定 |
+| POST manage/knowledge-unbind | 将 active 或 disabled 变为 unbound |
+
+管理变更按系统串行，版本和审计在同一事务追加。403 表示无权访问，409 表示状态、目标或版本已变化，502 表示远端拒绝、连接失败或协议不符，503 表示连接文件异常，504 表示验证超时。详见[操作说明](guide/administration.md#配置-weknora-知识库)。运行 `npm run test:knowledge` 使用隔离 PostgreSQL 和本地模拟服务检查管理契约。
+
+## 需求知识核对
+
+GET me 中 systems 的 knowledgeRevision 非空时，需求和方案提交须提供知识参考，其他成果类型不变。下列路径相对 `/vibe/api/systems/{sid}/`。
+
+| 接口 | 契约 |
+| --- | --- |
+| POST knowledge/search | 需求角色传 revision、requestId、base、可选 num、2–64 字业务 query 及 model 布尔值。返回 ticket、status（found、empty 或 failed）、hits。每条含 ref、title、position、excerpt。模型模式失败直接报错 |
+| POST records | 复用同一 requestId。knowledge 含 ticket 及 decisions 数组。每项含 ref、target、note，逐一覆盖命中编号。target 为需求背景、需求目标、详细需求、验收标准、不适用或冲突已处理。无命中或人工故障例外传空数组并提供 reason。意见及原因各限 300 字 |
+| GET board/records/{record} | 返回当前版本的 knowledge 摘要，含状态、绑定版本、处理意见和例外原因。不含远端片段及凭据 |
+| GET records/{record}/knowledge/{ref} | 重新校验成员、绑定版本、文档与片段，成功返回 title、excerpt、changed。无权访问或来源失效时拒绝返回 |
+
+凭证绑定系统、用户、需求编号、基线版本、操作号及知识库配置版本。检索结果变化时返回 409。服务端在事务外复验来源，事务内检查成员、绑定和版本并写入成果及引用。相同操作号的成功重放优先返回原回执。知识库不替代用户对正文和引用适用性的确认。
+
+## 方案知识核对
+
+启用知识库时，POST knowledge/search 增加 stage=design、num、parent（所选需求记录 ID），base 为当前方案版本。要求设计角色，无需需求维护权。prior 返回该需求版本的历史处理意见及其与当前命中的对应关系。只有绑定版本、文档 ID、片段 ID 和内容摘要一致才标为已复核。不能按 K 编号直接继承。
+
+POST design-analysis 传 knowledge.ticket 和 knowledge.requestId。原生方案会话可在草稿前 POST knowledge/verify，传 ticket、requestId、num、parent、base。提交沿用 records.knowledge，target 限业务设计、技术设计、界面说明、实施任务、测试建议、不适用、冲突已处理。已有需求凭证不能用于方案，切换上游版本需重新检索。绑定有效时“不查 Git”不会免除知识核对。只有用户明确提交后才写入方案、知识依据与 Git 引用。详情复用 board/records/{record} 和 records/{record}/knowledge/{ref}。Git 依据继续使用管理员可见的 design-analysis/evidence/{record}。
+
+## 开发设计知识核对
+
+开发角色通过 POST knowledge/search 传 stage=devDesign、num、parent（所选方案记录 ID）、base（同号开发设计当前版本）及通用检索字段。服务端沿方案的 parent 取同系统同号需求。prior 对应方案，requirementPrior 对应需求，各自独立比对本轮命中。无历史引用时省略相应字段。
+
+原生会话用 model=true 检索。每次生成、评审、修订、整理知识参考前调用 POST knowledge/verify，显式传 stage=devDesign，其余字段同方案。正式提交沿用 records.knowledge，target 为手工模板章节、原生七节标题、不适用或冲突已处理。绑定启用时，提交开发设计必须完成核对。服务端按 dev 权限复验版本、来源、凭证与处理意见。原生 developmentSession 可附 references 数组，每项记录授权目录内的 path、from、to，和 SHA 一起由客户端报告。开发记录与测试记录不接受开发设计检索凭证。
+
+## 编码与自测知识核对
+
+开发角色调用 POST knowledge/search，stage=dev，num 为需求号，base 为已有开发记录次数，parent 为所选开发设计记录 ID。无开发设计时选择方案。sha 为小写 40 或 64 位完整提交号。手工登记取 content.sha，原生会话取 developmentSession.sha（已确认的基线），完成后另以 content.sha 登记实际提交。服务器验证绑定与声明的一致性，Git 对象和测试结果由客户端核对。
+
+requirementPrior、prior、developmentPrior 分别对应实际需求、方案和开发设计，缺失的历史依据不补造。POST knowledge/verify 复用 stage、sha、num、base、parent、requestId 和 ticket。原生登记只接受允许模型使用的凭证。提交 records 的 knowledge.decisions 逐项关联变更说明、自测情况、测试注意事项、不适用或冲突已处理。已启用时不可省略知识核对；相同操作号和内容重试复用已有回执。
+
+## 系统测试和复测知识核对
+
+测试角色使用 POST knowledge/search，stage=test，parent 为同号开发记录 ID，sha 必须与该记录的完整提交一致，base 为已登记的测试次数。沿实际父链返回 requirementPrior、prior、developmentPrior、codingPrior。手动检索默认 model=false，助手复制和回填使用 model=true 的检索凭证，POST knowledge/verify 复验同一任务。round 是浏览器为本次回填生成的标识，不包含服务端 ticket。
+
+启用绑定时，首次测试和复测提交 records 都必须携带 knowledge。decisions 的 target 为测试环境、测试项、问题与备注、不适用或冲突已处理。仅测试项要求非空 cases 字符串数组，编号由 TC- 和 1 至 6 位数字组成，须唯一对应五列表格首列或旧版 cases.scene 开头。服务端从父记录复验 SHA，复查来源后将报告和知识处理意见一同保存。报告详情返回引用编号、处理意见、测试项编号和历史复核状态，来源另行鉴权。报告结论仍由测试人员选择。
+
+
+## 交付与测试
+
+开发记录的交付接口为 `systems/{sid}/delivery/{record}`。GET 返回 pending、pushed、verified 或 rebound。仓库地址、交付分支和提交仅返回给有源码授权的开发或测试人员。POST 由插件在实际操作后传入 action（push 或 verify）及完整 sha。服务按登录、系统角色、仓库绑定和记录核对后登记，真实远端检查由插件执行。
+
+DSH 本机使用 POST `systems/{sid}/local/delivery/{record}/push`（confirm 为 true）和 `verify`。测试会话使用 POST `testing-session` 和 `testing-session/report`。读取报告须携带相同用户、系统、开发记录和会话编号。最终报告通过原成果提交接口登记。详见[交付操作](guide/code-delivery.md)和[报告核对](guide/testing.md)。

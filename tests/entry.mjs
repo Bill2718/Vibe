@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { request } from 'node:http'
 import { chromium } from '@playwright/test'
-import { password } from '../scripts/local-client.mjs'
+import { openWorkbench, password } from '../scripts/local-client.mjs'
 
 const standalone = process.env.VIBE_SERVER_URL
 const dsh = 'http://127.0.0.1:' + process.env.VIBE_WEB_PORT
@@ -121,7 +121,7 @@ try {
     if (standalone.startsWith('https:')) {
       assert.match(nativeLogin.headers['set-cookie'][0], /; Secure;/)
     }
-    await p.goto(dsh + '/?vibe=1')
+    await openWorkbench(p)
     for (const label of ['继续', '稍后配置']) {
       const button = p.getByRole('button', { name: label, exact: true })
       await p.addLocatorHandler(button, () => button.click())

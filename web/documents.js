@@ -1,5 +1,7 @@
+import { mountDelivery } from './delivery.js'
+import { mountKnowledge, knowledgeSummary, wireKnowledge } from './record-knowledge.js'
 import { mountTesting } from './testing.js'
-import { mountRequirementAnalysis } from './analysis.js'
+import { mountSystemGraph } from './system-graph.js'
 import { mountDesignAnalysis } from './design.js'
 import { applyReadStyles, mountEditor, template, renderDoc, compareDocs } from './editor.bundle.js'
 import {
@@ -233,7 +235,7 @@ function row(g, k) {
     return [
       ...columns,
       esc(req.proposer_name ?? req.author),
-      link(req) + (s.nativeSessions && can('req') && (s.user.root || s.user.id === (req.maintainer ?? req.uid))
+      link(req) + (s.nativeSessions && s.system.graphVersion && can('req') && (s.user.root || s.user.id === (req.maintainer ?? req.uid))
         ? ' ' + button('AI 编辑需求','aiReq',req.id) : ''),
       downstream,
       dev ? button(dev.version + ' 次', 'detail', dev.id, revision(dev)) : code,
@@ -306,8 +308,8 @@ export function board() {
   const names = new Map(rows.map((g) => [g.req.proposer ?? g.req.uid, g.req.proposer_name ?? g.req.author]))
   const tools =
     k === 'req'
-      ? (s.nativeSessions ? button('AI 新建需求','aiReq','0','primary') : '') +
-        button('新建需求', 'edit', 'req:0', s.nativeSessions ? 'soft' : 'primary')
+      ? (s.nativeSessions && s.system.graphVersion ? button('AI 新建需求','aiReq','0','primary') : '') +
+        button('新建需求', 'edit', 'req:0', s.nativeSessions && s.system.graphVersion ? 'soft' : 'primary')
       : button(forms[k].action, 'choose', k, 'primary')
   const available = can(stageOf(k)) && (k === 'req' || rows.some((g) => !forms[k].edit || !g[k]))
   $('#metrics').innerHTML = overview(rows, k, f.scope)
@@ -429,14 +431,19 @@ function paper(r) {
     [k === 'req' ? '提出人' : '提交人', k === 'req' ? (r.proposer_name ?? r.author) : r.author],
     ...(k === 'req' && r.proposer != null && r.proposer !== r.uid ? [['本版提交人', r.author]] : []),
     ['提交时间', date(r.created, true)],
+    ...(r.graphVersion ? [['分析知识版本', 'V' + r.graphVersion]] : []),
   ]
   return `<article class="panel paper">
  <div class="letterhead between">${forms[k].name}<span class="code">${esc(number(num))}</span></div>
  <h1>${esc(c.title || req.content.title)}</h1>
  <div class="dmeta">${info.map(([key, v]) => '<div><small>' + key + '</small><b>' + esc(v) + '</b></div>').join('')}</div>
  ${recordTime(r)}
+ ${k === 'dev' ? '<div data-delivery></div>' : ''}
  ${r.parent ? '<div class="basis-chain">依据　' + chain(record(r.parent)) + '</div>' : ''}
- ${readDoc(k, c)}</article>`
+ ${readDoc(k, c)}${knowledgeSummary(r.knowledge,k)}
+ ${k === 'devDesign' && c.developmentSession?.references ? '<div class="git-trace"><strong>开发设计 Git 依据</strong><p>' +
+    esc(c.developmentSession.sha) + '</p>' + c.developmentSession.references.map(x=>'<div>'+esc(x.path)+' · L'+x.from+'–'+x.to+'</div>').join('')+'</div>' : ''}
+ ${k === 'design' && can('admin') && s.analysisEnabled ? '<div class="git-trace"></div>' : ''}</article>`
 }
 function sidebar(r, list) {
   const { num, kind: k } = r
@@ -611,6 +618,16 @@ async function detail(id, compareId) {
   const scheme = latest(num,'design')
   const compared = spec.edit && list.length > 1
   const pair = last.id + ':' + (r === last ? list[1]?.id : r.id)
+  const handoff = {
+    req: !s.nativeSessions && can('design') && !scheme
+      ? button('开始方案设计', 'handoff', 'design:' + num + ':' + r.id, 'primary') : '',
+    design: !s.nativeDevelopment && can('dev') && !latest(num, 'devDesign')
+      ? button('开始开发设计', 'handoff', 'devDesign:' + num + ':' + r.id, 'primary') : '',
+    devDesign: can('dev') && !s.nativeDevelopment
+      ? button('登记开发', 'handoff', 'dev:' + num + ':' + r.id, 'primary') : '',
+    dev: can('test') ? button('开始测试', 'handoff', 'test:' + num + ':' + r.id, 'primary') : '',
+    test: '',
+  }[k] || ''
   const actions = base
     ? button('返回' + spec.name, 'detail', r.id, 'soft')
     : (compared ? button('版本对比', 'diff', pair, editable ? 'soft' : 'primary') : '') +
@@ -622,13 +639,26 @@ async function detail(id, compareId) {
       (k === 'req' && can('design') && s.nativeSessions
         ? button(!scheme ? 'AI 新建方案' : scheme.parent === r.id ? 'AI 编辑方案' : '按需求 '+tag(r)+' 修订方案',
           'aiDesign',num+':'+r.id,'soft') : '') +
-      (editable && k === 'req' && s.nativeSessions ? button('AI 编辑需求','aiReq',r.id,'soft') : '') +
-      (editable ? button(spec.edit, 'edit', k + ':' + num, 'primary') : '')
+      (editable && k === 'req' && s.nativeSessions && s.system.graphVersion ? button('AI 编辑需求','aiReq',r.id,'soft') : '') +
+      (editable ? button(spec.edit, 'edit', k + ':' + num, 'primary') : '') + handoff
   reader.innerHTML = `<div class="headline"><div class="frame docnav">
  <div class="breadcrumbs">${button(s.system.name, 'back')}<span>›</span>${button(menus[s.page], 'back')}<span>›</span>${base ? link(r, number(num)) + '<span>›</span>' : ''}<b>${base ? '版本对比' : spec.name}</b></div>
  <div class="tools">${button('时间', 'timeline', num + ':' + stageOf(k), 'soft')}${button('返回列表', 'back', '', 'soft')}${actions}</div></div></div>
  ${base ? comparison(r, base, list) : '<div class="page frame document">' + paper(r) + sidebar(r, list) + '</div>'}`
   applyReadStyles(reader)
+  if (r.knowledge) wireKnowledge(reader, r.id)
+  if (r.kind === 'dev') void mountDelivery(reader.querySelector('[data-delivery]'), r.id)
+  const trace = $('.git-trace', reader)
+  if (trace && k === 'design') {
+    void api(route('design-analysis/evidence/' + r.id)).then((proof) => {
+      if (!isCurrent() || !trace.isConnected) return
+      const uses = proof?.uses?.filter(u => u.sha) || []
+      if (uses.length) trace.innerHTML = '<strong>Git 依据 · 静态查阅</strong>' + uses.map(u =>
+        '<p>' + esc(u.branch) + ' · ' + esc(u.sha) + '</p>' +
+        u.references.map(x => '<code>' + esc(x.path) + ' · ' + esc(x.from) + '–' + esc(x.to) + '</code>').join('　')
+      ).join('')
+    }).catch(() => { trace.textContent = 'Git 依据暂时无法读取' })
+  }
   if (base)
     $('#compare').onchange = async (e) => {
       try {
@@ -757,7 +787,7 @@ function devInputs() {
     })
     .join('')
 }
-async function edit(key) {
+async function edit(key, preferredParent) {
   const [k, n, researchId] = key.split(':'),
     num = Number(n)
   if (k === 'dev' && !s.system.repo) throw new Error('请先在系统管理中绑定 Git 仓库')
@@ -770,7 +800,8 @@ async function edit(key) {
   const stage = stageOf(k)
   const parentKind = k === 'dev' && latest(num, 'devDesign') ? 'devDesign' : spec.parent
   const sources = parentKind ? revisions(num, parentKind) : []
-  const source = sources[0]
+  const source = (preferredParent && sources.find((item) => item.id === preferredParent)) || sources[0]
+  if (preferredParent && source?.id !== preferredParent) throw new Error('所选依据已变化，请重新打开成果')
   if (parentKind && !source) throw new Error('未找到登记依据，请刷新后重试')
   const slot = researchId
     ? s.calendar.times.find((t) => t.id === Number(researchId))
@@ -817,23 +848,27 @@ async function edit(key) {
   if (k === 'dev') html += inlineTime(stage, num, slot) + devInputs()
   else {
     if (k === 'req')
+      html += '<section class="req-knowledge system-graph-compact" data-system-graph aria-live="polite">正在读取系统知识库…</section>'
+    if (k === 'req')
       html +=
         '<input name="title" aria-label="需求标题" required maxlength="180" placeholder="输入需求标题" value="' +
         esc(old?.title || slot?.title) +
         '">'
     html += inlineTime(stage, num, slot)
     if (k === 'design' && source && s.analysisEnabled) html += '<aside id="design-analysis" hidden></aside>'
-    html += '<div id="notebook"></div>'
   }
+  if (s.system.knowledgeRevision)
+    html += '<details class="req-knowledge" id="req-knowledge" open><summary>知识参考 · 待检索</summary>' +
+      (k === 'test' ? '<p class="muted">手动检索仅供查阅。使用测试助手时请选择「检索并预览可复制依据」，核对片段后再复制。关联测试项时填写首列编号，如 TC-01。</p>' :
+      '<p class="muted">手动检索只发送关键词。生成建议时自动提取业务词，并将授权片段发送给模型。请勿输入敏感信息。</p>') +
+      '<div class="tools"><input aria-label="知识关键词" maxlength="64" placeholder="可指定关键词，如 维修工单 车间">' +
+      '<button type="button" class="soft">检索知识库</button></div><div class="kb-results"></div></details>'
+  if (k !== 'dev') html += '<div id="notebook"></div>'
   const wrap =
     '<div class="' +
-    (source ? 'split' : k === 'req' && s.analysisEnabled ? 'requirement-workspace' : '') +
+    (source ? 'split' : '') +
     '">' +
-    (source
-      ? '<div id="source"></div>'
-      : k === 'req' && s.analysisEnabled
-        ? '<aside id="requirement-analysis" hidden></aside>'
-        : '') +
+    (source ? '<div id="source"></div>' : '') +
     '<div id="inputs">' +
     html +
     '</div></div><div id="preview" hidden></div>'
@@ -855,7 +890,7 @@ async function edit(key) {
         parent: v.parent,
         content: collect(f, k),
         timing: readChange(v, slot, !!slot),
-        ...(k === 'req' && f.analysisTicket ? { analysis: f.analysisTicket } : {}),
+        ...(f.readKnowledge ? { knowledge: f.readKnowledge() } : {}),
         ...(k === 'design' && f.designAnalysisTicket && f.designAnalysisSnapshot === JSON.stringify(f.editor.read())
           ? { designAnalysis: f.designAnalysisTicket } : {}),
       }
@@ -886,6 +921,7 @@ async function edit(key) {
             $('#inputs', f).prepend(panel)
             applyReadStyles(panel)
             base = newest.version
+            f.resetKnowledge?.()
             f.resetDesignAnalysis?.()
             if (!$('#preview', f).hidden) $('[data-action=preview]', f).click()
             $('.body', f).scrollTop = 0
@@ -909,8 +945,8 @@ async function edit(key) {
       cls: k === 'dev' ? 'wide editor' : source ? 'wide editor rich' : 'editor rich',
       focus: source ? '#inputs textarea' : '[name=title]',
       extra:
-        (k === 'req' && s.analysisEnabled
-          ? '<button type="button" class="soft analysis-toggle" aria-expanded="false" aria-controls="requirement-analysis">需求分析</button>'
+        (k === 'req' && s.nativeSessions && s.system.graphVersion
+          ? button('在 DSH 中另开分析会话', 'aiReq', last?.id ?? 0, 'soft')
           : '') +
         (k === 'design' && source && s.analysisEnabled
           ? '<button type="button" class="soft analysis-toggle design-toggle" aria-expanded="false" aria-controls="design-analysis">方案设计助手</button>'
@@ -941,8 +977,7 @@ async function edit(key) {
       },
     )
     if (k === 'design' && source && s.analysisEnabled) mountDesignAnalysis(f, { num, getBase: () => base })
-    if (k === 'req' && s.analysisEnabled)
-      mountRequirementAnalysis(f, { num: num || undefined, base: last?.version || 0 })
+    if (k === 'req') void mountSystemGraph($('[data-system-graph]', f), { compact: true })
     if (k === 'req')
       $('[name=title]', f).onkeydown = (e) => {
         if (e.key === 'Enter' && !e.isComposing) {
@@ -951,6 +986,7 @@ async function edit(key) {
         }
       }
   }
+  mountKnowledge(f, num || undefined, () => base, k)
   if (source) {
     const el = $('select[name=parent]', f)
     const blank = k === 'test' && s.analysisEnabled ? f.editor.read().blocks : null
@@ -962,6 +998,8 @@ async function edit(key) {
       const detail = upstream(item, 'devDesign')
       await loadRecords(item, req, plan, detail)
       if (!f.isConnected || String(item.id) !== el.value) return
+      f.knowledgeTitle = req.content.title
+      if (k === 'test') f.testSha = item.content.git?.sha
       $('#source').scrollTop = 0
       $('#source').innerHTML =
         (k === 'dev' && s.analysisEnabled ? developmentBrief(plan, req) : '') +
@@ -994,7 +1032,7 @@ async function edit(key) {
         })
       }
       const copy = $('.copy-brief', f)
-      if (copy) copy.onclick = async () => {
+      if (copy && k !== 'test') copy.onclick = async () => {
         const area = $('textarea', copy.parentElement)
         try {
           await navigator.clipboard.writeText(area.value)
@@ -1007,6 +1045,9 @@ async function edit(key) {
       applyReadStyles($('#source'))
     }
     el.onchange = () => {
+      f.knowledgeTitle = ''
+      f.testSha = undefined
+      f.resetKnowledge?.()
       f.resetDesignAnalysis?.()
       return update().catch(feedback)
     }
@@ -1028,6 +1069,7 @@ async function lookup(f) {
   const q = $('[name=keyword]', f).value
   const search = (f.commitSearch || 0) + 1
   f.commitSearch = search
+  f.resetKnowledge?.()
   sel.innerHTML = option('', '正在读取…')
   $('.error', f).textContent = ''
   try {
@@ -1045,6 +1087,11 @@ async function lookup(f) {
 }
 let opening = false
 export const docActions = {
+  handoff(id) {
+    const [kind, number, parent] = id.split(':')
+    if (!can(stageOf(kind))) throw new Error('没有操作权限')
+    return edit(kind + ':' + number, Number(parent))
+  },
   aiDev(id,btn){
     const [number,version,mode]=id.split(':')
     const num=Number(number)
@@ -1060,8 +1107,8 @@ export const docActions = {
     if (Number(id) && !row) throw Error('请刷新后再编辑')
     opening = btn.disabled = true
     const original = btn.textContent
-    btn.textContent = '正在打开 DSH…'
-    const task = {sid:s.system.id, num:row?.num, record:row?.id,...design}
+    btn.textContent = design && s.system.sourceAccess ? '正在检查授权和个人副本…' : '正在打开 DSH…'
+    const task = {sid:s.system.id, num:row?.num, record:row?.id,...design,...(design && s.system.sourceAccess ? {prepareCopy:true} : {})}
     try {
       const {root,id:session,prompt} = await api(design?.development?'development-session':design?'design-session':'requirement-session',task)
       const rpc = (action, payload) => new Promise((resolve,reject) => {
@@ -1135,7 +1182,7 @@ export const docActions = {
       },
     )
   },
-  edit,
+  edit: (key) => edit(key),
   fold: (_, btn) => {
     const split = $('.split', dlg)
     btn.textContent = split.classList.toggle('folded') ? '展开参考' : '收起参考'
@@ -1158,7 +1205,7 @@ export const docActions = {
         '</h1>' +
         (r ? '<p>依据' + forms[r.kind].short + ' ' + tag(r) + '</p>' : '') +
         previewTime(data(f), f.timeSlot) +
-        readDoc(k, content)
+        readDoc(k, content) + (f.readKnowledge?.(true) || '')
       applyReadStyles(area)
     }
     const fold = $('[data-action=fold]', f)

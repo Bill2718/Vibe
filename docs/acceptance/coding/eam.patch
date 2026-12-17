@@ -1,0 +1,385 @@
+From 857409e61675fa030c77ebdcba1d3c9fe7e71aad Mon Sep 17 00:00:00 2001
+From: Vibe <vibe@localhost>
+Date: Thu, 17 Dec 2026 10:39:29 +0800
+Subject: [PATCH] =?UTF-8?q?EAM-0001=20=E7=BB=B4=E4=BF=AE=E5=B7=A5=E5=8D=95?=
+ =?UTF-8?q?=E5=88=97=E8=A1=A8=E9=BB=98=E8=AE=A4=E7=AD=9B=E9=80=89=E6=8E=88?=
+ =?UTF-8?q?=E6=9D=83=E8=BD=A6=E9=97=B4?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ src/filters.js      |  19 +++-
+ src/filters.test.js |  48 +++++++++
+ src/orders.js       |  37 ++++++-
+ src/orders.test.js  | 232 ++++++++++++++++++++++++++++++++++++++++++++
+ 4 files changed, 330 insertions(+), 6 deletions(-)
+ create mode 100644 src/filters.test.js
+ create mode 100644 src/orders.test.js
+
+diff --git a/src/filters.js b/src/filters.js
+index a2d59e5..37039a2 100644
+--- a/src/filters.js
++++ b/src/filters.js
+@@ -1,4 +1,19 @@
+-// 班组长首次进入维修工单页面，默认选择第一个授权车间
++import { authorizedWorkshops } from './orders.js'
++
+ export function initialWorkshopFilter(user) {
+-  return { workshop: user.workshops[0], limit: 20, offset: 0 }
++  return { workshop: authorizedWorkshops(user), limit: 20, offset: 0 }
++}
++
++function workshopSelection(value) {
++  if (typeof value === 'string') return new Set([value])
++  if (Array.isArray(value)) return new Set(value)
++  return new Set()
++}
++
++export function resetOffsetOnWorkshopChange(offset, currentWorkshop, nextWorkshop) {
++  const current = workshopSelection(currentWorkshop)
++  const next = workshopSelection(nextWorkshop)
++  const unchanged =
++    current.size === next.size && [...current].every(workshop => next.has(workshop))
++  return unchanged ? offset : 0
+ }
+diff --git a/src/filters.test.js b/src/filters.test.js
+new file mode 100644
+index 0000000..d82f6c3
+--- /dev/null
++++ b/src/filters.test.js
+@@ -0,0 +1,48 @@
++import test from 'node:test'
++import assert from 'node:assert/strict'
++import {
++  initialWorkshopFilter,
++  resetOffsetOnWorkshopChange
++} from './filters.js'
++
++test('T1 多授权车间首次进入默认选中全部授权车间', () => {
++  const filter = initialWorkshopFilter({
++    workshops: ['A', 'B'],
++    scopeRevision: 'r1'
++  })
++  assert.deepEqual(filter, { workshop: ['A', 'B'], limit: 20, offset: 0 })
++})
++
++test('T2 单授权车间首次进入默认选中该车间', () => {
++  const filter = initialWorkshopFilter({
++    workshops: ['A'],
++    scopeRevision: 'r1'
++  })
++  assert.deepEqual(filter, { workshop: ['A'], limit: 20, offset: 0 })
++})
++
++test('T3 无授权车间时默认筛选为空', () => {
++  const filter = initialWorkshopFilter({
++    workshops: [],
++    scopeRevision: 'r1'
++  })
++  assert.deepEqual(filter, { workshop: [], limit: 20, offset: 0 })
++})
++
++test('授权车间去重并保留上游顺序', () => {
++  const user = { workshops: ['B', 'A', 'B'], scopeRevision: 'r1' }
++  const filter = initialWorkshopFilter(user)
++  assert.deepEqual(filter.workshop, ['B', 'A'])
++  filter.workshop.push('C')
++  assert.deepEqual(user.workshops, ['B', 'A', 'B'])
++})
++
++test('T8 改变车间筛选时按集合内容重置分页', () => {
++  assert.equal(resetOffsetOnWorkshopChange(20, ['A', 'B'], ['A']), 0)
++  assert.equal(resetOffsetOnWorkshopChange(20, ['A'], ['A']), 20)
++  assert.equal(resetOffsetOnWorkshopChange(20, ['A', 'B'], ['B', 'A']), 20)
++  assert.equal(resetOffsetOnWorkshopChange(20, ['A', 'A', 'B'], ['B', 'A']), 20)
++  assert.equal(resetOffsetOnWorkshopChange(20, 'AB', ['A', 'B']), 0)
++  assert.equal(resetOffsetOnWorkshopChange(20, 'A', ['A']), 20)
++  assert.equal(resetOffsetOnWorkshopChange(20, ['A', 'B'], []), 0)
++})
+diff --git a/src/orders.js b/src/orders.js
+index 51aebf8..7ddf29b 100644
+--- a/src/orders.js
++++ b/src/orders.js
+@@ -1,7 +1,36 @@
+ // 维修工单列表：车间筛选、分页与总数
++export function authorizedWorkshops(user) {
++  return [...new Set(user.workshops)]
++}
++
++function requestedWorkshops(workshop) {
++  if (typeof workshop === 'string') return [workshop]
++  if (Array.isArray(workshop)) return workshop
++  return []
++}
++
++export function resolveWorkshopScope(user, query) {
++  const authorized = authorizedWorkshops(user)
++  if (authorized.length === 0) return []
++  const requested = query?.workshop
++  if (requested === undefined || requested === 'ALL') return authorized
++  if (Array.isArray(requested) && requested.length === 0) return []
++  const requestedSet = new Set(requestedWorkshops(requested))
++  return authorized.filter(workshop => requestedSet.has(workshop))
++}
++
+ export function listWorkshopOrders(rows, user, query) {
+-  const visible = rows.filter(row => user.workshops.includes(row.workshop))
+-  const workshop = query.workshop || user.workshops[0]
+-  const filtered = visible.filter(row => row.workshop === workshop)
+-  return { items: filtered.slice(query.offset, query.offset + query.limit), total: filtered.length }
++  const scope = resolveWorkshopScope(user, query)
++  const scopeRevision = user?.scopeRevision
++  if (scope.length === 0) return { items: [], total: 0, scopeRevision }
++  const visible = new Set(scope)
++  const filtered = rows.filter(row => visible.has(row.workshop))
++  // 保持分页接口，缺省时沿用列表默认分页。
++  const offset = query?.offset ?? 0
++  const limit = query?.limit ?? 20
++  return {
++    items: filtered.slice(offset, offset + limit),
++    total: filtered.length,
++    scopeRevision
++  }
+ }
+diff --git a/src/orders.test.js b/src/orders.test.js
+new file mode 100644
+index 0000000..f9d4699
+--- /dev/null
++++ b/src/orders.test.js
+@@ -0,0 +1,232 @@
++import test from 'node:test'
++import assert from 'node:assert/strict'
++import { initialWorkshopFilter } from './filters.js'
++import { listWorkshopOrders, resolveWorkshopScope } from './orders.js'
++
++function row(id, workshop) {
++  return { id, workshop }
++}
++
++test('T1 多授权车间列表默认返回全部授权工单', () => {
++  const rows = [
++    row('A1', 'A'),
++    row('B1', 'B'),
++    row('C1', 'C')
++  ]
++  const result = listWorkshopOrders(
++    rows,
++    { workshops: ['A', 'B'], scopeRevision: 'r1' },
++    {}
++  )
++  assert.deepEqual(result, {
++    items: [rows[0], rows[1]],
++    total: 2,
++    scopeRevision: 'r1'
++  })
++})
++
++test('T3 无授权车间时列表为空，显式空集不回退', () => {
++  const rows = [
++    row('A1', 'A'),
++    row('B1', 'B'),
++    row('C1', 'C')
++  ]
++  assert.deepEqual(
++    listWorkshopOrders(rows, { workshops: [], scopeRevision: 'r1' }, {}),
++    { items: [], total: 0, scopeRevision: 'r1' }
++  )
++  assert.deepEqual(
++    listWorkshopOrders(
++      rows,
++      { workshops: ['A', 'B'], scopeRevision: 'r1' },
++      { workshop: [] }
++    ),
++    { items: [], total: 0, scopeRevision: 'r1' }
++  )
++  assert.deepEqual(
++    listWorkshopOrders(
++      rows,
++      { workshops: ['A', 'B'], scopeRevision: 'r1' },
++      { workshop: [], scopeRevision: 'forged' }
++    ),
++    { items: [], total: 0, scopeRevision: 'r1' }
++  )
++})
++
++test('T4 未授权车间工单不可见', () => {
++  const rows = [
++    row('A1', 'A'),
++    row('B1', 'B')
++  ]
++  const result = listWorkshopOrders(
++    rows,
++    { workshops: ['A'], scopeRevision: 'r1' },
++    {}
++  )
++  assert.deepEqual(result, {
++    items: [rows[0]],
++    total: 1,
++    scopeRevision: 'r1'
++  })
++})
++
++test('T5 车间筛选支持多车间数组、旧单值和未授权求交', () => {
++  const rows = [
++    row('A1', 'A'),
++    row('B1', 'B'),
++    row('C1', 'C')
++  ]
++  const user = { workshops: ['A', 'B'], scopeRevision: 'r1' }
++  const cases = [
++    [{ workshop: ['A'] }, [rows[0]]],
++    [{ workshop: 'A' }, [rows[0]]],
++    [{ workshop: ['A', 'B'] }, [rows[0], rows[1]]],
++    [{ workshop: ['A', 'C'] }, [rows[0]]],
++    [{ workshop: ['C'] }, []]
++  ]
++  for (const [query, items] of cases) {
++    assert.deepEqual(listWorkshopOrders(rows, user, query), {
++      items,
++      total: items.length,
++      scopeRevision: 'r1'
++    })
++  }
++})
++
++test('T6 撤权后重新进入仅返回剩余授权车间', () => {
++  const rows = [
++    row('A1', 'A'),
++    row('B1', 'B')
++  ]
++  const before = listWorkshopOrders(
++    rows,
++    { workshops: ['A', 'B'], scopeRevision: 'r1' },
++    {}
++  )
++  assert.deepEqual(before.items, rows)
++
++  const after = listWorkshopOrders(
++    rows,
++    { workshops: ['A'], scopeRevision: 'r2' },
++    {}
++  )
++  assert.deepEqual(after, {
++    items: [rows[0]],
++    total: 1,
++    scopeRevision: 'r2'
++  })
++  assert.ok(after.items.every(item => item.workshop !== 'B'))
++
++  const filter = initialWorkshopFilter({
++    workshops: ['A'],
++    scopeRevision: 'r2'
++  })
++  assert.deepEqual(filter.workshop, ['A'])
++})
++
++test('T7 scopeRevision 取可信快照，不采信客户端传值', () => {
++  const rows = [
++    row('A1', 'A'),
++    row('B1', 'B'),
++    row('C1', 'C')
++  ]
++  const user = { workshops: ['A', 'B'], scopeRevision: 'r1' }
++  assert.deepEqual(
++    listWorkshopOrders(rows, user, {
++      workshop: 'ALL',
++      scopeRevision: 'forged'
++    }),
++    { items: [rows[0], rows[1]], total: 2, scopeRevision: 'r1' }
++  )
++  assert.deepEqual(
++    listWorkshopOrders(rows, user, {
++      workshop: ['A'],
++      scopeRevision: 'forged'
++    }),
++    { items: [rows[0]], total: 1, scopeRevision: 'r1' }
++  )
++})
++
++test('T10 先授权过滤再分页，total 为过滤后总数', () => {
++  const rows = [
++    row('A1', 'A'),
++    row('A2', 'A'),
++    row('B1', 'B'),
++    row('C1', 'C')
++  ]
++  const user = { workshops: ['A', 'B'], scopeRevision: 'r1' }
++  assert.deepEqual(
++    listWorkshopOrders(rows, user, {
++      workshop: 'ALL',
++      offset: 1,
++      limit: 1
++    }),
++    { items: [rows[1]], total: 3, scopeRevision: 'r1' }
++  )
++  assert.deepEqual(
++    listWorkshopOrders(rows, user, {
++      workshop: ['A'],
++      offset: 0,
++      limit: 1
++    }),
++    { items: [rows[0]], total: 2, scopeRevision: 'r1' }
++  )
++})
++
++test('pageAfterScope', () => {
++  const rows = [
++    row('C1', 'C'),
++    row('A1', 'A'),
++    row('B1', 'B'),
++    row('C2', 'C'),
++    row('A2', 'A')
++  ]
++  const result = listWorkshopOrders(
++    rows,
++    { workshops: ['A', 'B'], scopeRevision: 'r1' },
++    { workshop: 'ALL', offset: 1, limit: 1 }
++  )
++  assert.deepEqual(result, {
++    items: [rows[2]],
++    total: 3,
++    scopeRevision: 'r1'
++  })
++})
++
++test('resolveWorkshopScope 覆盖去重、旧单值和显式空集', () => {
++  assert.deepEqual(
++    resolveWorkshopScope(
++      { workshops: ['B', 'A', 'B'] },
++      { workshop: ['A', 'B', 'A'] }
++    ),
++    ['B', 'A']
++  )
++  assert.deepEqual(
++    resolveWorkshopScope(
++      { workshops: ['A', 'B'] },
++      { workshop: 'A' }
++    ),
++    ['A']
++  )
++  assert.deepEqual(
++    resolveWorkshopScope(
++      { workshops: ['A', 'B'] },
++      { workshop: [] }
++    ),
++    []
++  )
++  assert.deepEqual(
++    resolveWorkshopScope(
++      { workshops: ['A', 'B'] },
++      {}
++    ),
++    ['A', 'B']
++  )
++  assert.deepEqual(
++    resolveWorkshopScope(
++      { workshops: [] },
++      { workshop: 'ALL' }
++    ),
++    []
++  )
++})
+-- 
+2.54.0 (Apple Git-157)
+

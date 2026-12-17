@@ -84,11 +84,21 @@ const entry = {
     },
   },
 }
-const saved = await api(root + '/records', entry)
+const traced = (path, from = 1, to = 2) => ({
+  ...entry, developmentSession: { ...entry.developmentSession, references: [{ path, from, to }] },
+})
+await api(root + '/records', traced('outside.js'), 400)
+await api(root + '/records', traced('src/../outside.js'), 400)
+await api(root + '/records', traced('src/orders.js', 2, 1), 400)
+const submitted = traced('src/orders.js')
+const saved = await api(root + '/records', submitted)
+assert.deepEqual((await api(root + '/board/records/' + saved.id)).content.developmentSession,
+  submitted.developmentSession)
 await assert.rejects(a.call({ action: 'context' }), /已更新/)
 const b = create()
 b.say('Vibe GUARD-0001 编码和自测')
 await b.connect({ action: 'develop', num: 1 })
+await assert.rejects(b.call({ action: 'design' }), /当前为编码会话/)
 const dev = {
   kind: 'dev',
   base: 0,

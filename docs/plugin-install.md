@@ -1,0 +1,19 @@
+# Vibe 桌面插件安装
+
+普通用户只需安装自带 Node.js 24 的 DeepSeek Harness 桌面版和本插件。无需另装 Node.js、npm、pnpm 或 UA。知识库管理员还需要可用的 DSH 命令行、已授权的 headless 模型和 Git。设计、开发、测试人员访问仓库时也需要 Git。维护插件所用的构建工具不需要在用户电脑上安装。
+
+## 在 DSH 里安装
+
+1. 把 ZIP 完整解压到固定目录，保留所有子目录。Windows 建议使用短路径。
+2. 打开 DSH 左侧「插件 → 添加插件」，在输入框粘贴解压目录里 **plugin 子目录的完整路径**。例如 Windows 的 `C:\Vibe\plugin` 或 macOS 的 `/Users/你的用户名/Vibe/plugin`。这个目录里应能看到 `package.json`、`host.mjs` 和 `cordis.patch.yml`。
+3. 点击「安装」，确认显示 `@vibe/workbench` 后点击「立即启用」。从侧栏打开「Vibe 工作台」并连接服务。
+
+DSH 会链接这个本地目录，安装后请保留整个解压目录。已安装的用户无需重复安装。升级前先在 DSH 卸载旧版，再添加新版目录。管理员首次建库时确认模型获准处理源码。访问服务、Git 远端及模型仍需要相应网络和权限。
+
+## 备用安装与自检
+
+仅当 DSH 没有本地目录安装入口时使用备用安装器。先启动 DSH 进入工作区，再完全退出。Windows 双击 `install.cmd`，macOS 双击 `install.command`，Linux 运行 `sh install.command`。非默认安装位置可设置 `VIBE_DSH_DIR` 指向应用目录。
+
+运行 `./install.command --check`（Windows PowerShell 使用 `.\install.cmd --check`） 可在临时配置中测试安装、升级、加载 UA 的 WebAssembly 解析器和扫描，不更改日常 DSH 配置。自检不覆盖 DSH 图形界面、账号或模型调用。
+
+通用包包含 Windows x64、Windows ARM64、macOS Intel、macOS Apple 芯片和 Linux x64 的解析器。Windows 建库需要 PATH 下的 dsh.exe 或标准 DSH CLI 安装目录。旧式 Unix 套接字分析服务不适用于 Windows。开发自测和系统测试的内置自动执行依赖 macOS 沙箱，其他平台不执行未隔离的项目代码。需要自动自测并登记开发时请在 macOS 端完成开发会话。系统测试可以在获准环境运行后手工登记结果。

@@ -1064,3 +1064,53 @@ tr:focus-within td {
   background: #fff9ee;
   box-shadow: 0 5px 18px #3d291419;
 }
+
+.knowledge-setup select {
+  margin-left: 12px;
+  max-width: 70%;
+  padding: 7px 12px;
+  border-radius: 6px;
+  border: 1px solid #cddbd6;
+  background: white;
+}
+.knowledge-setup p, #kb-status:not(:empty) {
+  margin: 12px 0;
+}
+#knowledge .tools {
+  margin-top: 14px;
+}
+
+.system-graph-compact {
+  margin-block: 0.75rem;
+}
+
+.system-graph-compact p,
+.graph-history {
+  margin-block: 0.5rem 0;
+}
+
+.graph-history li + li {
+  margin-top: 0.35rem;
+}
+
+.setup-checklist {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(145px, 1fr));
+  gap: 12px;
+  margin: 16px 0;
+  padding: 0;
+  list-style: none;
+}
+
+.setup-checklist li {
+  display: grid;
+  gap: 4px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+
+.setup-checklist span {
+  color: var(--muted);
+  font-size: 0.875rem;
+}

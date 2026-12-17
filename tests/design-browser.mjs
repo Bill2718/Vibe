@@ -5,7 +5,7 @@ import { execFileSync } from 'node:child_process'
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { chromium } from '@playwright/test'
-import { client, home, origin, password, source } from '../scripts/local-client.mjs'
+import { openWorkbench, client, home, origin, password, source } from '../scripts/local-client.mjs'
 
 const api = client()
 await api('login', { username: 'admin', password })
@@ -150,7 +150,7 @@ async function save() {
 }
 
 try {
-  await page.goto(origin + '/?vibe=1')
+  await openWorkbench(page)
   for (const label of ['继续', '稍后配置']) {
     const control = page.getByRole('button', { name: label, exact: true })
     await page.addLocatorHandler(control, () => control.click())

@@ -59,10 +59,12 @@ npm run demo
 | 体验两套示例系统 | `npm run demo` | [Web](http://127.0.0.1:4691/vibe/) · [DSH](http://127.0.0.1:4690/?vibe=1) | `npm run demo:stop` |
 | 建立自己的系统 | `npm start` | [Web](http://127.0.0.1:4671/vibe/) · [DSH](http://127.0.0.1:4670/?vibe=1) | `npm stop` |
 
-两个环境分别保存账号、数据库和附件。DSH 使用本机 Git 下载个人副本。空白环境的初始账号在 `.local/access.txt`。停止服务会保留数据。
+使用 DSH Web 0.2 时，请先在本机按[启动登录说明](docs/deployment.md#dsh-web-代理)完成宿主登录。两个环境分别保存账号、数据库和附件。DSH 使用本机 Git 下载个人副本。空白环境的初始账号在 `.local/access.txt`。停止服务会保留数据。
 
 > [!NOTE]
-> Vibe 0.4.0 面向桌面浏览器和 DSH，手动登记无需模型密钥。开发人员登记真实提交，测试人员记录执行结果。
+> [桌面实测](docs/acceptance/desktop-pilot.md) · [0.5 候选版验收](docs/acceptance/first-delivery.md) · [插件内置 UA 建库](docs/graph-worker.md) · [开发交付](docs/guide/code-delivery.md) · [测试会话](docs/guide/testing.md)
+
+> Vibe 0.5 候选版 面向桌面浏览器和 DSH，手动登记无需模型密钥。开发人员登记真实提交，测试人员记录执行结果。
 
 ## 跟踪一条需求
 
@@ -101,4 +103,4 @@ npm run demo
 
 [在 DSH 原生会话中新建、编辑、查询与提交需求](docs/guide/requirement-session.md)。
 
-[配置桌面 DSH、授权 DeepSeek 读取 Git 并采用富文本建议](docs/guide/requirement-analysis.md)。手工编辑仍可独立使用。
+[使用系统业务图谱进行 AI 需求分析](docs/guide/requirement-analysis.md)。手工编辑仍可独立使用。

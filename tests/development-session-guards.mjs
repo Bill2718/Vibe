@@ -76,7 +76,7 @@ try {
 }
 
 const doc = developmentDocument(
-  '## 1. 开发设计\n| 文件 | 用途 |\n|---|---|\n| src/math.js | 运算 |\n\x60\x60\x60js\nconst n = 2\n\x60\x60\x60',
+  '## 1. 开发设计\n| 文件 | 用途 |\n|---|---|\n| src/math.js | 输入 A \\| B |\n\x60\x60\x60js\nconst n = 2\n\x60\x60\x60',
 )
 assert.deepEqual(
   parseBlockNote(doc.doc).blocks.map((b) => b.type),

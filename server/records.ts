@@ -1,3 +1,6 @@
+import { graphReview, linkGraph } from './graphs.ts'
+import { current } from './knowledge.ts'
+import { prepareReview, reviewSchema } from './record-knowledge.ts'
 import { fingerprint, receipt } from './receipts.ts'
 import { z } from 'zod'
 import { analysisEnabled, authorize, transaction, check, id, text } from './core.ts'
@@ -8,12 +11,13 @@ import { timing, linkTime } from './schedule.ts'
 import { publicRepo } from './git.ts'
 
 export function designScope(system: {
+  sourceAccess?: boolean
   repo: Record<string, string> | null
   analysis_cloud: boolean
   design_cloud: boolean
   analysis_dirs: string[]
 }) {
-  const repo = publicRepo(system.repo)
+  const repo = system.sourceAccess === false ? null : publicRepo(system.repo)
   const directories =
     analysisEnabled && repo && system.analysis_cloud && system.design_cloud
       ? system.analysis_dirs
@@ -31,15 +35,40 @@ const sessionEvidence = z.strictObject({
     .optional(),
   references: z.array(z.strictObject({ path: z.string().min(1).max(1024), from: id, to: id })).max(80),
 })
+function validateReferences(
+  references: z.infer<typeof sessionEvidence>['references'],
+  sha: string | undefined,
+  directories: string[],
+) {
+  check(
+    references.every(
+      (r) =>
+        sha &&
+        r.from <= r.to &&
+        !r.path.startsWith('/') &&
+        !r.path.includes('\\') &&
+        r.path.split('/').every((x) => x && !x.startsWith('.')) &&
+        directories.some((d) => d === '.' || r.path === d || r.path.startsWith(d + '/')),
+    ),
+    '无效的引用位置',
+    400,
+  )
+}
 const envelope = z.object({
   requestId: z.uuid().optional(),
   timing: timing.optional(),
   designSession: sessionEvidence.optional(),
   developmentSession: z
-    .strictObject({ scope: z.string().length(64), sha: z.string().regex(/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/) })
+    .strictObject({
+      scope: z.string().length(64),
+      references: sessionEvidence.shape.references.optional(),
+      sha: sessionEvidence.shape.sha.unwrap(),
+    })
     .optional(),
   designAnalysis: z.uuid().optional(),
   analysis: z.uuid().optional(),
+  graph: graphReview.optional(),
+  knowledge: reviewSchema.optional(),
   kind: z.enum(['req', 'design', 'devDesign', 'dev', 'test']),
   num: id.optional(),
   base: z.number().int().nonnegative(),
@@ -85,6 +114,33 @@ const forms = {
     result: z.enum(['通过', '未通过', '未完成']),
   }),
 }
+// Match only the first cell of a real test row, never a TC mentioned in prose or evidence.
+function checkTestLinks(content: Record<string, unknown>, review: z.infer<typeof reviewSchema>) {
+  const links = new Set(review.decisions.flatMap(d => d.cases ?? []))
+  if (!links.size) return
+  const seen = new Set<string>()
+  function row(name: string) {
+    const key = /^TC-[0-9]{1,6}(?![a-zA-Z0-9_-])/.exec(name.trim())?.[0]
+    if (!key) return
+    check(!seen.has(key), '测试项编号重复', 400)
+    seen.add(key)
+  }
+  type Text = { text?: string; content?: Text[] }
+  type Block = { type: string; content?: { rows?: { cells: { content: Text[] }[] }[] }; children?: Block[] }
+  const plain = (runs: Text[]): string => runs.map(t => t.text ?? plain(t.content ?? [])).join('')
+  function visit(blocks: Block[]) {
+    for (const b of blocks) {
+      if (b.type === 'table') for (const r of b.content?.rows ?? []) {
+        if (r.cells.length === 5) row(plain(r.cells[0].content))
+      }
+      if (b.children) visit(b.children)
+    }
+  }
+  visit((content.doc as { blocks?: Block[] })?.blocks ?? [])
+  for (const item of (content.cases ?? []) as {scene: string}[]) row(item.scene)
+  check([...links].every(id => seen.has(id)), '关联的测试项已删除或编号不匹配，请重新核对', 400)
+}
+
 export async function record(sid: number, uid: number, input: unknown, token: string) {
   const e = envelope.parse(input)
   const kind = e.kind
@@ -96,6 +152,23 @@ export async function record(sid: number, uid: number, input: unknown, token: st
     kind === 'devDesign' || (kind !== 'dev' && 'doc' in e.content)
       ? { ...rich[kind].parse(e.content), doc: parseDocument(e.content.doc, files) }
       : forms[kind].parse(e.content)
+  let knowledge: Awaited<ReturnType<typeof prepareReview>> | undefined
+  if (e.knowledge) {
+    if (key) {
+      const saved = await transaction(async c => {
+        await authorize(c, uid, sid, stage)
+        return receipt(c, sid, uid, key, hash)
+      })
+      if (saved) return saved
+    }
+    if (kind === 'test') checkTestLinks(content, e.knowledge)
+    const sha = kind === 'dev' ? e.developmentSession?.sha ?? String(content.sha) : undefined
+    knowledge = await prepareReview(
+      { sid, uid, stage: kind, parent: e.parent, num: e.num, base: e.base, requestId: key, sha },
+      e.knowledge,
+      kind === 'dev' && !!e.developmentSession,
+    )
+  }
   return transaction(async (c) => {
     const system = await authorize(c, uid, sid, stage, true)
     // Authorization holds the system row lock until the receipt is committed.
@@ -103,13 +176,12 @@ export async function record(sid: number, uid: number, input: unknown, token: st
       const saved = await receipt(c, sid, uid, key, hash)
       if (saved) return saved
     }
-    check(!e.analysis || analysisEnabled, '功能未启用', 400)
-    const evidence =
-      kind === 'req' && e.analysis
-        ? await (
-            await import('./analysis.ts')
-          ).verifyAnalysis(c, { sid, uid, token, num: e.num, base: e.base }, e.analysis)
-        : null
+    const binding = await current(c, sid)
+    check(binding.state === 'active' ? knowledge?.revision === binding.revision : !knowledge,
+      '请先核对当前系统的知识参考，配置变更后需重新打开编辑器', 409)
+    check(!e.analysis,'请使用新版 DSH 需求会话',409)
+    check(!e.graph || kind==='req','知识图谱仅用于需求分析',400)
+    if (e.developmentSession || kind==='dev' || e.designSession?.sha) check(system.sourceAccess,'需要本系统源码授权')
     if (e.designAnalysis) check(kind === 'design' && analysisEnabled, '方案分析不可用', 400)
     let designEvidence: unknown = e.designAnalysis
       ? await (
@@ -127,19 +199,7 @@ export async function record(sid: number, uid: number, input: unknown, token: st
       const trace = e.designSession
       check(scope === trace.scope, '代码授权或仓库已变更，请重新打开方案', 409)
       check(!trace.sha || directories.length > 0, '方案代码授权已失效', 409)
-      check(
-        trace.references.every(
-          (r) =>
-            trace.sha &&
-            r.from <= r.to &&
-            !r.path.startsWith('/') &&
-            !r.path.includes('\\') &&
-            r.path.split('/').every((x) => x && !x.startsWith('.')) &&
-            directories.some((d) => d === '.' || r.path === d || r.path.startsWith(d + '/')),
-        ),
-        '无效的引用位置',
-        400,
-      )
+      validateReferences(trace.references, trace.sha, directories)
       designEvidence = {
         parent: e.parent,
         uses: [
@@ -178,6 +238,10 @@ export async function record(sid: number, uid: number, input: unknown, token: st
           '开发设计或基线已变化',
           409,
         )
+      }
+      if (e.developmentSession.references) {
+        check(kind === 'devDesign', '代码依据仅适用于开发设计', 400)
+        validateReferences(e.developmentSession.references, e.developmentSession.sha, scope.directories)
       }
       content.developmentSession = e.developmentSession
     }
@@ -259,8 +323,11 @@ export async function record(sid: number, uid: number, input: unknown, token: st
       VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING id,num,version`,
       [sid, num, kind, e.base + 1, e.parent || null, uid, content],
     )
+    if (knowledge) await c.query(
+      'INSERT INTO record_knowledge(record,sid,revision,review) VALUES($1,$2,$3,$4)',
+      [row.id, sid, knowledge.revision, knowledge])
     if (designEvidence) await c.query('INSERT INTO design_evidence VALUES($1,$2)', [row.id, designEvidence])
-    if (evidence) await c.query('INSERT INTO requirement_evidence VALUES($1,$2)', [row.id, evidence])
+    if (e.graph) await linkGraph(c,sid,uid,token,e.num,e.base,row.id,e.graph)
     await publishFiles(c, sid, uid, kind, row.id, files)
     await linkTime(c, sid, uid, system, stage, num!, row.id, !e.num, e.timing)
     if (key)

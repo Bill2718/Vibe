@@ -1,6 +1,7 @@
+import { randomUUID } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { realpath } from 'node:fs/promises'
-import { join } from 'node:path'
+import { join, sep } from 'node:path'
 import { template } from '../editor/templates.js'
 import { inspectSnapshot } from '../server/snapshot.mjs'
 import { operate } from './local-git.mjs'
@@ -38,7 +39,7 @@ export function designDraft(t, args, patch) {
   }
 }
 
-export async function localCopy(t, home) {
+export async function localCopy(t, home, prepare = false) {
   const repo = t.system.repo
   const copy = await operate({
     target: new URL(t.origin),
@@ -46,13 +47,13 @@ export async function localCopy(t, home) {
     user: String(t.uid),
     home,
     sid: t.sid,
-    action: 'status',
+    action: prepare ? 'download' : 'status',
     body: { bindingId: repo.bindingId },
   })
   if (!copy.path) return null
   ensure(copy.branch === repo.branch, '本地 Git 分支不符，请先检查本机副本')
   const root = await realpath(join(home, 'repos'))
-  ensure((await realpath(copy.path)).startsWith(root + '/'), '本机副本路径无效')
+  ensure((await realpath(copy.path)).startsWith(root + sep), '本机副本路径无效')
   return copy
 }
 async function checkScope(t, call) {
@@ -83,7 +84,7 @@ export async function authorizeDesign(t, call, home) {
     t.scope = scope
     t.references = []
     t.budget = 48000
-    if (scope.directories.length && !t.withoutGit) t.copy = await localCopy(t, home)
+    if (scope.directories.length && !t.withoutGit) t.copy = await localCopy(t, home, t.prepareCopy)
   } else if (t.copy && !t.pending) {
     const copy = await localCopy(t, home)
     ensure(copy?.sha === t.copy.sha, '本机提交已变化，请从工作台重新进入并核对方案')
@@ -94,7 +95,9 @@ export async function loadDesign(t, call, preview) {
     const { content } = await call(t, prefix(t) + 'board/records/' + id)
     return { title: content.title, doc: { type: 'blocknote', version: 1, blocks: template(kind, content) } }
   }
-  t.requirement = preview(await load(t.parent, 'req'))
+  const req = await load(t.parent, 'req')
+  t.requirement = preview(req)
+  t.requirementTitle = req.title
   if (t.record) t.content = { doc: (await load(t.record, 'design')).doc }
   if (t.oldParent) t.previous = preview(await load(t.oldParent, 'req'))
 }
@@ -158,6 +161,16 @@ export async function designContext(t, args, exec, call, preview, label) {
     if (!t.snapshot) t.snapshot = await investigate(t, { terms: keywords(t.requirement) }, call, exec.signal)
     git = t.snapshot
   }
+  if (t.system.knowledgeRevision && !t.knowledge) {
+    const query = (t.requirementTitle.match(/[\p{Script=Han}]{2,}/gu) || []).join(' ').slice(0, 50)
+    const requestId = randomUUID()
+    const revision = t.system.knowledgeRevision
+    const result = await call(t, prefix(t) + 'knowledge/search', {
+      stage: 'design', parent:t.parent, base:t.base, num:t.num, revision, requestId,
+      query: (query || '业务规则') + ' 设计规范', model:true,
+    })
+    t.knowledge = { ...result, requestId, revision, parent:t.parent }
+  }
   t.loaded = true
   return JSON.stringify({
     skill,
@@ -165,6 +178,7 @@ export async function designContext(t, args, exec, call, preview, label) {
     description: t.system.description,
     number: label(t),
     requirement: t.requirement,
+    knowledge: t.knowledge && { status:t.knowledge.status, hits:t.knowledge.hits, prior:t.knowledge.prior },
     requirementVersion: t.reqVersion,
     latestRequirementVersion: t.latestVersion,
     previousRequirement: t.previous,

@@ -35,6 +35,7 @@ async function access(target, session, user, sid, bindingId, action) {
   const system = data.systems.find((item) => item.id === sid)
   requireLocal(system?.enabled && Number.isSafeInteger(data.user.id), '系统不可用或已撤销权限', 403)
   requireLocal(action !== 'commits' || system.roles.includes('dev'), '需要开发角色才能查询提交', 403)
+  requireLocal(system.sourceAccess === true, '需要本系统源码访问授权', 403)
   const repo = system.repo
   requireLocal(repo && repo.bindingId === bindingId, '仓库配置已更改，请刷新工作台')
   const url = URL.parse(repo.source)

@@ -1,0 +1,120 @@
+[
+  {
+    "n": 10,
+    "recordsBytes": 101437,
+    "recordsMs": [
+      3,
+      2,
+      2,
+      4,
+      3
+    ],
+    "scheduleBytes": 17100,
+    "scheduleMs": [
+      3,
+      3,
+      2,
+      3,
+      3
+    ],
+    "boardNodes": 315,
+    "boardMs": 35,
+    "ganttNodes": 645,
+    "ganttMs": 100,
+    "ganttRows": 40,
+    "repaintMs": 1
+  },
+  {
+    "n": 100,
+    "recordsBytes": 1015071,
+    "recordsMs": [
+      13,
+      13,
+      17,
+      11,
+      9
+    ],
+    "scheduleBytes": 171185,
+    "scheduleMs": [
+      11,
+      8,
+      11,
+      9,
+      9
+    ],
+    "boardNodes": 2115,
+    "boardMs": 60,
+    "ganttNodes": 4965,
+    "ganttMs": 116,
+    "ganttRows": 400,
+    "repaintMs": 9
+  },
+  {
+    "n": 500,
+    "recordsBytes": 5078789,
+    "recordsMs": [
+      40,
+      35,
+      35,
+      82,
+      141
+    ],
+    "scheduleBytes": 861920,
+    "scheduleMs": [
+      75,
+      114,
+      278,
+      52,
+      30
+    ],
+    "boardNodes": 10115,
+    "boardMs": 114,
+    "ganttNodes": 24165,
+    "ganttMs": 468,
+    "ganttRows": 2000,
+    "repaintMs": 116
+  },
+  {
+    "n": 1000,
+    "recordsBytes": 10159295,
+    "recordsMs": [
+      96,
+      64,
+      59,
+      84,
+      72
+    ],
+    "scheduleBytes": 1726930,
+    "scheduleMs": [
+      48,
+      46,
+      43,
+      44,
+      42
+    ],
+    "boardNodes": 20115,
+    "boardMs": 188,
+    "ganttNodes": 48165,
+    "ganttMs": 1252,
+    "ganttRows": 4000,
+    "repaintMs": 439,
+    "warmFilterSyncMs": [
+      53,
+      64,
+      59,
+      35,
+      60,
+      57,
+      44
+    ],
+    "warmFilterTwoFramesMs": [
+      227,
+      230,
+      251,
+      196,
+      224,
+      211,
+      234
+    ]
+  }
+]

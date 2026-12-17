@@ -5,6 +5,7 @@ test-results/
 playwright-report/
 .env*
 *.log
+!docs/acceptance/testing/run.log
 
 web/editor.bundle.js
 web/editor.bundle.css

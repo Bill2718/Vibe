@@ -247,6 +247,16 @@ const actions = {
     s.tab = 'profile'
     await s.refresh()
   },
+  startFirstRequirement: async (_id, button) => {
+    if (!can('req') || !s.system?.graphVersion) throw new Error('请先完成系统初始化')
+    resetTime()
+    s.page = 'req'
+    s.view = 'results'
+    s.filter = null
+    await s.refresh()
+    if (s.nativeSessions) await docActions.aiReq('0', button)
+    else await docActions.edit('req:0')
+  },
   password: () =>
     modal(
       '修改密码',

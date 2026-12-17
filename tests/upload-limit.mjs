@@ -27,9 +27,16 @@ assert.equal(resp.status, 200, JSON.stringify(info))
 try {
   const read = await fetch(origin + info.url, { headers })
   assert.equal(read.status, 200)
-  assert.equal(Number(read.headers.get('content-length')), exact.length)
+  // DSH 0.2 may stream the response without a Content-Length header.
+  const declared = read.headers.get('content-length')
+  if (declared !== null) assert.equal(Number(declared), exact.length)
   const hash = createHash('sha256')
-  for await (const part of read.body) hash.update(part)
+  let received = 0
+  for await (const part of read.body) {
+    received += part.byteLength
+    hash.update(part)
+  }
+  assert.equal(received, exact.length)
   assert.equal(hash.digest('hex'), createHash('sha256').update(exact).digest('hex'))
   console.log('PASS 100 MB upload and SHA-256 download via DSH', kind)
   const over = await upload(file)

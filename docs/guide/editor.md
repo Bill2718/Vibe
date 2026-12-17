@@ -39,4 +39,4 @@
 
 ## 需求分析 Skill
 
-[配置桌面 DSH、授权 DeepSeek 读取 Git 并采用富文本建议](requirement-analysis.md)。手工编辑仍可独立使用。
+[使用系统业务图谱进行 AI 需求分析](requirement-analysis.md)。手工编辑仍可独立使用。

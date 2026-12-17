@@ -23,3 +23,20 @@ export function client() {
     return json
   }
 }
+
+// DSH 0.2 issues a per-launch login URL. Exchange it in this test browser's
+// own context, without including the URL in screenshots or error output.
+export async function openWorkbench(page) {
+  const prefix = origin + '/?token='
+  const log = readFileSync(join(home, 'web.log'), 'utf8')
+  const launch = log.split(/\s+/).find((part) => part.startsWith(prefix))
+  if (launch) {
+    const url = new URL(launch)
+    assert.equal(url.origin, origin)
+    const ok = await page.request.get(url.href, { maxRedirects: 0 })
+      .then((response) => [200, 302, 303].includes(response.status()))
+      .catch(() => false)
+    assert.ok(ok, '无法使用当前隔离实例的 DSH 登录地址')
+  }
+  await page.goto(origin + '/?vibe=1')
+}

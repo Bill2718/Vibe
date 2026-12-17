@@ -36,9 +36,10 @@ export async function verifyService(target) {
     }
     return Buffer.concat(chunks).toString('utf8')
   }
-  let ok = false
+  let ok = false, compatible = false
   try {
     const health = await read('/vibe/api/health', 'application/json', 4096)
+    compatible = !!health && JSON.parse(health).workbenchProtocol === 5
     ok =
       !!health &&
       JSON.parse(health).ok === true &&
@@ -48,6 +49,7 @@ export async function verifyService(target) {
     throw Error(signal.aborted ? '连接超时，请检查网络后重试。' : '无法连接，请检查服务地址、网络和证书。')
   }
   if (!ok) throw Error('未识别到 Vibe 服务，请核对地址。')
+  if (!compatible) throw Error('插件与服务版本不兼容，请先升级到配套的 Vibe 0.5 服务。')
 }
 
 export function connection(home, desktop, onChange) {
