@@ -21,4 +21,5 @@ if [ ! -e "$DSH_HOME/profiles/web/node_modules/@vibe/workbench" ]; then
 fi
 run_service api "http://127.0.0.1:$VIBE_PORT/vibe/api/health" node server/main.ts
 run_service web "http://127.0.0.1:$VIBE_WEB_PORT/vibe/api/health" dsh --profile web --no-open --host 127.0.0.1 --port "$VIBE_WEB_PORT"
-echo "Vibe http://127.0.0.1:$VIBE_WEB_PORT/?vibe=1   初始账号 $VIBE_HOME/access.txt"
+echo "Vibe http://127.0.0.1:$VIBE_WEB_PORT/?vibe=1"
+if [[ -f "$VIBE_HOME/access.txt" && -z "${VIBE_ADMIN_PASSWORD:-}" ]]; then echo "初始账号 $VIBE_HOME/access.txt"; fi

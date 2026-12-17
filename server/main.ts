@@ -28,6 +28,8 @@ import {
   Problem,
   roles,
   setup,
+  username,
+  secret,
   text,
   transaction,
 } from './core.ts'
@@ -62,11 +64,6 @@ const options = {
   path: '/vibe/api',
 }
 const digest = (s: string) => createHash('sha256').update(s).digest('hex')
-const username = z
-  .string()
-  .trim()
-  .regex(/^[a-zA-Z0-9_.-]{2,40}$/)
-const secret = z.string().min(8).max(128)
 const profile = z.object({ name: text, description: z.string().trim().max(3000) })
 const userFields = 'id,username,name,enabled,root'
 app.disable('x-powered-by')

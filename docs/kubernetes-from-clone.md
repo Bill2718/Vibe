@@ -34,7 +34,7 @@ git log -1 --oneline
 ls deploy/Dockerfile deploy/helm/vibe/Chart.yaml
 ```
 
-以下操作始终位于 Vibe 根目录。把下面的示例替换成实际值。Harbor 先建好 team 项目。HARBOR 只写主机名和可选端口，不带 https://。
+以下操作始终位于 Vibe 根目录。自定义初始管理员需使用包含该功能的服务端镜像和 Chart 0.2.0 或更新版本，请勿复用旧版 0.5.0-rc.2 镜像。把下面的示例替换成实际值。Harbor 先建好 team 项目。HARBOR 只写主机名和可选端口，不带 https://。
 
 ```sh
 HARBOR=harbor.example.com
@@ -113,6 +113,10 @@ ingress:
   tlsSecret: "vibe-tls"
   annotations:
     nginx.ingress.kubernetes.io/proxy-body-size: "110m"
+admin:
+  username: "admin"
+  password: ""
+  existingSecret: ""
 database:
   existingSecret: "vibe-postgres"
 storage:
@@ -132,6 +136,25 @@ database:
   password: '替换成实际密码'
 ```
 
+### 初始管理员
+
+在私有配置文件中填写顶层 `admin`，与 `database` 同级。这里设置的是 Vibe 工作台登录账号，数据库连接账号另行配置。
+
+```yaml
+admin:
+  username: "ops.admin"
+  password: ""
+  existingSecret: ""
+```
+
+账号默认 `admin`，长度 2–40 位，可用英文字母、数字、点、下划线和连字符。密码有三种设置方式。
+
+- **指定密码**。在 `password` 的引号内填入 8–128 位初始密码，不能全为空白。建议使用随机生成的长密码。Chart 将密码写入独立的 Kubernetes Secret。明文会保留在私有配置和 Helm 发布历史中。
+- **引用现有 Secret**。在目标命名空间创建 Opaque Secret，例如 `vibe-admin-init`，键名为 `VIBE_ADMIN_PASSWORD`，值为非空初始密码。将 `existingSecret` 填为该名称，`password` 保持空字符串。生产环境推荐此方式。
+- **自动生成**。密码和 Secret 名称都留空时，系统生成 20 位随机密码，将实际账号和密码写入 `/var/lib/vibe/access.txt`。指定密码时不会将其写入该文件。
+
+只有用户表为空时才会创建首个管理员。已有用户时，重启、升级或修改初始配置都不会重置密码或新增管理员。首次登录后请改密，之后可在下次部署时清空 `password` 和 `existingSecret`，待 Pod 不再引用外部 Secret 后再删除专用的初始 Secret。不要将真实凭据提交到 Git。
+
 ## 6. 检查并部署
 
 ```sh
@@ -147,7 +170,7 @@ helm upgrade --install vibe ./deploy/helm/vibe -n vibe \
   -f "$VALUES" --set-string image.tag="$TAG" --wait --timeout 10m
 ```
 
-Helm 创建 Deployment、Service 和 Ingress。应用自动迁移表结构，用户表为空时生成 admin。无需手动执行 SQL 迁移。
+Helm 创建 Deployment、Service 和 Ingress。应用自动迁移表结构，用户表为空时按第 5 步的配置创建管理员。无需手动执行 SQL 迁移。
 
 ## 7. 验收
 
@@ -158,7 +181,7 @@ curl -fsS "https://$VIBE_HOST/vibe/api/health"
 echo "https://$VIBE_HOST/vibe/"
 ```
 
-确认 Deployment 和 Pod 均 1/1，接口返回 ok 为 true。只在受控终端首次读取凭据。
+确认 Deployment 和 Pod 均 1/1，接口返回 ok 为 true。指定密码时直接使用配置的账号和密码登录，跳过下方命令。仅自动生成密码时，在受控终端执行下方命令查看首次凭据。
 
 ```sh
 kubectl -n vibe exec deployment/vibe -- cat /var/lib/vibe/access.txt

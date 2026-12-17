@@ -7,6 +7,12 @@ ingress:
   tlsSecret: "vibe-tls"
   annotations:
     nginx.ingress.kubernetes.io/proxy-body-size: "110m"
+# 仅在用户表为空时创建首个管理员。请在仓库外的私有副本中填写。
+admin:
+  username: "admin"
+  password: "" # 留空自动生成，或填写 8–128 位初始密码
+  existingSecret: "" # 也可引用含 VIBE_ADMIN_PASSWORD 的 Secret，此时 password 留空
+
 database:
   existingSecret: "vibe-postgres"
 storage:

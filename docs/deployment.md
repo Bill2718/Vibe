@@ -16,7 +16,7 @@ shasum -a 256 Vibe-*.zip
 
 ## 本机独立运行
 
-安装依赖后，在项目根目录执行以下命令。默认服务地址为 `http://127.0.0.1:4671/vibe/`。首次账号信息保存于 `VIBE_HOME/access.txt`，默认数据目录是 `.local`。
+安装依赖后，在项目根目录执行以下命令。默认服务地址为 `http://127.0.0.1:4671/vibe/`。默认随机生成的首次账号信息保存于 `VIBE_HOME/access.txt`，默认数据目录是 `.local`。
 
 ```sh
 npm ci
@@ -46,6 +46,15 @@ envfile="$HOME/.config/vibe/server.env"
 )
 ```
 
+可在首次启动前编辑 `server.env`，设置 `VIBE_ADMIN_USERNAME` 和 `VIBE_ADMIN_PASSWORD`。例如以下配置会为 `ops.admin` 生成随机密码。如需指定密码，在单引号内填写 8–128 位非全空白的密码。请勿将凭据文件提交到仓库。
+
+```dotenv
+VIBE_ADMIN_USERNAME=ops.admin
+VIBE_ADMIN_PASSWORD=''
+```
+
+用户名默认 `admin`，支持 2–40 位英文字母、数字、点、下划线和连字符。用户表为空时配置才生效。指定密码时不会把它写入 `access.txt`。本机独立启动可使用同名环境变量。Kubernetes 部署请填写 [Helm 初始管理员配置](kubernetes.md#初始管理员)。
+
 部署和后续升级时执行下列命令。应用启动时自动执行数据库迁移。等待数据库就绪和网关签发证书后，检查健康接口返回 `{"ok":true}`，再通过浏览器打开 `https://你的域名/vibe/`。
 
 ```sh
@@ -53,7 +62,7 @@ envfile="$HOME/.config/vibe/server.env"
 docker compose --env-file "$envfile" -f deploy/compose.yaml up -d --build
 docker compose --env-file "$envfile" -f deploy/compose.yaml ps
 curl -fsS https://vibe.example.com/vibe/api/health
-# 仅首次部署，在受控终端读取初始账号
+# 仅自动生成密码时，在受控终端读取初始账号
 docker compose --env-file "$envfile" -f deploy/compose.yaml exec app cat /var/lib/vibe/access.txt
 ```
 

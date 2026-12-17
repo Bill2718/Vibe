@@ -12,6 +12,11 @@ export const db = new pg.Pool(
     ? { connectionString: process.env.VIBE_DATABASE_URL }
     : { host: resolve(home, 'socket'), user: 'vibe', database: 'vibe', port: 56710 },
 )
+export const username = z
+  .string()
+  .trim()
+  .regex(/^[a-zA-Z0-9_.-]{2,40}$/)
+export const secret = z.string().min(8).max(128)
 export const roles = z.enum(['admin', 'req', 'design', 'dev', 'test'])
 // Only the trusted account flag grants global access. A local admin role never does.
 export const effectiveRoles = `CASE WHEN u.root THEN ARRAY['${roles.options.join("','")}']::text[] ELSE m.roles END`
@@ -65,25 +70,39 @@ export async function setup() {
       await c.query('INSERT INTO schema_migrations(name,checksum) VALUES($1,$2)', [name, checksum])
     }
     if ((await c.query('SELECT 1 FROM users LIMIT 1')).rowCount) return
-    const accessPath = resolve(home, 'access.txt')
-    const access = await readFile(accessPath, 'utf8').catch((error) => {
-      if (error.code !== 'ENOENT') throw error
-      return null
-    })
-    // A failed first startup can leave the local credential file before the DB commits.
-    const initialPassword = access?.match(/^密码 ([A-Za-z0-9_-]{20})$/m)?.[1]
-    if (access !== null && !initialPassword) throw new Error('Invalid initial administrator file')
-    const secret = initialPassword ?? randomBytes(15).toString('base64url')
-    if (access === null) {
-      await writeFile(accessPath, 'Vibe 本地管理员\n账号 admin\n密码 ' + secret + '\n', {
-        mode: 0o600,
-        flag: 'wx',
-      })
-    }
-    await c.query("INSERT INTO users(username,name,hash,root) VALUES ('admin','管理员',$1,true)", [
-      await password(secret),
+    const login = process.env.VIBE_ADMIN_USERNAME ?? 'admin'
+    if (!username.safeParse(login).success || login !== login.trim())
+      throw new Error('Invalid VIBE_ADMIN_USERNAME (expected 2-40 letters, digits, dots, underscores or hyphens)')
+    const configured = process.env.VIBE_ADMIN_PASSWORD
+    if (configured && (!secret.safeParse(configured).success || !configured.trim()))
+      throw new Error('Invalid VIBE_ADMIN_PASSWORD (expected 8-128 characters, not all whitespace)')
+    const initial = configured || await randomAdministratorPassword(login)
+    await c.query("INSERT INTO users(username,name,hash,root) VALUES ($1,'管理员',$2,true)", [
+      login,
+      await password(initial),
     ])
   })
+}
+
+// Only generated credentials are written to disk. A retry may find the file before the DB commits.
+async function randomAdministratorPassword(login: string) {
+  const path = resolve(home, 'access.txt')
+  const access = await readFile(path, 'utf8').catch((error) => {
+    if (error.code !== 'ENOENT') throw error
+    return null
+  })
+  if (access !== null) {
+    const initial = access.match(/^密码 ([A-Za-z0-9_-]{20})$/m)?.[1]
+    if (!initial || access.match(/^账号 (.+)$/m)?.[1] !== login)
+      throw new Error('Invalid or mismatched initial administrator file')
+    return initial
+  }
+  const initial = randomBytes(15).toString('base64url')
+  await writeFile(path, 'Vibe 本地管理员\n账号 ' + login + '\n密码 ' + initial + '\n', {
+    mode: 0o600,
+    flag: 'wx',
+  })
+  return initial
 }
 export async function transaction<T>(fn: (c: pg.PoolClient) => Promise<T>) {
   const c = await db.connect()

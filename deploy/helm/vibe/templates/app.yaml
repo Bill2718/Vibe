@@ -48,6 +48,15 @@ spec:
               value: {{ printf "https://%s" $host | quote }}
             - name: VIBE_TRUST_GATEWAY
               value: "1"
+            - name: VIBE_ADMIN_USERNAME
+              value: {{ .Values.admin.username | quote }}
+            {{- if or .Values.admin.password .Values.admin.existingSecret }}
+            - name: VIBE_ADMIN_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ default (printf "%s-admin" $name) .Values.admin.existingSecret | quote }}
+                  key: VIBE_ADMIN_PASSWORD
+            {{- end }}
             - name: VIBE_DATABASE_URL
               valueFrom:
                 secretKeyRef:
