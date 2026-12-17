@@ -72,7 +72,7 @@ export function settings() {
     a.enabled || p
       ? '<div class="segment settings-tabs">' +
         Object.entries(tabs)
-          .filter(([key]) => (p || key !== 'members') && (key !== 'git' || p || a.sourceAccess))
+          .filter(([key]) => p || key !== 'members')
           .map(([k, v]) => button(v, 'tab', k, tab === k ? 'selected' : ''))
           .join('') +
         '</div>'
@@ -134,7 +134,7 @@ export function settings() {
           (!primary || repos.length === 1 ? button('移除仓库', 'removeRepo', '', 'link danger') : '') + '</div>' : '') +
         '<p class="muted">系统知识库联合分析全部仓库。AI 方案和开发设计会同时检索各仓库在对应阶段获授权的目录。</p>' +
         (s.analysisEnabled && a.enabled && p
-          ? title('代码分析授权', button('配置技术阶段授权', 'analysisScope', '', 'soft')) +
+          ? title('AI 代码外发范围', button('配置技术阶段授权', 'analysisScope', '', 'soft')) +
             line('当前仓库 · 方案设计', selectedScope().design ? selectedScope().directories.join('、') : '未授权') +
             line('当前仓库 · 代码开发', selectedScope().development ? selectedScope().directories.join('、') : '未授权') +
             (repos.length > 1 ? line('联合分析范围', ['design', 'development'].map((key,i) =>
@@ -142,12 +142,10 @@ export function settings() {
           : '') +
         '</section><section class="block">' +
         title('本地副本') +
-        (s.localGit && a.enabled && a.sourceAccess
+        (s.localGit && a.enabled
           ? '<div id="local-copy"></div>'
           : '<p class="muted">' +
-            (!a.sourceAccess
-              ? '需要单独的源码访问授权。'
-              : a.enabled
+            (a.enabled
                 ? '请打开 DSH 桌面插件，使用本机 Git 凭据下载或同步代码。'
                 : '启用系统后可下载代码。') +
             '</p>') +
@@ -176,7 +174,7 @@ export function settings() {
       ) +
       '</div>' +
       table(
-        ['姓名', '账号', '角色', '源码权限', '操作'],
+        ['姓名', '账号', '角色', '操作'],
         p.users
           .filter((u) => u.roles)
           .map((u) => [
@@ -185,7 +183,6 @@ export function settings() {
             '<div class="role-list">' +
               u.roles.map((r) => '<span>' + roles[r] + '</span>').join('') +
               '</div>',
-            (u.sourceAccess ? '已授权' : '未授权') + (u.root || !u.roles.some((role) => role !== 'req') && !u.sourceAccess ? '' : '　' + button('配置', 'sourceAccess', u.id)),
             u.root
               ? '超级管理员 · 全部权限'
               : button('配置角色', 'member', u.id) +
@@ -259,7 +256,7 @@ function editRepo(r) {
     field('仓库名称', 'name', r?.name, 'maxlength="80" placeholder="如前端、后端、订单模块"') +
       field('仓库地址', 'source', r?.source, 'required type="url" maxlength="1000" placeholder="http://git.example.com/team/project.git"') +
       field('分支', 'branch', r?.branch || 'main', 'required maxlength="160"') +
-      '<p class="muted">支持 HTTP 和 HTTPS。HTTP 明文传输代码和凭据，仅限可信网络。请勿在地址中填写账号或令牌。所有获源码授权的成员均可访问。</p>' +
+      '<p class="muted">支持 HTTP 和 HTTPS。HTTP 明文传输代码和凭据，仅限可信网络。请勿在地址中填写账号或令牌。成员使用个人 Git 凭据访问，读写权限由 Git 仓库管理。</p>' +
       (repositories().length ? resetWarning : ''),
     '保存配置',
     async v => {
@@ -406,25 +403,10 @@ export const settingsActions = {
       { destructive: true },
     )
   },
-  sourceAccess: (id) => {
-    const member = s.settings.users.find((item) => item.id === Number(id))
-    if (!member) throw Error('成员信息已变更，请刷新页面')
-    modal(
-      '配置源码访问权限',
-      '<label><input type="checkbox" name="allowed" ' +
-        (member.sourceAccess ? 'checked' : '') + '> 允许 ' + esc(member.name) + ' 通过 Vibe 访问本系统源码</label>' +
-        '<p class="muted">成员仍须使用个人 Git 凭据。需求会话只查询业务图谱。</p>',
-      '保存',
-      async (value) => {
-        await api(route('graph/source'), { uid: member.id, allowed: value.allowed === 'on' })
-        return '已保存源码访问权限'
-      },
-    )
-  },
   analysisScope: () =>
     modal(
-      '方案与开发 · 本地 Git 授权',
-      line('授权仓库', currentRepo().name || currentRepo().source) +
+      '方案与开发 · AI 代码外发范围',
+      line('当前仓库', currentRepo().name || currentRepo().source) +
         line('分支', currentRepo().branch) +
         '<p>启用相应技术阶段后，桌面 DSH 可将授权目录内的文件名及相关源码片段发送至 DeepSeek。请排除机密、个人信息和禁止外发的文件。</p>' +
         field(

@@ -38,7 +38,7 @@ export async function mountSystemGraph(panel, { compact = false, setup = false }
   }
   if (!panel.isConnected) return
   const { enabled, ownerId, ownerName, online, version, stats, job, versions, hasRepo } = graph
-  const owner = ownerId === user && state.system.sourceAccess
+  const owner = ownerId === user && state.system.roles.some(role => role !== 'req')
   if (state.system && route('graph') === path) state.system.graphVersion = enabled ? version : null
   if (setup && !admin && ownerId !== user) {
     panel.remove()
@@ -50,7 +50,7 @@ export async function mountSystemGraph(panel, { compact = false, setup = false }
     if (!ownerId) return '请先由系统管理员指定知识库管理员。'
     if (!enabled) return '知识库已停用，请联系系统管理员启用。'
     if (ownerId !== user) return '当前账号不是知识库管理员，请由「' + ownerName + '」在 DSH 中初始化。'
-    if (!state.system.sourceAccess) return '请联系系统管理员授予本系统源码访问权，再执行建库。'
+    if (!owner) return '建库需要技术或管理角色。'
     if (!desktop) return state.desktopSession === 'missing'
       ? '未识别到 DSH 桌面会话。请完全退出 DSH，重启后重新登录 Vibe。'
       : '未检测到本机 Git 通道。请从 DSH 桌面版的 Vibe 工作台打开。若已在 DSH 中，请更新插件并重启。'
@@ -238,8 +238,8 @@ export async function mountSystemGraph(panel, { compact = false, setup = false }
   }
   function chooseOwner(title, endpoint) {
     const users =
-      state.settings?.users?.filter((item) => item.enabled && item.sourceAccess && item.roles) || []
-    if (!users.length) throw Error('请先在成员与角色中为候选管理员授权源码访问。')
+      state.settings?.users?.filter((item) => item.enabled && item.roles?.some(role => role !== 'req')) || []
+    if (!users.length) throw Error('请先添加有技术或管理角色的成员。')
     modal(
       title,
       '<label>知识库管理员<select name="ownerId">' +

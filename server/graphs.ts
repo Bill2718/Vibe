@@ -99,17 +99,17 @@ async function graphStatus(c: PoolClient, sid: number) {
   )
   return row
 }
-async function eligible(c: PoolClient, sid: number, uid: number, grant = true) {
+async function eligible(c: PoolClient, sid: number, uid: number) {
   const {
     rows: [user],
   } = await c.query(
-    `SELECT u.root,m.roles,g.uid IS NOT NULL AS allowed FROM users u
- LEFT JOIN members m ON m.uid=u.id AND m.sid=$1 LEFT JOIN source_grants g ON g.uid=u.id AND g.sid=$1 WHERE u.id=$2 AND u.enabled FOR SHARE OF u`,
+    `SELECT u.root,m.roles FROM users u
+ LEFT JOIN members m ON m.uid=u.id AND m.sid=$1 WHERE u.id=$2 AND u.enabled FOR SHARE OF u`,
     [sid, uid],
   )
   check(
-    user?.root || (user?.roles?.some((r: string) => r !== 'req') && (!grant || user.allowed)),
-    '需要本系统源码授权及技术或管理角色',
+    user?.root || user?.roles?.some((r: string) => r !== 'req'),
+    '需要本系统技术或管理角色',
   )
   return user
 }
@@ -118,24 +118,11 @@ async function manage(c: PoolClient, sid: number, uid: number, action: string, b
     c,
     uid,
     sid,
-    ['create', 'owner', 'source', 'enabled', 'aliases'].includes(action) ? 'admin' : undefined,
+    ['create', 'owner', 'enabled', 'aliases'].includes(action) ? 'admin' : undefined,
     true,
   )
   check(system.enabled, '系统已停用', 409)
   const g = await graphStatus(c, sid)
-  if (action === 'source') {
-    const target = id.parse(b.uid),
-      allowed = z.boolean().parse(b.allowed)
-    if (allowed) {
-      await eligible(c, sid, target, false)
-      await c.query('INSERT INTO source_grants VALUES($1,$2) ON CONFLICT DO NOTHING', [sid, target])
-    } else {
-      await c.query('DELETE FROM source_grants WHERE sid=$1 AND uid=$2', [sid, target])
-      await invalidateGraphTasks(c, sid, target)
-    }
-    await audit(c, uid, sid, 'graph.source', { target, allowed })
-    return { ok: true }
-  }
   if (action === 'create' || action === 'owner') {
     check(publicRepo(system.repo), '请先绑定代码仓库', 409)
     const owner = id.parse(b.ownerId)
@@ -177,7 +164,8 @@ async function manage(c: PoolClient, sid: number, uid: number, action: string, b
     check(g.version, '请等待管理员完成初始化', 409)
     return enqueue(c, sid, uid, action)
   }
-  check(g.ownerId === uid && system.sourceAccess)
+  check(g.ownerId === uid)
+  await eligible(c, sid, uid)
   await audit(c, uid, sid, 'graph.' + action, {})
   if (action === 'runner') {
     const repo = publicRepo(system.repo)
@@ -206,7 +194,8 @@ async function agent(c: PoolClient, uid: number, action: string, b: Record<strin
   const sid = id.parse(b.sid),
     system = await authorize(c, uid, sid, undefined, true)
   const repo = publicRepo(system.repo)
-  check(system.sourceAccess && repo, '当前账号无建库权限')
+  await eligible(c, sid, uid)
+  check(repo, '当前账号无建库权限')
   const {
     rows: [g],
   } = await c.query('SELECT * FROM system_graphs WHERE sid=$1 AND owner_id=$2 AND enabled', [sid, uid])
@@ -445,7 +434,7 @@ export function installGraphs(api: Router) {
           online: false,
           ...g,
           hasRepo: !!publicRepo(system.repo),
-          ...(system.sourceAccess && g?.version ? {
+          ...(g?.version ? {
             commits: (await c.query('SELECT commits FROM graph_versions WHERE sid=$1 AND version=$2', [sid, g.version])).rows[0]?.commits,
           } : {}),
           job: jobs[0] ?? null,
@@ -457,6 +446,7 @@ export function installGraphs(api: Router) {
     const sid = id.parse(req.params.sid),
       uid = res.locals.user.id,
       action = req.params.action ?? 'create'
+    check(action !== 'source', '接口不存在', 404)
     const q = queryType.safeParse(action)
     res.json(
       await transaction((c) =>

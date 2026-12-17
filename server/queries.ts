@@ -12,7 +12,7 @@ const projection = `
     CASE WHEN q.proposer<>r.uid THEN p.name END AS proposer_name,
     CASE WHEN q.maintainer<>r.uid THEN q.maintainer END AS maintainer,
     jsonb_strip_nulls(jsonb_build_object('title',r.content->'title','result',r.content->'result',
-      'git', CASE WHEN $3::boolean AND r.content#>>'{git,sha}' IS NOT NULL
+      'git', CASE WHEN r.content#>>'{git,sha}' IS NOT NULL
         THEN jsonb_build_object('sha',r.content#>>'{git,sha}') END
     )) AS content
   FROM selected r JOIN requirements q ON q.sid=r.sid AND q.num=r.num
@@ -81,11 +81,11 @@ export function installQueries(api: express.Router) {
     res.json(
       await transaction(async (c) => {
         await c.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ')
-        const system = await authorize(c, res.locals.user.id, sid)
+        await authorize(c, res.locals.user.id, sid)
         const { rows } = await c.query(
           `WITH RECURSIVE numbers AS (
           SELECT num FROM requirements WHERE sid=$1 AND ($2::int IS NULL OR num<$2)
-          ORDER BY num DESC LIMIT $4
+          ORDER BY num DESC LIMIT $3
         ), heads AS (
           SELECT DISTINCT ON (r.num,r.kind) r.id,r.parent
           FROM numbers n JOIN records r ON r.sid=$1 AND r.num=n.num
@@ -98,7 +98,7 @@ export function installQueries(api: express.Router) {
           SELECT r.* FROM ancestry a JOIN records r ON r.id=a.id
         )
         ${projection}`,
-          [sid, cursor, system.sourceAccess, limit],
+          [sid, cursor, limit],
         )
         const numbers = cursor === null && limit === null ? null : [...new Set(rows.map((r) => r.num))]
         const { rows: involved } = await c.query(
@@ -177,10 +177,10 @@ export function installQueries(api: express.Router) {
     res.json(
       await transaction(async (c) => {
         await c.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ')
-        const system = await authorize(c, res.locals.user.id, sid)
+        await authorize(c, res.locals.user.id, sid)
         const { rows: records } = await c.query(
           `WITH selected AS (SELECT * FROM records WHERE sid=$1 AND num=$2) ${projection}`,
-          [sid, num, system.sourceAccess],
+          [sid, num],
         )
         check(records.length, '需求不存在', 404)
         return { records, times: await slots(c, sid, num) }
@@ -193,7 +193,7 @@ export function installQueries(api: express.Router) {
     const record = id.parse(req.params.record)
     res.json(
       await transaction(async (c) => {
-        const system = await authorize(c, res.locals.user.id, sid)
+        await authorize(c, res.locals.user.id, sid)
         const {
           rows: [row],
         } = await c.query(
@@ -212,10 +212,6 @@ export function installQueries(api: express.Router) {
           const { status, revision, reason, references, prior, requirementPrior, developmentPrior, codingPrior } = row.knowledge
           row.knowledge = { status, revision, reason, prior, requirementPrior, developmentPrior, codingPrior, references: references.map(
             ({ ref, target, note, cases }: Record<string, unknown>) => ({ ref, target, note, cases })) }
-        }
-        if (!system.sourceAccess) {
-          delete row.content.git
-          delete row.content.developmentSession
         }
         return row
       }),

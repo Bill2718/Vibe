@@ -128,7 +128,7 @@ export async function authorize(
   const {
     rows: [s],
   } = await c.query(
-    `SELECT s.*,u.root,(u.root OR EXISTS (SELECT 1 FROM source_grants WHERE sid=s.id AND uid=u.id)) AS "sourceAccess",${effectiveRoles} AS roles FROM systems s JOIN users u ON u.id=$2
+    `SELECT s.*,u.root,${effectiveRoles} AS roles FROM systems s JOIN users u ON u.id=$2
     LEFT JOIN LATERAL (
       SELECT roles FROM members WHERE sid=s.id AND uid=u.id ${write ? 'FOR SHARE' : ''}
     ) m ON true

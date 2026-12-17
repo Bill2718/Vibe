@@ -40,7 +40,7 @@ try {
   await admin(target+'complete',{...data,unchanged:false})
   const {page,click}=await open('reqweb',pass)
   await page.getByText('可用 · V1',{exact:true}).waitFor()
-  assert.equal(await page.getByRole('button',{name:'代码仓库'}).count(),0)
+  assert.equal(await page.getByRole('button',{name:'代码仓库'}).count(),1)
   assert.equal(await page.getByRole('button',{name:'移交管理员'}).count(),0)
   await click('立即更新')
   await page.waitForFunction(()=>!document.querySelector('[data-graph-action=update]')?.disabled)

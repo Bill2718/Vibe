@@ -26,7 +26,7 @@ const server = createServer(async (req, res) => {
   const uid = Number(req.headers['x-vibe-user'])
   let out
   if (req.url.endsWith('/me'))
-    out = { user: { id: uid }, systems: [{ id: 1, enabled: true, roles: ['dev'], sourceAccess: true, repo }] }
+    out = { user: { id: uid }, systems: [{ id: 1, enabled: true, roles: ['dev'], repo }] }
   else if (req.method === 'POST') {
     const chunks = []
     for await (const chunk of req) chunks.push(chunk)
@@ -50,7 +50,7 @@ try {
     fixtures: home,
   }
   await assert.rejects(prepareDelivery({ ...input, user: 3, action: 'verify' }), /尚未交付/)
-  await assert.rejects(prepareDelivery({ ...input, user: 3, action: 'push' }), /源码授权/)
+  await assert.rejects(prepareDelivery({ ...input, user: 3, action: 'push' }), /岗位权限/)
   await prepareDelivery({ ...input, user: 2, action: 'push' })
   assert.equal(git(fixture, 'rev-parse', 'refs/heads/' + branch), sha)
   const result = await prepareDelivery({ ...input, user: 3, action: 'verify' })

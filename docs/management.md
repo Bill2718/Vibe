@@ -19,7 +19,7 @@
 | POST | `login` | `username`、`password`，成功后设置会话 |
 | POST | `logout` | 注销当前会话 |
 | POST | `password` | `current`、`next`，验证原密码，修改后使其他会话失效 |
-| GET | `me` | 返回 `user`、`localGit` 与有权访问的 `systems`。每个系统包含有效角色、主仓库 `repo` 和主仓库排在首位的 `repos` 数组。对象为 `{source,branch,bindingId,updated,name?}`，未绑定或无源码权时返回 `null` 和 `[]` |
+| GET | `me` | 返回 `user`、`localGit` 与有权访问的 `systems`。每个系统包含有效角色、主仓库 `repo` 和主仓库排在首位的 `repos` 数组。对象为 `{source,branch,bindingId,updated,name?}`，未绑定时返回 `null` 和 `[]` |
 | GET / POST | `users` | 超级管理员读取账号列表，或提交 `username`、`name`、`password` 创建账号 |
 | POST | `users/{id}` | `name`、`enabled` 和可选的新 `password`。停用或重置密码会清除该账号的会话 |
 | POST | `systems` | `code`、`name`、`description` 和可选的 `timing`。返回 `id`。编码唯一且创建后不可修改 |
@@ -54,7 +54,7 @@
 | primary | bindingId | 将指定绑定设为主仓库 |
 | remove | bindingId | 移除绑定，保留历史。存在其他绑定时须先切换主仓库 |
 
-源码授权按系统生效。增删或换绑时重置联合图谱，技术阶段授权按 bindingId 隔离。普通开发登记可选任一有效绑定，每条记录对应一个提交。AI 会话联合分析所有已授权仓库，编码目标为首个获开发授权的绑定。
+Git 读写由各仓库校验本机 Git 身份。增删或换绑时重置联合图谱，技术阶段授权按 bindingId 隔离。普通开发登记可选任一有效绑定，每条记录对应一个提交。AI 会话联合分析所有已授权仓库，编码目标为首个获开发授权的绑定。
 
 管理设置的 repositoryScopes 以绑定 ID 为键，含 directories、design 和 development。两种技术会话的范围接口返回 repositories 数组，每项含 bindingId 和该阶段的 directories，空数组表示未授权。多仓库代码证据的 commits 按授权仓库顺序给出 bindingId 和 sha。每条引用含 bindingId、仓内相对路径 path 和行号 from、to。服务按仓逐项复核授权，拒绝遗漏基线、跨仓借用目录和失效会话。
 
@@ -194,18 +194,17 @@ Git 在当前用户的电脑上运行，远端认证使用个人 Git 凭据。�
 
 ## 系统知识图谱与需求分析
 
-[管理员建库](graph-worker.md) · [需求分析](guide/requirement-analysis.md)。下表路径相对 `/vibe/api/systems/{sid}`。所有写操作为 POST。GET me 的每个系统增加 sourceAccess、graphOwner、graphRunner 及 graphVersion。无源码权限时 repo 为 null，未发布或停用时 graphVersion 为 null。
+[管理员建库](graph-worker.md) · [需求分析](guide/requirement-analysis.md)。下表路径相对 `/vibe/api/systems/{sid}`。所有写操作为 POST。GET me 的每个系统增加 graphOwner、graphRunner 及 graphVersion。未绑定时 repo 为 null，未发布或停用时 graphVersion 为 null。
 
 | 路径 | 权限和行为 |
 |---|---|
 | GET graph、graph/jobs、graph/jobs/{id} | 系统成员读取状态、最近 50 个任务或单次任务，不返回原始图谱和工作目录 |
 | graph、graph/owner | 系统管理员提交 ownerId 创建或移交。移交后在有可用版时自动安排重建 |
-| graph/source | 系统管理员提交 uid、allowed 管理源码授权。纯需求成员不可授予 |
 | graph/enabled、graph/aliases | 系统管理员提交 enabled 启停，或提交 term、aliases 配置同义词 |
 | GET 和 POST local/graph-environment | 仅 DSH 桌面，管理员检查本机环境，确认时提交 bindingId 并探测模型 |
-| graph/runner | 当前有源码权限的知识库管理员提交 bindingId，多仓库还需按顺序提交全部 bindingIds，启用本系统内置执行器。移交或换绑失效 |
+| graph/runner | 当前知识库管理员提交 bindingId，多仓库还需按顺序提交全部 bindingIds，启用本系统内置执行器。移交或换绑失效 |
 | graph/update | 任一系统成员发起立即更新。重复触发返回现有任务，运行中合并为一次后续检查 |
-| graph/initialize、graph/rebuild、graph/cancel、graph/rollback | 有源码权限的知识库管理员操作。回滚需提交 version |
+| graph/initialize、graph/rebuild、graph/cancel、graph/rollback | 知识库管理员操作。回滚需提交 version |
 | graph/search、graph/workflow、graph/rules、graph/related | 需求人员提交 version、base、可选 num 和 query。查询使用业务词，展开使用节点编号。响应包含 hits、warnings、version、ticket |
 | records | 原生需求会话随草稿提交 graph 对象，包含 version 和本轮 tickets。凭据有效期一小时，至少含一次 search。事务内复查登录、角色、维护人、需求基线和生效图谱版本。手工需求可省略 graph |
 | manage/analysis | 传 bindingId 选择仓库，省略时兼容主仓库。管理员配置该仓库的技术阶段目录，使用 design 和 development 分别开通用途。非空 directories 最多 24 项且须提交 deepseek=true。需求会话不读取此范围 |
@@ -281,6 +280,6 @@ requirementPrior、prior、developmentPrior 分别对应实际需求、方案和
 
 ## 交付与测试
 
-开发记录的交付接口为 `systems/{sid}/delivery/{record}`。GET 返回 pending、pushed、verified 或 rebound。仓库地址、交付分支和提交仅返回给有源码授权的开发或测试人员。POST 由插件在实际操作后传入 action（push 或 verify）及完整 sha。服务按登录、系统角色、仓库绑定和记录核对后登记，真实远端检查由插件执行。
+开发记录的交付接口为 `systems/{sid}/delivery/{record}`。GET 返回 pending、pushed、verified 或 rebound。仓库地址、交付分支和提交仅返回给开发或测试人员。POST 由插件在实际操作后传入 action（push 或 verify）及完整 sha。服务按登录、系统角色、仓库绑定和记录核对后登记，真实远端检查由插件执行。
 
 DSH 本机使用 POST `systems/{sid}/local/delivery/{record}/push`（confirm 为 true）和 `verify`。测试会话使用 POST `testing-session` 和 `testing-session/report`。读取报告须携带相同用户、系统、开发记录和会话编号。最终报告通过原成果提交接口登记。详见[交付操作](guide/code-delivery.md)和[报告核对](guide/testing.md)。

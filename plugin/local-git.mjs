@@ -35,7 +35,6 @@ async function access(target, session, user, sid, bindingId, action) {
   const system = data.systems.find((item) => item.id === sid)
   requireLocal(system?.enabled && Number.isSafeInteger(data.user.id), '系统不可用或已撤销权限', 403)
   requireLocal(action !== 'commits' || system.roles.includes('dev'), '需要开发角色才能查询提交', 403)
-  requireLocal(system.sourceAccess === true, '需要本系统源码访问授权', 403)
   const repo = (system.repos ?? [system.repo]).find(r => r?.bindingId === bindingId)
   requireLocal(repo && repo.bindingId === bindingId, '仓库配置已更改，请刷新工作台')
   const url = URL.parse(repo.source)
@@ -53,8 +52,6 @@ async function access(target, session, user, sid, bindingId, action) {
 }
 
 async function git(cwd, args, source) {
-  const github = source.startsWith('https://github.com/')
-  const credentials = github ? ['-c', 'credential.https://github.com.helper=!gh auth git-credential'] : []
   try {
     const { stdout } = await run(
       'git',
@@ -65,7 +62,6 @@ async function git(cwd, args, source) {
         'core.fsmonitor=false',
         '-c',
         'submodule.recurse=false',
-        ...credentials,
         ...args,
       ],
       {
@@ -75,6 +71,9 @@ async function git(cwd, args, source) {
         env: {
           PATH: process.env.PATH + (process.platform === 'darwin' ? ':/opt/homebrew/bin:/usr/local/bin' : ''),
           HOME: process.env.HOME,
+          GIT_CONFIG_GLOBAL: process.env.GIT_CONFIG_GLOBAL,
+          GIT_CONFIG_SYSTEM: process.env.GIT_CONFIG_SYSTEM,
+          SSH_AUTH_SOCK: process.env.SSH_AUTH_SOCK,
           USERPROFILE: process.env.USERPROFILE,
           SystemRoot: process.env.SystemRoot,
           GH_CONFIG_DIR: process.env.GH_CONFIG_DIR,
@@ -100,9 +99,7 @@ async function git(cwd, args, source) {
     else if (/remote branch|remote ref/i.test(stderr)) message = '仓库中未找到该分支，请联系管理员核对。'
     else if (/SSL|certificate/i.test(stderr)) message = '无法验证仓库证书，请检查本机证书和代理。'
     else if (/authentication|could not read|repository not found|denied|401|403/i.test(stderr))
-      message =
-        '无法访问仓库，请检查个人 Git 凭据和仓库权限。' +
-        (github ? '可在本机使用 gh auth login 登录 GitHub。' : '')
+      message = '本机 Git 无法访问该仓库，请检查仓库地址和当前账号的 Git 权限。'
     else if (args[0] === 'merge-base') message = '提交不在当前分支历史中，无法选择或快进同步。'
     throw new LocalError(422, message)
   }

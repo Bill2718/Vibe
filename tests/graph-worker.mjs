@@ -210,7 +210,7 @@ try {
   const calls = []
   const member = {
     user: { id: 7 },
-    systems: [{ id: 8, enabled: true, graphOwner: true, sourceAccess: true, repo: { bindingId } }],
+    systems: [{ id: 8, enabled: true, graphOwner: true, repo: { bindingId } }],
   }
   let published
   const finished = new Promise((resolve) => {

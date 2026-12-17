@@ -11,12 +11,11 @@ import { timing, linkTime } from './schedule.ts'
 import { publicRepos } from './git.ts'
 
 type ScopeSystem = {
-  sourceAccess?: boolean
   repo: Record<string, string> | null
   repository_scopes: Record<string, { directories: string[], design: boolean, development: boolean }>
 }
 function analysisScope(system: ScopeSystem, stage: 'design' | 'development') {
-  const repos = system.sourceAccess === false ? [] : publicRepos(system.repo)
+  const repos = publicRepos(system.repo)
   const repositories = repos.map(({ bindingId }) => {
     const setting = system.repository_scopes[bindingId]
     return { bindingId, directories: analysisEnabled && setting?.[stage] ? setting.directories : [] }
@@ -205,7 +204,6 @@ export async function record(sid: number, uid: number, input: unknown, token: st
       '请先核对当前系统的知识参考，配置变更后需重新打开编辑器', 409)
     check(!e.analysis,'请使用新版 DSH 需求会话',409)
     check(!e.graph || kind==='req','知识图谱仅用于需求分析',400)
-    if (e.developmentSession || kind==='dev' || e.designSession?.sha) check(system.sourceAccess,'需要本系统源码授权')
     if (e.designAnalysis) check(kind === 'design' && analysisEnabled, '方案分析不可用', 400)
     let designEvidence: unknown = e.designAnalysis
       ? await (

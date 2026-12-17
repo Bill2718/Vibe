@@ -38,7 +38,6 @@ const account = async (role) => {
   const password = randomUUID()
   const { id: uid } = await admin('users', { username, password, name: username })
   await admin(root + 'manage/member', { uid, roles: [role] })
-  if (role !== 'req') await admin(root + 'graph/source', { uid, allowed: true })
   await api('login', { username, password })
   const response = await fetch(origin + '/vibe/api/login', {
     method: 'POST',
@@ -57,7 +56,7 @@ const buyer = await account('req'),
   designer = await account('design'),
   coder = await account('dev'),
   qa = await account('test')
-assert.equal((await buyer('me')).systems[0].repo, null)
+assert.ok((await buyer('me')).systems[0].repo)
 await admin(root + 'graph', { ownerId: 1 })
 let version
 if (plugin) {

@@ -45,6 +45,6 @@ psql -X -v ON_ERROR_STOP=1 -f Vibe-db-014-to-015.sql
 
 ## 系统图谱升级
 
-[迁移 012](../server/migrations/012-system-graphs.sql) 增加系统源码授权、任务、版本和需求图谱引用。迁移保留现有设计、开发、测试成员的源码访问资格，纯需求人员无权访问。请管理员复核授权，后续新成员需逐人授予。备份 PostgreSQL 时包含图谱和任务，管理员电脑的建库缓存可重新生成。
+[迁移 012](../server/migrations/012-system-graphs.sql) 增加系统源码授权、任务、版本和需求图谱引用。当前版本已停用历史表 source_grants，保留旧数据，不再读写。Git 远端直接校验本机身份。请同步更新服务和桌面插件，旧插件仍依赖已移除的 sourceAccess 字段。备份 PostgreSQL 时包含图谱和任务，管理员电脑的建库缓存可重新生成。
 
 服务与 DSH 插件需同步升级。既有需求 Git 分析接口返回 410，旧草稿需要在新版 DSH 中重新调查。已有 WeKnora 绑定保留。未建库时手工需求仍可提交。按[管理员指引](graph-worker.md)初始化后开放 AI 需求入口。

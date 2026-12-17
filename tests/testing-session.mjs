@@ -80,7 +80,6 @@ const server = createServer(async (req, res) => {
           id: 1,
           enabled: true,
           roles: testRole ? ['test'] : ['req'],
-          sourceAccess: testRole,
           name: '采购',
         },
       ],

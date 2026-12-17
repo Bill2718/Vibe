@@ -103,7 +103,6 @@ function source(row: { version: number; content: Record<string, unknown> }) {
 }
 async function context(c: PoolClient, b: Basis) {
   const system = await authorize(c, b.uid, b.sid, 'design')
-  if (!system.sourceAccess) system.repo = null
   const {
     rows: [member],
   } = await c.query(
@@ -166,7 +165,7 @@ export function installDesign(api: Router) {
     const sid = id.parse(req.params.sid)
     res.json(
       await transaction(async (c) => {
-        check((await authorize(c, res.locals.user.id, sid, 'admin')).sourceAccess)
+        await authorize(c, res.locals.user.id, sid, 'admin')
         const { rows } = await c.query(
           'SELECT e.evidence FROM design_evidence e JOIN records r ON r.id=e.record WHERE r.sid=$1 AND r.id=$2',
           [sid, id.parse(req.params.record)],

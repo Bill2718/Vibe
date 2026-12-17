@@ -190,7 +190,7 @@ export function installSessions(ctx, endpoint, home, desktopSessions) {
     const system = systems.find((s) => s.id === t.sid)
     if (t.testing) {
       check(!t.started || t.started + 12 * 3600_000 > Date.now(), '测试会话已过期，请重新打开')
-      check(user.id === t.uid && system?.enabled && system.roles.includes('test') && system.sourceAccess, '需要测试角色及源码授权')
+      check(user.id === t.uid && system?.enabled && system.roles.includes('test'), '需要测试角色')
       check((system.knowledgeRevision ?? null) === (t.knowledgeRevision ?? null), '制度库已变化，请重新开始测试')
       t.system = system
       return

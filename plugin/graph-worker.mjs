@@ -121,7 +121,6 @@ export function createGraphWorker({ home, getTarget, sessions, fetchApi = fetch,
           if (
             !system.enabled ||
             !system.graphOwner ||
-            !system.sourceAccess ||
             (config.builtin && !system.graphRunner) ||
             (config.systems && !config.systems.includes(sid))
           )

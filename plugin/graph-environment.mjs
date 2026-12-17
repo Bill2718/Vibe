@@ -88,8 +88,8 @@ export async function handleGraphEnvironment(req, res, { home, target, session, 
       requestVibe(target.origin, session, req.headers['x-vibe-user'] || '', path, body)
     const { systems } = await call('me')
     const system = systems.find((s) => s.id === sid)
-    if (!system?.enabled || !system.graphOwner || !system.sourceAccess || !system.repo)
-      return send(403, { error: '需要有源码权限的知识库管理员' })
+    if (!system?.enabled || !system.graphOwner || !system.repo)
+      return send(403, { error: '需要知识库管理员身份并绑定仓库' })
     if (req.method === 'GET') return send(200, await inspectEnvironment(home, sid, system.repo, system.repos))
     if (req.headers['x-vibe'] !== '1') return send(403, { error: '请求来源无效' })
     let raw = ''

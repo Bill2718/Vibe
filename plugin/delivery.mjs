@@ -12,9 +12,6 @@ const check = (value, message, status = 409) => {
 const shaPattern = /^[a-f0-9]{40}(?:[a-f0-9]{24})?$/
 const bindingPattern = /^[a-f0-9-]{36}$/
 const git = async (cwd, ...args) => {
-  const credentials = args.some((arg) => arg.startsWith('https://github.com/'))
-    ? ['-c', 'credential.https://github.com.helper=!gh auth git-credential']
-    : []
   return (
     await run(
       'git',
@@ -25,7 +22,6 @@ const git = async (cwd, ...args) => {
         'core.fsmonitor=false',
         '-c',
         'submodule.recurse=false',
-        ...credentials,
         ...args,
       ],
       {
@@ -44,7 +40,7 @@ export async function prepareDelivery({ target, session, user, sid, recordId, ac
   const call = (body) => requestVibe(target.origin, session, user, endpoint, body)
   const delivery = await call()
   const { repo, sha, branch } = delivery
-  check(delivery[action === 'push' ? 'canPush' : 'canVerify'], '需要相应岗位及源码授权', 403)
+  check(delivery[action === 'push' ? 'canPush' : 'canVerify'], '需要相应岗位权限', 403)
   check(
     repo &&
       bindingPattern.test(repo.bindingId) &&
@@ -90,7 +86,7 @@ export async function prepareDelivery({ target, session, user, sid, recordId, ac
     }
     check(workspace, '本机没有登记的提交，请在完成开发的电脑上交付')
     const current = await call()
-    check(current.canPush && current.repo?.bindingId === repo.bindingId, '仓库权限或绑定已变化')
+    check(current.canPush && current.repo?.bindingId === repo.bindingId, '岗位权限或仓库绑定已变化')
     try {
       const previous = await git(workspace, 'ls-remote', '--', source, ref)
       check(!previous || previous === sha + '\t' + ref, '远端交付分支已存在且指向其他提交')

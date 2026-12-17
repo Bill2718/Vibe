@@ -1137,8 +1137,8 @@ export const docActions = {
     if (Number(id) && !row) throw Error('请刷新后再编辑')
     opening = btn.disabled = true
     const original = btn.textContent
-    btn.textContent = design && s.system.sourceAccess ? '正在检查授权和个人副本…' : '正在打开 DSH…'
-    const task = {sid:s.system.id, num:row?.num, record:row?.id,...design,...(design && s.system.sourceAccess ? {prepareCopy:true} : {})}
+    btn.textContent = design ? '正在检查授权和个人副本…' : '正在打开 DSH…'
+    const task = {sid:s.system.id, num:row?.num, record:row?.id,...design,...(design ? {prepareCopy:true} : {})}
     try {
       const {root,id:session,prompt} = await api(design?.development?'development-session':design?'design-session':'requirement-session',task)
       const rpc = (action, payload) => new Promise((resolve,reject) => {

@@ -31,7 +31,6 @@ export function installDelivery(api: Router) {
         const valid = repo && repo.bindingId === row.git.repoId
         const branch = 'vibe-delivery/' + repo?.bindingId + '/' + record
         if (action) {
-          check(system.sourceAccess, '需要本系统源码权限')
           check(
             valid &&
               z
@@ -66,9 +65,9 @@ export function installDelivery(api: Router) {
           status: !valid ? 'rebound' : delivery?.verified_at ? 'verified' : delivery ? 'pushed' : 'pending',
           pushedAt: delivery?.pushed_at,
           verifiedAt: delivery?.verified_at,
-          canPush: !!valid && system.sourceAccess && system.roles.includes('dev'),
-          canVerify: !!valid && system.sourceAccess && system.roles.includes('test'),
-          ...(valid && system.sourceAccess && (system.roles.includes('dev') || system.roles.includes('test'))
+          canPush: !!valid && system.roles.includes('dev'),
+          canVerify: !!valid && system.roles.includes('test'),
+          ...(valid && (system.roles.includes('dev') || system.roles.includes('test'))
             ? { repo, sha: row.git.sha, branch, num: row.num }
             : {}),
         }

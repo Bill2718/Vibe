@@ -180,7 +180,6 @@ api.get('/me', async (req, res) => {
     (SELECT revision FROM system_changes WHERE sid=s.id) AS revision,
     (SELECT CASE WHEN state='active' THEN revision END FROM knowledge_bindings WHERE sid=s.id
        ORDER BY revision DESC LIMIT 1) AS "knowledgeRevision",
-    (u.root OR EXISTS(SELECT 1 FROM source_grants WHERE sid=s.id AND uid=u.id)) AS "sourceAccess",
     EXISTS(SELECT 1 FROM system_graphs WHERE sid=s.id AND owner_id=u.id AND enabled) AS "graphOwner",
     EXISTS(SELECT 1 FROM system_graphs WHERE sid=s.id AND owner_id=u.id AND runner_enabled) AS "graphRunner",
     (SELECT version FROM system_graphs WHERE sid=s.id AND enabled) AS "graphVersion",
@@ -190,7 +189,7 @@ api.get('/me', async (req, res) => {
     [user.id],
   )
   for (const system of systems) {
-    system.repos = system.sourceAccess ? publicRepos(system.repo) : []
+    system.repos = publicRepos(system.repo)
     system.repo = system.repos[0] ?? null
   }
   res.json({
@@ -325,7 +324,6 @@ api.get('/systems/:sid/development-session/mine', async (req, res) => {
 })
 api.get('/systems/:sid/development-session', async (req, res) => {
   const system = await authorize(db, res.locals.user.id, id.parse(req.params.sid), 'dev')
-  check(system.sourceAccess,'请先取得源码授权')
   res.set('Cache-Control', 'no-store').json(developmentScope(system))
 })
 api.get('/systems/:sid/design-session/mine', async (req, res) => {
@@ -354,8 +352,7 @@ api.get('/systems/:sid/settings', async (req, res) => {
     await transaction(async (c) => {
       const s = await authorize(c, res.locals.user.id, sid, 'admin')
       const { rows: users } = await c.query(
-        `SELECT u.id,u.name,u.username,u.enabled,u.root,${effectiveRoles} AS roles,
-      (u.root OR EXISTS(SELECT 1 FROM source_grants WHERE sid=$1 AND uid=u.id)) AS "sourceAccess" FROM users u
+        `SELECT u.id,u.name,u.username,u.enabled,u.root,${effectiveRoles} AS roles FROM users u
       LEFT JOIN members m ON m.uid=u.id AND m.sid=$1 WHERE u.enabled OR m.uid IS NOT NULL ORDER BY u.id`,
         [sid],
       )
@@ -423,7 +420,6 @@ api.post('/systems/:sid/manage/:action', async (req, res) => {
             )
           else await c.query('DELETE FROM members WHERE sid=$1 AND uid=$2', [sid, uid])
           if (!list.some(role=>role!=='req')) {
-            await c.query('DELETE FROM source_grants WHERE sid=$1 AND uid=$2',[sid,uid])
             await invalidateGraphTasks(c,sid,uid)
           }
           await audit(c, me, sid, 'member.roles', { uid, before: previous?.roles ?? [], after: list })
@@ -472,7 +468,7 @@ api.get('/systems/:sid/records', async (req, res) => {
   const sid = id.parse(req.params.sid)
   res.json(
     await transaction(async (c) => {
-      const s = await authorize(c, res.locals.user.id, sid)
+      await authorize(c, res.locals.user.id, sid)
       const rows = (
         await c.query(
           `SELECT r.*,u.name AS author,h.snapshot AS timing,
@@ -483,12 +479,6 @@ api.get('/systems/:sid/records', async (req, res) => {
           [sid],
         )
       ).rows
-      if (!s.sourceAccess) {
-        for (const row of rows) {
-          delete row.content.git
-          delete row.content.developmentSession
-        }
-      }
       return rows
     }),
   )
