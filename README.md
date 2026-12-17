@@ -20,7 +20,7 @@ Vibe 是可独立部署的研发管理系统。浏览器和 [DeepSeek Harness](h
 
 ## 桌面插件下载安装
 
-**[直接下载 Vibe 桌面插件 v0.5.0-rc.2（多仓库版 ZIP，含首次连接修复，预发布）](https://github.com/Bill2718/Vibe/releases/download/v0.5.0-rc.2-plugin.1/Vibe-Plugin-0.5.0-rc.2-setup-fix-universal.zip)** · [其他版本](https://github.com/Bill2718/Vibe/releases) · [详细安装与升级说明](docs/plugin-install.md)
+**[直接下载 Vibe 桌面插件 v0.5.0-rc.2（多仓库版 ZIP，含首次连接和知识库初始化修复，预发布）](https://github.com/Bill2718/Vibe/releases/download/v0.5.0-rc.2-offline.5/Vibe-Plugin-0.5.0-rc.2-graph-session-universal.zip)** · [其他版本](https://github.com/Bill2718/Vibe/releases) · [详细安装与升级说明](docs/plugin-install.md)
 
 适用于已部署同版本 Vibe 服务的团队。请先安装 DeepSeek Harness（DSH）桌面版，并向管理员获取服务地址。插件已包含四个 Skills。
 
