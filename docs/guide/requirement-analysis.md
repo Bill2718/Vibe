@@ -2,6 +2,8 @@
 
 [文档目录](../README.md) · [富文本编辑](editor.md) · [接口与授权](../management.md)
 
+在原生 DSH Session 里新建、编辑和对话提交请看[需求会话](requirement-session.md)。以下是原表单分析入口。
+
 ## V0.4 运行环境
 
 桌面 DSH 和 Vibe 服务均需设置 `VIBE_ANALYSIS=1`，见[本机启动说明](design-analysis.md#启用)。启动桌面 DeepSeek Harness，在 desktop 配置中安装本项目的 `plugin` 目录（`@vibe/workbench`），确保可调用官方 DeepSeek V4 Flash。插件使用 DSH 的模型服务，Vibe 无需另配密钥。桌面入口连接演示服务，先运行 `VIBE_ANALYSIS=1 npm run demo`，再点桌面侧栏“Vibe 工作台”，也可打开[演示入口](http://127.0.0.1:4690/?vibe=1)。标准实例用 `VIBE_ANALYSIS=1 npm start` 启动。升级插件后重载桌面插件并重启相应 Vibe 服务。

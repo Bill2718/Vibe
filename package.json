@@ -7,7 +7,7 @@
     "node": ">=24.12 <25"
   },
   "scripts": {
-    "check": "tsc --noEmit && node --check plugin/skills/vibe-development/scripts/execution.mjs && node --check plugin/precision.mjs && node --check plugin/skills/vibe-development/scripts/discover.mjs && node --check plugin/source-review.mjs && node --check plugin/skills/vibe-development/scripts/source-chain.mjs && node --check plugin/design-review.mjs && node --check plugin/development.mjs && node --check plugin/requirement.mjs && node --check web/design.js && node --check web/analysis.js && node --check plugin/client.js && node --check plugin/host.mjs && node --check plugin/local-git.mjs && node --check web/recovery.js && node --check web/app.js && node --check web/documents.js && node --check web/settings.js && node --check web/ui.js && node --check web/forms.js && node --check editor/index.js && node --check editor/templates.js && node --check editor/legacy.js && node --check editor/uploads.js && node --check web/schedule.js && node --check web/time-fields.js && node --check web/calendar.js && node --check web/timeline.js && node --check web/gantt.js && node --check web/gantt-scale.js",
+    "check": "tsc --noEmit && node --check plugin/skills/vibe-development/scripts/execution.mjs && node --check plugin/precision.mjs && node --check plugin/skills/vibe-development/scripts/discover.mjs && node --check plugin/source-review.mjs && node --check plugin/skills/vibe-development/scripts/source-chain.mjs && node --check plugin/design-review.mjs && node --check plugin/dev-workspace.mjs && node --check plugin/development-session.mjs && node --check plugin/development.mjs && node --check plugin/requirement.mjs && node --check web/testing.js && node --check web/design.js && node --check web/analysis.js && node --check server/snapshot.mjs && node --check plugin/design-session.mjs && node --check plugin/session.mjs && node --check plugin/vibe-record.mjs && node --check plugin/client.js && node --check plugin/host.mjs && node --check plugin/local-git.mjs && node --check web/recovery.js && node --check web/app.js && node --check web/documents.js && node --check web/settings.js && node --check web/ui.js && node --check web/forms.js && node --check editor/index.js && node --check editor/templates.js && node --check editor/legacy.js && node --check editor/uploads.js && node --check web/schedule.js && node --check web/time-fields.js && node --check web/calendar.js && node --check web/timeline.js && node --check web/gantt.js && node --check web/gantt-scale.js",
     "start:web": "bash scripts/start-web.sh",
     "test:all": "npm run check && npm test && npm run test:entry && bash scripts/test-git.sh",
     "test:entry": "bash scripts/test-entry.sh",
@@ -19,7 +19,11 @@
     "demo:stop": "bash scripts/demo.sh stop",
     "build:editor": "esbuild editor/index.js --bundle --format=esm --splitting --minify --outdir=web --entry-names=editor.bundle --chunk-names=editor-chunks/[name]-[hash] --log-level=warning",
     "prepare": "npm run build:editor",
+    "test:development-session": "bash scripts/test-development-session.sh",
     "test:development": "node tests/development-review.mjs && node tests/development-discovery.mjs && node tests/development-execution.mjs && npm run build:editor && bash scripts/test-analysis.sh development",
+    "test:design-session": "bash scripts/test-design-session.sh",
+    "test:requirement-session": "bash scripts/test-requirement-session.sh",
+    "test:testing": "npm run build:editor && bash scripts/test-analysis.sh testing",
     "test:design": "npm run build:editor && bash scripts/test-analysis.sh design"
   },
   "dependencies": {

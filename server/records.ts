@@ -7,9 +7,37 @@ import { publishFiles } from './attachments.ts'
 import { timing, linkTime } from './schedule.ts'
 import { publicRepo } from './git.ts'
 
+export function designScope(system: {
+  repo: Record<string, string> | null
+  analysis_cloud: boolean
+  design_cloud: boolean
+  analysis_dirs: string[]
+}) {
+  const repo = publicRepo(system.repo)
+  const directories =
+    process.env.VIBE_ANALYSIS === '1' && repo && system.analysis_cloud && system.design_cloud
+      ? system.analysis_dirs
+      : []
+  return { bindingId: repo?.bindingId ?? null, directories, scope: fingerprint([repo, directories]) }
+}
+export function developmentScope(system: Parameters<typeof designScope>[0] & { development_cloud: boolean }) {
+  return designScope({ ...system, design_cloud: system.development_cloud })
+}
+const sessionEvidence = z.strictObject({
+  scope: z.string().regex(/^[a-f0-9]{64}$/),
+  sha: z
+    .string()
+    .regex(/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/)
+    .optional(),
+  references: z.array(z.strictObject({ path: z.string().min(1).max(1024), from: id, to: id })).max(80),
+})
 const envelope = z.object({
   requestId: z.uuid().optional(),
   timing: timing.optional(),
+  designSession: sessionEvidence.optional(),
+  developmentSession: z
+    .strictObject({ scope: z.string().length(64), sha: z.string().regex(/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/) })
+    .optional(),
   designAnalysis: z.uuid().optional(),
   analysis: z.uuid().optional(),
   kind: z.enum(['req', 'design', 'devDesign', 'dev', 'test']),
@@ -83,7 +111,7 @@ export async function record(sid: number, uid: number, input: unknown, token: st
           ).verifyAnalysis(c, { sid, uid, token, num: e.num, base: e.base }, e.analysis)
         : null
     if (e.designAnalysis) check(kind === 'design' && process.env.VIBE_ANALYSIS === '1', '方案分析不可用', 400)
-    const designEvidence = e.designAnalysis
+    let designEvidence: unknown = e.designAnalysis
       ? await (
           await import('./design.ts')
         ).verifyDesign(
@@ -93,6 +121,66 @@ export async function record(sid: number, uid: number, input: unknown, token: st
           content.doc,
         )
       : null
+    if (e.designSession) {
+      check(kind === 'design' && !e.designAnalysis, '方案依据类型错误', 400)
+      const { scope, directories, bindingId } = designScope(system)
+      const trace = e.designSession
+      check(scope === trace.scope, '代码授权或仓库已变更，请重新打开方案', 409)
+      check(!trace.sha || directories.length > 0, '方案代码授权已失效', 409)
+      check(
+        trace.references.every(
+          (r) =>
+            trace.sha &&
+            r.from <= r.to &&
+            !r.path.startsWith('/') &&
+            !r.path.includes('\\') &&
+            r.path.split('/').every((x) => x && !x.startsWith('.')) &&
+            directories.some((d) => d === '.' || r.path === d || r.path.startsWith(d + '/')),
+        ),
+        '无效的引用位置',
+        400,
+      )
+      designEvidence = {
+        parent: e.parent,
+        uses: [
+          {
+            skill: 'vibe-design',
+            engine: 'desktop-session',
+            reviewed: false,
+            source: 'client-reported',
+            bindingId,
+            branch: system.repo?.branch,
+            sha: trace.sha,
+            status: trace.references.length ? 'partial' : 'unverified',
+            references: trace.references,
+          },
+        ],
+      }
+    }
+    if (e.developmentSession) {
+      const scope = developmentScope(system)
+      check(
+        stage === 'dev' && scope.directories.length && scope.scope === e.developmentSession.scope,
+        '开发授权已变化，请重新进入',
+        409,
+      )
+      if (kind === 'dev') {
+        const latest = await c.query(
+          "SELECT id,content FROM records WHERE sid=$1 AND num=$2 AND kind='devDesign' ORDER BY version DESC LIMIT 1",
+          [sid, e.num],
+        )
+        const row = latest.rows[0]
+        check(
+          row &&
+            row.id === e.parent &&
+            row.content.developmentSession?.scope === scope.scope &&
+            row.content.developmentSession.sha === e.developmentSession.sha,
+          '开发设计或基线已变化',
+          409,
+        )
+      }
+      content.developmentSession = e.developmentSession
+    }
     let num = e.num
     if (!num) {
       check(kind === 'req' && e.base === 0, '请选择当前系统的需求', 400)
@@ -121,11 +209,20 @@ export async function record(sid: number, uid: number, input: unknown, token: st
         check(requirement && (system.root || requirement.maintainer === uid), '仅需求维护人可编辑需求')
       }
     } else {
-      const hasDetail = kind === 'dev' && (await c.query(
-        "SELECT 1 FROM records WHERE sid=$1 AND num=$2 AND kind='devDesign' LIMIT 1",
-        [sid, num],
-      )).rowCount
-      const parentKind = { design: 'req', devDesign: 'design', dev: hasDetail ? 'devDesign' : 'design', test: 'dev' }[kind]
+      const hasDetail =
+        kind === 'dev' &&
+        (
+          await c.query("SELECT 1 FROM records WHERE sid=$1 AND num=$2 AND kind='devDesign' LIMIT 1", [
+            sid,
+            num,
+          ])
+        ).rowCount
+      const parentKind = {
+        design: 'req',
+        devDesign: 'design',
+        dev: hasDetail ? 'devDesign' : 'design',
+        test: 'dev',
+      }[kind]
       check(
         e.parent &&
           (

@@ -159,7 +159,10 @@ export function installQueries(api: express.Router) {
           [sid, record],
         )
         check(row, '成果不存在', 404)
-        if (!canSeeGit(system.roles)) delete row.content.git
+        if (!canSeeGit(system.roles)) {
+          delete row.content.git
+          delete row.content.developmentSession
+        }
         return row
       }),
     )

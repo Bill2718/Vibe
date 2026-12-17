@@ -26,3 +26,7 @@ Vibe 启动时按编号执行 [SQL 迁移](../server/migrations)。数据库记�
 系统会移交该维护人在本系统的全部需求和未完成的需求轮次。原提出人、历次提交者、版本依据和已记录的排期历史保留。该操作写入管理审计，排期负责人调整也追加时间修订。系统管理员停用或撤销权限前，系统须有其他有效管理员。
 
 接口为 `POST /vibe/api/systems/{sid}/manage/transfer`，接收 `from`、`to` 用户 ID 与 `reason`，返回 `transferred` 数量。列表返回 `proposer` 和 `maintainer` 及对应名称，`uid` 仍记录当次提交者。
+
+## 开发会话授权
+
+008-development-session.sql 新增 systems.development_cloud，默认关闭。已有的需求和方案授权不会自动延伸到开发。需要管理员明确选择开发授权，重新绑定仓库会清除所有代码授权。正式的开发设计和开发记录仍采用已有版本及父记录约束。

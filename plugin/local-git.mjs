@@ -107,7 +107,7 @@ async function git(cwd, args, source) {
   }
 }
 
-async function operate({ target, home, fixtures, session, user, sid, action, body }) {
+export async function operate({ target, home, fixtures, session, user, sid, action, body }) {
   const { bindingId, q = '' } = body
   requireLocal(
     typeof bindingId === 'string' &&

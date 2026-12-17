@@ -16,6 +16,10 @@ cleanup(){
 }
 trap cleanup EXIT
 bash scripts/start.sh
+if [[ "${1:-}" == testing ]]; then
+  node tests/testing.mjs
+  exit
+fi
 if [[ "${1:-}" == development ]]; then
   node tests/development.mjs
   exit

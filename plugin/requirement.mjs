@@ -26,7 +26,7 @@ function bundledSkill(skill) {
 }
 const requirement = bundledSkill(name)
 const design = bundledSkill(designName)
-const skills = [requirement, design, bundledSkill('vibe-development')]
+const skills = [requirement, design, bundledSkill('vibe-development'), bundledSkill('vibe-testing')]
 const text = { type: 'string' }
 const array = (items) => ({ type: 'array', items })
 const object = (properties) => ({

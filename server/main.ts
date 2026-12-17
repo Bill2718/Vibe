@@ -27,7 +27,7 @@ import {
   transaction,
 } from './core.ts'
 import { bind, publicRepo } from './git.ts'
-import { record } from './records.ts'
+import { record, designScope, developmentScope } from './records.ts'
 import { installAttachments, purgeUploads } from './attachments.ts'
 
 import { installSchedule, saveTime, timing } from './schedule.ts'
@@ -285,6 +285,47 @@ api.post('/systems', async (req, res) => {
     }),
   )
 })
+api.get('/systems/:sid/development-session/mine', async (req, res) => {
+  const sid = id.parse(req.params.sid),
+    uid = res.locals.user.id
+  res.set('Cache-Control', 'no-store').json(
+    await transaction(async (c) => {
+      await authorize(c, uid, sid, 'dev')
+      const { rows } = await c.query(
+        `SELECT d.num,d.kind,d.version,p.kind AS basis,p.version AS "basisVersion",r.content->>'title' AS title,d.content#>>'{git,sha}' AS sha
+     FROM records d JOIN records p ON p.id=d.parent LEFT JOIN records a ON a.id=p.parent
+     JOIN records r ON r.id=CASE WHEN p.kind='devDesign' THEN a.parent ELSE p.parent END
+     WHERE d.sid=$1 AND d.uid=$2 AND d.kind IN ('devDesign','dev') ORDER BY d.id DESC LIMIT 100`,
+        [sid, uid],
+      )
+      return { records: rows }
+    }),
+  )
+})
+api.get('/systems/:sid/development-session', async (req, res) => {
+  const system = await authorize(db, res.locals.user.id, id.parse(req.params.sid), 'dev')
+  res.set('Cache-Control', 'no-store').json(developmentScope(system))
+})
+api.get('/systems/:sid/design-session/mine', async (req, res) => {
+  const sid = id.parse(req.params.sid),
+    uid = res.locals.user.id
+  res.json(
+    await transaction(async (c) => {
+      await authorize(c, uid, sid, 'design')
+      const { rows } = await c.query(
+        `SELECT d.num,d.version,d.parent,r.version AS requirement,r.content->>'title' AS title
+      FROM records d JOIN records r ON r.id=d.parent WHERE d.sid=$1 AND d.uid=$2 AND d.kind='design'
+      ORDER BY d.id DESC LIMIT 100`,
+        [sid, uid],
+      )
+      return { records: rows }
+    }),
+  )
+})
+api.get('/systems/:sid/design-session', async (req, res) => {
+  const system = await authorize(db, res.locals.user.id, id.parse(req.params.sid), 'design')
+  res.set('Cache-Control', 'no-store').json(designScope(system))
+})
 api.get('/systems/:sid/settings', async (req, res) => {
   const sid = id.parse(req.params.sid)
   res.json(
@@ -304,6 +345,9 @@ api.get('/systems/:sid/settings', async (req, res) => {
         users,
         maintainers,
         repo: publicRepo(s.repo),
+        directories: s.analysis_dirs,
+        design: s.design_cloud,
+        development: s.development_cloud,
         legacyRepo: !!s.repo && !publicRepo(s.repo),
       }
     }),
@@ -371,12 +415,16 @@ api.post('/systems/:sid/manage/:action', async (req, res) => {
             .max(24)
             .parse(req.body.directories)
           check(!dirs.length || req.body.deepseek === true, '请确认授权 DeepSeek 读取所选代码', 400)
-          await c.query('UPDATE systems SET analysis_dirs=$2,analysis_cloud=$3,design_cloud=$4 WHERE id=$1', [
-            sid,
-            dirs,
-            !!dirs.length,
-            !!dirs.length && req.body.design === true,
-          ])
+          await c.query(
+            'UPDATE systems SET analysis_dirs=$2,analysis_cloud=$3,design_cloud=$4,development_cloud=$5 WHERE id=$1',
+            [
+              sid,
+              dirs,
+              !!dirs.length,
+              !!dirs.length && req.body.design === true,
+              !!dirs.length && req.body.development === true,
+            ],
+          )
           return { ok: true }
         }
         default:
@@ -402,7 +450,10 @@ api.get('/systems/:sid/records', async (req, res) => {
         )
       ).rows
       if (!s.roles.some((r: string) => ['admin', 'dev', 'design', 'test'].includes(r))) {
-        for (const row of rows) if (row.kind === 'dev') delete row.content.git
+        for (const row of rows) {
+          delete row.content.git
+          delete row.content.developmentSession
+        }
       }
       return rows
     }),

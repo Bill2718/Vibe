@@ -96,3 +96,29 @@ dialog.rich.requirement-analysis-open {
   overflow-y: auto;
   padding-right: 6px;
 }
+
+.testing-assistant {
+  margin-bottom: 18px;
+  overflow-wrap: anywhere;
+}
+.testing-assistant summary {
+  cursor: pointer;
+}
+.testing-assistant :is(label, textarea, button, [role=status]):not([hidden]) {
+  margin-block: 8px;
+}
+.testing-assistant :is(p, [role=status]) {
+  font-size: 13px;
+  line-height: 1.6;
+}
+.testing-assistant .cases {
+  max-height: 260px;
+  overflow: auto;
+  white-space: pre-wrap;
+}
+.testing-assistant .cases p {
+  padding: 10px;
+  background: white;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}

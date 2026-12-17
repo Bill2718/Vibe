@@ -2,6 +2,8 @@
 
 [文档目录](../README.md) · [需求分析](requirement-analysis.md)
 
+使用共享服务和个人 Git 副本时，见[原生方案会话](design-session.md)。下文介绍原表单内的同机助手。
+
 ## 启用
 
 桌面 DeepSeek Harness 需已安装本项目的 `@vibe/workbench` 插件，且能调用官方 DeepSeek V4 Flash。Vibe 服务和桌面插件需在同一用户下运行，均设置 `VIBE_ANALYSIS=1`。服务通过本机桌面 DSH 的 Unix 套接字访问模型，无需另填密钥。普通管理部署默认关闭。远程 Vibe 服务无法直接使用访问者电脑上的本地套接字。

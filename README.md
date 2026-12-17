@@ -64,7 +64,7 @@ npm run demo
 | 需求分析 | 用 BlockNote 编写需求，粘贴截图，按章节对比版本 | [需求对比](docs/acceptance/screens/compare.png) |
 | 方案设计 | 对照选定需求版本维护同号方案，可选用[方案设计助手](docs/guide/design-analysis.md) | [双栏编辑](docs/acceptance/screens/design.png) |
 | 代码开发 | [编写或上传开发设计](docs/guide/workflow.md#开发设计与开发记录)，也可用[代码开发助手](docs/guide/development.md)准备技术设计，登记 Git 提交和自测说明 | [登记开发](docs/acceptance/screens/dev-form.png) |
-| 系统测试 | 编辑测试项表格，保存每轮报告和结论 | [测试报告](docs/acceptance/screens/report.png) |
+| 系统测试 | 用[系统测试助手](docs/guide/testing.md)设计测试项、执行测试并生成报告，保存每轮报告和结论 | [测试报告](docs/acceptance/screens/report.png) |
 
 **需求变化时**，当前维护人可以直接提交新版本。看板提示哪些下游成果仍基于旧版，已有方案、提交和测试报告保持原样。各阶段人员自行决定何时更新。
 
@@ -80,5 +80,11 @@ npm run demo
 [完整文档目录](docs/README.md) · [测试结果与截图](docs/acceptance/management-0.4.md)
 
 ## 可选扩展（管理版默认关闭）
+
+[在 DSH 中完成开发设计、编码、自测和登记](docs/guide/development-session.md)。
+
+[在 DSH 中用需求和授权代码生成、修订与提交方案](docs/guide/design-session.md)。
+
+[在 DSH 原生会话中新建、编辑、查询与提交需求](docs/guide/requirement-session.md)。
 
 [配置桌面 DSH、授权 DeepSeek 读取 Git 并采用富文本建议](docs/guide/requirement-analysis.md)。手工编辑仍可独立使用。

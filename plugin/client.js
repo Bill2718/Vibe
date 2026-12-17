@@ -10,7 +10,34 @@ window.__ModuleLoader__.load({
         const [show, set] = useState(() => new URLSearchParams(location.search).get('vibe') === '1')
         useEffect(() => {
           const start = () => set(true)
-          const receive = (e) => {
+          const receive = async (e) => {
+            if (
+              e.origin !== location.origin ||
+              e.source !== document.getElementById('vibe-surface')?.contentWindow
+            )
+              return
+            if (e.data?.type === 'vibe-requirement' && e.ports[0]) {
+              const reply = (data) => e.ports[0].postMessage(data)
+              try {
+                const workspace = await ctx.workspaces.create({ path: e.data.root })
+                const id = await ctx.sessions.create({
+                  workspaceId: workspace.workspaceId,
+                  sessionId: e.data.id,
+                })
+                if (id !== e.data.id) throw Error('DSH 会话不匹配')
+                if (ctx.sessions.open) ctx.sessions.open(id)
+                else ctx.get('uiWorkspace').openSession(id)
+                const result = await ctx.sessions
+                  .binding(id)
+                  .session.prompt([{ type: 'text', text: e.data.prompt }], 'queue')
+                if (!result.ok) throw Error('DSH 无法发送任务，请核对模型设置')
+                reply({ ok: true })
+                set(false)
+              } catch (error) {
+                reply({ error: error.message })
+              }
+              return
+            }
             if (
               e.origin === location.origin &&
               e.data === 'vibe-close' &&
@@ -52,6 +79,6 @@ window.__ModuleLoader__.load({
         )
       }
     }
-    return { inject: ['slots'], apply }
+    return { inject: ['slots', 'sessions', 'workspaces'], apply }
   },
 })

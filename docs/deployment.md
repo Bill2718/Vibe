@@ -49,3 +49,15 @@ DSH Web 端口如为自定义值，应同时设置 `VIBE_WEB_PORT`。打开 DSH�
 将插件安装到桌面客户端时，在本机运行 `dsh plugin --profile desktop add link:/绝对路径/Vibe/plugin`，将路径替换为实际目录。DSH 桌面配置使用同一个 `VIBE_SERVER_URL`。图形界面启动时也可在 `~/.dsh/profiles/desktop/.vibe/server-url` 写入一行服务器源地址，然后重启 DSH。服务器证书需要加入运行 DSH 的系统信任链。
 
 使用 `npm run test:entry` 验证双入口。测试会先在隔离数据库启动独立服务，随后加载真实 DSH Web 插件，并在两个入口分别创建系统、确认对方可见。
+
+### 桌面原生会话
+
+启用 [需求会话](guide/requirement-session.md) 和 [方案会话](guide/design-session.md) 时，用同一版本的仓库链接插件并保留同级 editor 和 server 目录。桌面设置 VIBE_SESSIONS=1 后重启。需要方案代码上下文时，在共用服务上启用 VIBE_ANALYSIS=1，由管理员针对绑定仓库授权目录并单独勾选方案设计。桌面从各自的本地副本读取，服务端不需要访问桌面套接字或用户代码。
+
+macOS 验收命令为 `npm run test:design-session`。需已安装 DeepSeek Harness 桌面客户端，且隔离测试配置可调用官方 DeepSeek。脚本会使用真实模型，向其提供合成测试数据。使用独立的数据库、个人仓库和 DSH 配置，退出时清理，截图留在 .local/design-session-screens。
+
+### 开发会话
+
+先备份并升级共享服务，确认迁移 008 已应用。开启服务端 VIBE_ANALYSIS=1 和桌面 VIBE_SESSIONS=1。重启桌面宿主后按[开发会话](guide/development-session.md)授权目录并下载个人副本。此开关与旧的同机分析服务分开使用，开发会话由桌面调用官方 DeepSeek。自测使用 macOS 的 /usr/bin/sandbox-exec 和 /usr/local/bin/node 或 /opt/homebrew/bin/node 中的 Node 24。
+
+`npm run test:development-session` 在隔离的 DSH 配置和临时数据库中使用真实模型，创建合成需求、方案和本机 Git 副本。会产生模型用量，测试结束后保留 .local/development-session-screens 下的截图、合成提交补丁和记录。只运行工作区边界测试可执行 `mkdir -p .local && node tests/development-session-guards.mjs`。

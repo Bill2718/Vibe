@@ -35,7 +35,7 @@ async function request(llm, system, input, signal, review) {
 
 const parse = result => JSON.parse(result.text.replace(/^```(?:json)?\s*|\s*```$/gi, ''))
 
-export async function runDevelopment(llm, { stage, basis, artifact, scope, sourceChecks = [] }, signal = new AbortController().signal, observe = () => {}) {
+export async function runDevelopment(llm, { stage, basis, artifact, scope, fixedStep = false, finalFiles, sourceChecks = [] }, signal = new AbortController().signal, observe = () => {}) {
   const code = stage === 'code-review'
   const valid = value => typeof value === 'string' && value.trim() && value.length <= 120000
   if ((!code && stage !== 'design' && stage !== 'plan') || !valid(basis) || (code && !valid(artifact))) throw Error('缺少有效开发依据或评审材料')
@@ -47,12 +47,20 @@ export async function runDevelopment(llm, { stage, basis, artifact, scope, sourc
   }
   if (stage === 'plan') {
     validateScope(scope,basis)
-    const {steps} = parse(await ask(stage,0,rule('plan-format'),{basis,scope}))
+    let steps
+    if (fixedStep) {
+      const fields = parse(await ask(stage,0,'根据开发设计，为给定范围制定一个开发步骤，覆盖全部任务、文件和验收编号。只输出 JSON 对象，四个字段都是字符串。change 写变更内容与理由，test 写命令和用例，expected 写精确预期，onFailure 写失败处理。不得扩展范围。',{basis,scope}))
+      const {change,test,expected,onFailure}=fields
+      steps=[{id:'DEV-01',depends:[],tasks:scope.tasks,acceptance:scope.acceptance,files:scope.files,change,test,expected,onFailure}]
+    } else {
+      steps = parse(await ask(stage,0,rule('plan-format'),{basis,scope})).steps
+    }
     validateSteps(steps,scope)
     return {provider,model,stage,status:'planned',designHash:digest(basis),scope,steps}
   }
   if (code) {
-    const review = parse(await ask(stage, 0, rule(stage) + reviewFormat, { basis, artifact }, true))
+    const input=finalFiles?{已确认设计和需求:basis,变更及执行证据:JSON.parse(artifact),自测通过的最终代码:finalFiles}:{basis,artifact}
+    const review = parse(await ask(stage, 0, rule(stage) + reviewFormat+'\n以自测通过的最终代码判断当前行为。设计中的原逻辑和差异中以减号开头的行是修改前的内容。新增文件见 added。',input,true))
     for (const field of ['corrections', 'advisories']) {
       if (!Array.isArray(review?.[field]) || !review[field].every(valid)) throw Error('开发评审格式无效')
     }

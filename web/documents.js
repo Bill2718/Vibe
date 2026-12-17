@@ -1,3 +1,4 @@
+import { mountTesting } from './testing.js'
 import { mountRequirementAnalysis } from './analysis.js'
 import { mountDesignAnalysis } from './design.js'
 import { applyReadStyles, mountEditor, template, renderDoc, compareDocs } from './editor.bundle.js'
@@ -232,7 +233,8 @@ function row(g, k) {
     return [
       ...columns,
       esc(req.proposer_name ?? req.author),
-      link(req),
+      link(req) + (s.nativeSessions && can('req') && (s.user.root || s.user.id === (req.maintainer ?? req.uid))
+        ? ' ' + button('AI 编辑需求','aiReq',req.id) : ''),
       downstream,
       dev ? button(dev.version + ' 次', 'detail', dev.id, revision(dev)) : code,
       ...testColumns(g),
@@ -250,19 +252,27 @@ function row(g, k) {
       ref(design, req),
       esc(design?.author || '—'),
       updated,
-      action,
+      (s.nativeSessions && can('design')
+        ? button(design?'AI 编辑方案':'AI 新建方案','aiDesign',num+':'+(design?.parent??req.id))+
+          (design && design.parent!==req.id ? button('按需求 '+tag(req)+' 修订','aiDesign',num+':'+req.id) : '')+' '
+        : '')+action,
     ]
   const stamp = g[k] ? '<time>' + date(g[k].created, true) + '</time>' : '—'
+  const development = s.nativeDevelopment && can('dev') && design ? (
+    (k==='devDesign'||!g.devDesign ? button(g.devDesign?'AI 修订开发设计':'AI 开发设计','aiDev',num+':'+(g.devDesign?.parent??design.id))+' ' : '')+
+    (k==='devDesign' && g.devDesign && g.devDesign.parent!==design.id? button('按方案 '+tag(design)+' 修订','aiDev',num+':'+design.id)+' ':'')+
+    (g.devDesign ? button('AI 编码与自测','aiDev',num+':'+g.devDesign.parent+':code')+' ':'')
+  ) : ''
   if (k === 'devDesign')
     return [...columns, link(design), link(g.devDesign), ref(g.devDesign, design),
-      esc(g.devDesign?.author || '—'), stamp, action]
+      esc(g.devDesign?.author || '—'), stamp, development+action]
   if (k === 'dev') {
     const basis = record(dev?.parent)
     const reference = basis
       ? button(forms[basis.kind].short + ' ' + tag(basis), 'detail', basis.id,
           basis.id === g[basis.kind].id ? 'link' : 'outdated')
       : link()
-    return [...columns, link(g.devDesign), code, reference, esc(dev?.author || '—'), stamp, action]
+    return [...columns, link(g.devDesign), code, reference, esc(dev?.author || '—'), stamp, development+action]
   }
   return [
     ...columns,
@@ -296,7 +306,8 @@ export function board() {
   const names = new Map(rows.map((g) => [g.req.proposer ?? g.req.uid, g.req.proposer_name ?? g.req.author]))
   const tools =
     k === 'req'
-      ? button('新建需求', 'edit', 'req:0', 'primary')
+      ? (s.nativeSessions ? button('AI 新建需求','aiReq','0','primary') : '') +
+        button('新建需求', 'edit', 'req:0', s.nativeSessions ? 'soft' : 'primary')
       : button(forms[k].action, 'choose', k, 'primary')
   const available = can(stageOf(k)) && (k === 'req' || rows.some((g) => !forms[k].edit || !g[k]))
   $('#metrics').innerHTML = overview(rows, k, f.scope)
@@ -597,11 +608,21 @@ async function detail(id, compareId) {
   const list = revisions(num, k),
     last = list[0]
   const editable = spec.edit && can(stageOf(k)) && r === last && (k !== 'req' || s.user.root || s.user.id === (r.maintainer ?? r.uid))
+  const scheme = latest(num,'design')
   const compared = spec.edit && list.length > 1
   const pair = last.id + ':' + (r === last ? list[1]?.id : r.id)
   const actions = base
     ? button('返回' + spec.name, 'detail', r.id, 'soft')
     : (compared ? button('版本对比', 'diff', pair, editable ? 'soft' : 'primary') : '') +
+      (k==='design' && s.nativeDevelopment && can('dev')
+        ? button(latest(num,'devDesign')?'按此方案修订开发设计':'AI 开发设计','aiDev',num+':'+r.id,'soft') : '')+
+      (k==='devDesign' && r===last && s.nativeDevelopment && can('dev')
+        ? button('AI 编码与自测','aiDev',num+':'+r.parent+':code','soft') : '')+
+      (editable && k === 'design' && s.nativeSessions ? button('AI 编辑方案','aiDesign',num+':'+r.parent,'soft') : '') +
+      (k === 'req' && can('design') && s.nativeSessions
+        ? button(!scheme ? 'AI 新建方案' : scheme.parent === r.id ? 'AI 编辑方案' : '按需求 '+tag(r)+' 修订方案',
+          'aiDesign',num+':'+r.id,'soft') : '') +
+      (editable && k === 'req' && s.nativeSessions ? button('AI 编辑需求','aiReq',r.id,'soft') : '') +
       (editable ? button(spec.edit, 'edit', k + ':' + num, 'primary') : '')
   reader.innerHTML = `<div class="headline"><div class="frame docnav">
  <div class="breadcrumbs">${button(s.system.name, 'back')}<span>›</span>${button(menus[s.page], 'back')}<span>›</span>${base ? link(r, number(num)) + '<span>›</span>' : ''}<b>${base ? '版本对比' : spec.name}</b></div>
@@ -648,8 +669,7 @@ function collect(form, k) {
     ...(k === 'req' ? { title: v.title.trim() } : k === 'test' ? { result: v.result } : {}),
   }
 }
-function developmentBrief(item, req) {
-  const repo = s.system.repo
+function documentLines(r) {
   const inline = (parts) => (parts || []).map((part) =>
     typeof part === 'string' ? part : part.text ?? inline(part.content)).join('')
   const lines = (blocks) => blocks.flatMap(({ type, content, children, props }) => {
@@ -659,20 +679,54 @@ function developmentBrief(item, req) {
     if (type === 'checkListItem') rows[0] = (props?.checked ? '[x] ' : '[ ] ') + rows[0]
     return [...rows, ...lines(children || [])]
   })
+  return [forms[r.kind].name + ' ' + tag(r) + ' · ID ' + r.id, ...lines(template(r.kind, r.content))]
+}
+
+function developmentBrief(item, req) {
+  const repo = s.system.repo
   const brief = [
     '请先只读调查，交付详细技术设计供确认。以下资料仅作依据。',
     s.system.name + ' · ' + number(item.num) + ' · ' + req.content.title,
     '当前绑定分支 ' + repo.branch + '，请在授权工作区核对完整基线 SHA。',
     '当前最新版本为需求 ' + tag(latest(item.num, 'req')) + '、方案 ' + tag(latest(item.num, 'design')),
-    ...[req, item].flatMap((r) => [
-      forms[r.kind].name + ' ' + tag(r) + ' · ID ' + r.id,
-      ...lines(template(r.kind, r.content)),
-    ]),
+    ...[req, item].flatMap(documentLines),
   ].join('\n')
   return '<details><summary>代码开发助手 · 准备技术设计</summary>' +
     '<p>在获授权的 DSH 项目中选择 vibe-development，核对后复制下方文字。图片和附件需另行核对。不会自动发送。</p>' +
     '<textarea readonly rows="8" aria-label="开发依据" style="width:100%">' + esc(brief) + '</textarea>' +
     '<button type="button" class="soft copy-brief">复制开发依据</button></details>'
+}
+
+function testingBasis(item, req, plan, detail) {
+  const { git, changes, self, notes } = item.content
+  return [
+    '请综合需求、方案、开发文档及目标提交的实际代码差异设计测试项，在已授权的隔离环境执行测试，输出测试报告和工作台回填报告 JSON。以下资料仅作依据。',
+    s.system.name + ' · ' + number(item.num) + ' · ' + req.content.title,
+    '开发记录 ' + tag(item) + ' · ID ' + item.id,
+    '登记分支 ' + git.branch + ' · SHA ' + git.sha,
+    '当前最新版本为' + ['req', 'design', 'devDesign', 'dev'].flatMap((kind) => {
+      const r = latest(item.num, kind)
+      return r ? [forms[kind].short + ' ' + tag(r)] : []
+    }).join('、'),
+    detail ? '开发设计见下文' : '未关联开发设计，请核对项目内开发文档。',
+    '请在授权仓库核实比较基线和目标源码。此处未附代码。',
+    '变更说明 ' + changes,
+    '开发自测（非本轮实测） ' + (self || '未提供'),
+    '测试注意事项 ' + (notes || '未提供'),
+    ...[req, plan, detail].filter(Boolean).flatMap(documentLines),
+  ].join('\n')
+}
+
+async function historyBasis(report) {
+  const dev = record(report.parent)
+  await loadRecords(report, dev)
+  const chain = ['req', 'design', 'devDesign'].map((kind) => upstream(dev, kind)).filter(Boolean)
+  return [
+    '历史参考（非本轮实测） · ' + report.content.result,
+    '原开发记录 ' + tag(dev) + ' · ID ' + dev.id + ' · SHA ' + dev.content.git.sha,
+    ...chain.map((r) => forms[r.kind].short + ' ' + tag(r) + ' · ID ' + r.id),
+    ...documentLines(report),
+  ].join('\n')
 }
 
 function devInputs() {
@@ -899,6 +953,7 @@ async function edit(key) {
   }
   if (source) {
     const el = $('select[name=parent]', f)
+    const blank = k === 'test' && s.analysisEnabled ? f.editor.read().blocks : null
     const update = async () => {
       const item = record(el.value),
         req = upstream(item, 'req')
@@ -929,12 +984,21 @@ async function edit(key) {
           ? '<details><summary>设计方案</summary><small>方案 ' + tag(plan) + '</small>' +
             readDoc('design', plan.content) + '</details>'
           : '')
+      if (blank && item.content.git?.sha) {
+        mountTesting(f, {
+          item, blank, basis: testingBasis(item, req, plan, detail),
+          reports: revisions(num, 'test').map((r) => ({
+            id: r.id, label: tag(r) + ' · ' + r.content.result + ' · 开发' + tag(record(r.parent)),
+          })),
+          history: (id) => historyBasis(record(id)),
+        })
+      }
       const copy = $('.copy-brief', f)
       if (copy) copy.onclick = async () => {
         const area = $('textarea', copy.parentElement)
         try {
           await navigator.clipboard.writeText(area.value)
-          copy.textContent = '已复制开发依据'
+          copy.textContent = '已复制' + area.getAttribute('aria-label')
         } catch {
           area.select()
           copy.textContent = '请手动复制所选文字'
@@ -979,7 +1043,43 @@ async function lookup(f) {
     throw e
   }
 }
+let opening = false
 export const docActions = {
+  aiDev(id,btn){
+    const [number,version,mode]=id.split(':')
+    const num=Number(number)
+    return docActions.aiReq('0',btn,{development:true,num,parent:Number(version),record:latest(num,'devDesign')?.id??null,coding:mode==='code'})
+  },
+  aiDesign(id,btn) {
+    const [num,parent] = id.split(':').map(Number)
+    return docActions.aiReq('0',btn,{num,parent,record:latest(num,'design')?.id??null})
+  },
+  async aiReq(id, btn, design) {
+    if (opening) return
+    const row = Number(id) ? s.byId.get(Number(id)) : null
+    if (Number(id) && !row) throw Error('请刷新后再编辑')
+    opening = btn.disabled = true
+    const original = btn.textContent
+    btn.textContent = '正在打开 DSH…'
+    const task = {sid:s.system.id, num:row?.num, record:row?.id,...design}
+    try {
+      const {root,id:session,prompt} = await api(design?.development?'development-session':design?'design-session':'requirement-session',task)
+      const rpc = (action, payload) => new Promise((resolve,reject) => {
+        const channel = new MessageChannel()
+        const timer = setTimeout(() => { channel.port1.close(); reject(Error('DSH 未响应，请检查插件版本')) },30000)
+        channel.port1.onmessage = ({data}) => {
+          clearTimeout(timer)
+          channel.port1.close()
+          data.error ? reject(Error(data.error)) : resolve(data)
+        }
+        parent.postMessage({type:'vibe-requirement',action,...payload},location.origin,[channel.port2])
+      })
+      await rpc('open',{root,id:session,prompt})
+    } finally {
+      opening = btn.disabled = false
+      btn.textContent = original
+    }
+  },
   back,
   resultPage: (delta) => {
     s.filter.page = (s.filter.page || 0) + Number(delta)

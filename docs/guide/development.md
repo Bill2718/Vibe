@@ -2,6 +2,8 @@
 
 [文档目录](../README.md) · [方案设计](design-analysis.md) · [技能正文](../../plugin/skills/vibe-development/SKILL.md)
 
+使用桌面原生[开发会话](development-session.md)可直接带入方案、需求和代码，完成设计、编码、自测和登记。下文描述手工交接至项目会话的方式。
+
 ## 从方案进入开发
 
 按[桌面启用说明](design-analysis.md#启用)让插件和工作台加载新版并开启 VIBE_ANALYSIS=1。需要开发角色和已绑定的 Git 仓库。开发助手使用 DSH 项目会话，工作台只准备交接文字。

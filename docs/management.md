@@ -190,3 +190,15 @@ Git 在当前用户的电脑上运行，远端认证使用个人 Git 凭据。�
 | GET analysis/evidence/{record} | 当前系统管理员按记录 ID 查看基线、引擎、检索位置与结论，未关联返回 null。没有源码内容 |
 
 targets 每项包含临时 id、kind 与 value。标题、背景、目标与详细需求使用字符串，验收行使用两个字符串。suggestions 按 target、after 返回，case+ 表示新增行。服务端任务与登录会话绑定。模型异常、授权不符或版本变化时不得用旧回复覆盖当前稿。
+
+## DSH 方案会话
+
+[桌面使用说明](guide/design-session.md)。插件本机 POST /vibe/api/design-session 使用 sid、num、parent、record 创建绑定，首次创建的 record 为 null。共享服务提供 GET systems/{sid}/design-session 返回当前绑定、目录与授权范围摘要，GET systems/{sid}/design-session/mine 返回本人最近 100 条方案版本及对应需求标题和版本。两者校验 design 权限。
+
+提交沿用 records，kind 为 design，附 requestId、num、parent、base、content 和 designSession。后者含 scope、可选 sha 及 references 数组，每项为 path、from、to。事务中重新核对绑定与授权，校验范围及版本。证据来源标记 client-reported，reviewed 为 false。服务不接收个人副本，也无法独立验证该提交在本机的内容。原表单的 designAnalysis 与 designSession 互斥。
+
+## DSH 开发会话
+
+[桌面操作](guide/development-session.md)。插件本机 POST /vibe/api/development-session 用 sid、num、parent（所选方案）、record（最新开发设计或 null）和 coding 绑定一次桌面任务。GET systems/{sid}/development-session 返回授权目录和仓库范围摘要。GET systems/{sid}/development-session/mine 仅返回本人最近一百条开发设计和开发记录。两项均检查 dev 权限。
+
+管理接口 manage/analysis 在非空目录下用 development=true 单独启用开发。开发设计与开发记录沿用 records 和 requestId，增加 developmentSession 对象，包含 scope 与基线 sha。客户端核对实际 Git，服务在事务内重新检查仓库与授权摘要。开发记录要求关联当前开发设计，且两者基线相同。content.git.sha 指向本次本地提交。服务端只保存客户端登记信息，不能证明远端已经收到提交。未带 developmentSession 的手工流程维持原契约。

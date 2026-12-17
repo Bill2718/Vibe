@@ -70,7 +70,10 @@ export async function bind(
     branch,
     repo.updated,
   ])
-  await c.query('UPDATE systems SET repo=$1 WHERE id=$2', [repo, sid])
+  await c.query(
+    `UPDATE systems SET repo=$1,analysis_dirs='{}',analysis_cloud=false,design_cloud=false,development_cloud=false WHERE id=$2`,
+    [repo, sid],
+  )
   await audit(c, uid, sid, 'repository.bind', { bindingId: repo.bindingId, branch })
   return repo
 }

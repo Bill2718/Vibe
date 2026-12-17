@@ -7,13 +7,23 @@ import { join } from 'node:path'
 import { readFileSync } from 'node:fs'
 
 export const name = 'vibe-workbench'
-const desktop = !process.env.VIBE_HOME && process.cwd() === join(homedir(), '.dsh/profiles/desktop')
+const desktop =
+  !process.env.VIBE_HOME &&
+  [join(homedir(), '.dsh'), process.env.DSH_HOME].some(
+    (home) => home && process.cwd() === join(home, 'profiles/desktop'),
+  )
 const analysis = process.env.VIBE_ANALYSIS === '1'
-export const inject = analysis
-  ? desktop
-    ? ['webServer', 'skills', 'llm', 'tools']
-    : ['webServer', 'skills']
-  : ['webServer']
+const native = process.env.VIBE_SESSIONS === '1' || (desktop && analysis && process.env.VIBE_SESSIONS !== '0')
+export const inject = [
+  ...new Set([
+    ...(native ? (desktop ? ['tools', 'llm'] : ['tools']) : []),
+    ...(analysis
+      ? desktop
+        ? ['webServer', 'skills', 'llm', 'tools']
+        : ['webServer', 'skills']
+      : ['webServer']),
+  ]),
+]
 
 function serverUrl() {
   let configured = process.env.VIBE_SERVER_URL
@@ -53,6 +63,14 @@ export async function apply(ctx) {
   // Desktop forwards its own session cookie. Keep the corresponding Vibe
   // session in memory and forward it only to the administrator-configured origin.
   const sessions = new Map()
+  const bind =
+    native &&
+    (await import('./session.mjs')).installSessions(
+      ctx,
+      target.origin,
+      join(process.env.VIBE_HOME || process.cwd(), '.vibe'),
+      desktop ? sessions : null,
+    )
   ctx.effect(() =>
     ctx.webServer.register({
       kind: 'prefix',
@@ -78,6 +96,15 @@ export async function apply(ctx) {
         }
         if (!read) headers.origin = target.origin
         const session = key ? sessions.get(key) : browserCookie
+        if (
+          bind &&
+          [
+            '/vibe/api/requirement-session',
+            '/vibe/api/design-session',
+            '/vibe/api/development-session',
+          ].includes(req.url)
+        )
+          return bind(req, res, session)
         if (session) headers.cookie = session
         const local = desktop ? !!key : process.env.VIBE_LOCAL_GIT === '1' && !!process.env.VIBE_GIT_HOME
         if (local) headers['x-vibe-local-git'] = '1'
@@ -116,6 +143,8 @@ export async function apply(ctx) {
               }
               delete reply.headers['set-cookie']
             }
+            if (bind && req.url === '/vibe/api/me') reply.headers['x-vibe-sessions'] = '1'
+            if (bind && desktop && req.url === '/vibe/api/me') reply.headers['x-vibe-development'] = '1'
             res.writeHead(reply.statusCode, reply.headers)
             reply.on('error', () => res.destroy())
             reply.pipe(res)

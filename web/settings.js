@@ -109,6 +109,10 @@ export function settings() {
         title('Git 仓库', a.enabled && p ? button('重新绑定', 'bind') : '') +
         line('仓库地址', r.source) +
         line('绑定分支', r.branch) +
+        (s.analysisEnabled && a.enabled && p
+          ? title('代码分析授权', button('配置需求分析', 'analysisScope', '', 'soft')) +
+            line('方案设计', p.design ? p.directories.join('、') : '未授权') + line('代码开发',p.development?p.directories.join('、'):'未授权')
+          : '') +
         '</section><section class="block">' +
         title('本地副本') +
         (s.localGit && a.enabled
@@ -330,7 +334,7 @@ export const settingsActions = {
   },
   analysisScope: () =>
     modal(
-      '需求分析与方案设计 · 本地 Git 授权',
+      '需求、方案与开发 · 本地 Git 授权',
       '<p>保存非空范围即授权通过桌面 DSH 将目录内文件名及相关源码片段发送至 DeepSeek。请排除机密、个人信息和禁止外发的文件。</p>' +
         field(
           '允许的相对目录，每行一个',
@@ -342,12 +346,13 @@ export const settingsActions = {
         '<label><input type="checkbox" name="design" ' +
         (s.settings.design ? 'checked' : '') +
         '> 同时授权方案设计使用上述范围</label>' +
+        '<label><input type="checkbox" name="development" '+(s.settings.development?'checked':'')+'> 授权开发会话将范围内的实现与测试文件、差异及运行结果发送至 DeepSeek。确认设计后在隔离副本编码、自测</label>' +
         '<p class="muted">输入 . 代表全部可检索目录。留空关闭代码分析，重新绑定后需重新授权。</p>',
       '保存范围',
       async (v) => {
         await manage('analysis', {
           deepseek: true,
-          design: v.design === 'on',
+          design: v.design === 'on', development:v.development==='on',
           directories: v.scope
             .split('\n')
             .map((x) => x.trim())
