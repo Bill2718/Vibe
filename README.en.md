@@ -17,7 +17,9 @@ Vibe is a self-hosted web application with an optional plugin for [DeepSeek Harn
 
 ## Downloads
 
-For Linux AMD64 Kubernetes, download the Dist ZIP and matching SHA256SUMS from [Releases](https://github.com/Bill2718/Vibe/releases), or extract the [source ZIP](https://github.com/Bill2718/Vibe/archive/refs/heads/main.zip) and run `bash scripts/package-offline.sh` on a connected builder. Take both files from `output/releases/<tag>/`. See [build requirements](docs/build-dist.md).
+[v0.5.0-rc.2-offline.10](https://github.com/Bill2718/Vibe/releases/tag/v0.5.0-rc.2-offline.10) · **[Lightweight desktop plugin](https://github.com/Bill2718/Vibe/releases/download/v0.5.0-rc.2-offline.10/Vibe-Plugin-0.5.0-rc.2.local-sync.1-universal.zip)** · **[Offline server for Linux AMD64](https://github.com/Bill2718/Vibe/releases/download/v0.5.0-rc.2-offline.10/Vibe-dist-v0.5.0-rc.2-offline.10-dist-amd64.zip)** · [SHA256SUMS](https://github.com/Bill2718/Vibe/releases/download/v0.5.0-rc.2-offline.10/SHA256SUMS)
+
+For Linux AMD64 Kubernetes, download the server ZIP and SHA256SUMS above, or extract the [source ZIP](https://github.com/Bill2718/Vibe/archive/refs/heads/main.zip) and run `bash scripts/package-offline.sh` on a connected builder. Take both files from `output/releases/<tag>/`. See [build requirements](docs/build-dist.md).
 
 PostgreSQL defaults to `sslmode=disable` for trusted networks that permit unencrypted connections. Use `sslmode=verify-full` when TLS is required. Existing settings and external Secrets remain unchanged.
 

@@ -22,9 +22,9 @@ Web 和桌面插件按相同角色权限显示需求、方案、开发和测试�
 
 ## 桌面插件下载安装
 
-[下载与服务版本匹配的桌面插件 ZIP](https://github.com/Bill2718/Vibe/releases) · [详细安装与升级说明](docs/plugin-install.md)
+**[下载精简版桌面插件 ZIP](https://github.com/Bill2718/Vibe/releases/download/v0.5.0-rc.2-offline.10/Vibe-Plugin-0.5.0-rc.2.local-sync.1-universal.zip)** · [SHA256SUMS](https://github.com/Bill2718/Vibe/releases/download/v0.5.0-rc.2-offline.10/SHA256SUMS) · [详细安装与升级说明](docs/plugin-install.md)
 
-适用于已部署同版本 Vibe 服务的团队。请先安装 DeepSeek Harness（DSH）桌面版，并向管理员获取服务地址。插件已包含四个 Skills。
+适用于已部署 [v0.5.0-rc.2-offline.10](https://github.com/Bill2718/Vibe/releases/tag/v0.5.0-rc.2-offline.10) 服务的团队。请先安装 DeepSeek Harness（DSH）桌面版，并向管理员获取服务地址。插件已包含四个 Skills。
 
 1. **完整解压** ZIP 到固定目录。安装后请保留整个解压目录。
 2. **添加插件**。打开 DSH 左侧「插件 → 添加插件」，粘贴解压后 `plugin` 子目录的完整路径。选对目录后，应能看到 `package.json`、`host.mjs` 和 `cordis.patch.yml`。
@@ -41,7 +41,7 @@ Web 和桌面插件按相同角色权限显示需求、方案、开发和测试�
 
 | 选择 | 获取部署包 |
 | --- | --- |
-| **直接部署 Dist** | 从 [Releases](https://github.com/Bill2718/Vibe/releases) 选择同一版本的 `Vibe-dist-…-amd64.zip` 和 `SHA256SUMS`，无需下载源码 |
+| **直接部署 Dist** | [下载服务端离线包 ZIP（Linux AMD64）](https://github.com/Bill2718/Vibe/releases/download/v0.5.0-rc.2-offline.10/Vibe-dist-v0.5.0-rc.2-offline.10-dist-amd64.zip) · [SHA256SUMS](https://github.com/Bill2718/Vibe/releases/download/v0.5.0-rc.2-offline.10/SHA256SUMS) |
 | **下载源码，自行打包** | [下载 main 源码 ZIP](https://github.com/Bill2718/Vibe/archive/refs/heads/main.zip) 或选择指定版本。在联网构建机解压后进入源码根目录，执行 `bash scripts/package-offline.sh`，取 `output/releases/<标签>/` 中的 ZIP 和校验文件。详见[源码打包](docs/build-dist.md) |
 
 **两种方式共用以下步骤。** 将 ZIP 和校验文件带到内网，按[部署手册](docs/one-click.md)校验并解压到新目录。编辑包内的 [vibe.env](deploy/offline/vibe.env.example)，确认目标集群后在解压目录执行。
@@ -63,14 +63,14 @@ bash deploy.sh
 
 ## 下载和安装
 
-从 [GitHub Releases](https://github.com/Bill2718/Vibe/releases) 下载与服务端版本匹配的文件。团队只需部署一套共享服务。
+精简版 [v0.5.0-rc.2-offline.10](https://github.com/Bill2718/Vibe/releases/tag/v0.5.0-rc.2-offline.10) 包含配套的服务端和桌面插件。团队只需部署一套共享服务。
 
 | 使用场景 | 下载文件 | 安装说明 |
 | --- | --- | --- |
-| 内网 Kubernetes 服务 | Dist 或源码 ZIP | [内网离线部署](#内网离线部署) |
-| Docker Compose、二次开发 | Vibe-DSH 源码包 | [部署应用和 PostgreSQL](docs/deployment.md#服务器部署) |
-| 员工电脑接入已有服务 | Vibe-Plugin 桌面包，已包含四个 Skills | [下载插件并登录](#桌面插件下载安装) |
-| 阅读或复用技能 | Vibe-Skills 精简包 | [技能清单和依赖](plugin/skills/README.md) |
+| 内网 Kubernetes 服务 | [服务端离线包](https://github.com/Bill2718/Vibe/releases/download/v0.5.0-rc.2-offline.10/Vibe-dist-v0.5.0-rc.2-offline.10-dist-amd64.zip) | [内网离线部署](#内网离线部署) |
+| Docker Compose、二次开发 | [同版源码 ZIP](https://github.com/Bill2718/Vibe/archive/refs/tags/v0.5.0-rc.2-offline.10.zip) | [部署应用和 PostgreSQL](docs/deployment.md#服务器部署) |
+| 员工电脑接入已有服务 | [精简版桌面插件](https://github.com/Bill2718/Vibe/releases/download/v0.5.0-rc.2-offline.10/Vibe-Plugin-0.5.0-rc.2.local-sync.1-universal.zip)，已包含四个 Skills | [下载插件并登录](#桌面插件下载安装) |
+| 阅读或复用技能 | [四个 Skills 的源码](plugin/skills/) | [技能清单和依赖](plugin/skills/README.md) |
 
 升级时请先备份并更新共享服务，再按[升级说明](docs/plugin-install.md)更新桌面插件。
 
