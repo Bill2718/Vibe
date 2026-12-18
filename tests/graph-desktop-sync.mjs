@@ -47,7 +47,7 @@ try {
   await click('创建知识库')
   await page.locator('dialog select[name=ownerId]').selectOption('1')
   await click('保存')
-  await click('同步本地知识库')
+  await click('配置本地目录')
   await page.getByLabel('本地目录').fill(directory)
   await click('保存并检查更新')
   await page.getByText('可用 · V1',{exact:true}).waitFor()

@@ -46,53 +46,56 @@ try {
   await manager.page.locator('dialog [name=ownerId]').selectOption(String(builderId))
   await manager.page.locator('dialog [type=submit]').click()
   await manager.page.getByText('待初始化', { exact: true }).waitFor()
-  assert.equal(await manager.page.locator('[data-graph-action=initialize]').count(), 0)
+  assert.equal(await manager.page.locator('[data-graph-action=directory]').count(), 0)
   await manager.page.getByText(/当前账号不是知识库管理员/).waitFor()
   const missing = await open('graphbuilder', builderPass, 'missing')
   await missing.page.getByText(/未识别到 DSH 桌面会话/).waitFor()
-  assert.ok(await missing.page.getByRole('button', { name: '下载代码并初始化' }).isDisabled())
+  await missing.click('配置本地目录')
+  await missing.page.getByRole('dialog', {name:'在桌面插件中继续'}).waitFor()
+  await missing.click('知道了')
   const owner = await open('graphbuilder', builderPass, 'ready')
   await owner.page.getByRole('heading', { name: '系统初始化' }).waitFor()
   for (const name of ['配置成员与角色', '绑定代码仓库', '管理仓库', '移交管理员', '编辑档案'])
     assert.equal(await owner.page.getByRole('button', { name, exact: true }).count(), 0)
-  await owner.page.getByRole('button', { name: '下载代码并初始化' }).waitFor()
+  await owner.page.getByRole('button', { name: '配置本地目录' }).waitFor()
   await owner.click('查看系统知识库')
-  await owner.page.getByRole('button', { name: '下载代码并初始化' }).waitFor()
+  await owner.page.getByRole('button', { name: '配置本地目录' }).waitFor()
   await owner.click('系统档案')
   await admin(root + 'manage/member', { uid: builderId, roles: ['req'] })
   const revoked = await open('graphbuilder', builderPass)
-  await revoked.page.getByText(/建库需要技术或管理角色/).waitFor()
-  assert.equal(await revoked.page.locator('[data-graph-action=initialize]').count(), 0)
-  assert.ok(await revoked.page.getByRole('button', { name: '下载代码并初始化' }).isDisabled())
-  await builder(root + 'graph/initialize', {}, 403)
+  await revoked.page.getByText(/同步需要技术或管理角色/).waitFor()
+  assert.equal(await revoked.page.locator('[data-graph-action=directory]').count(), 0)
+  const binding = randomUUID()
+  const {modeRevision} = await admin(root + 'graph')
+  await builder(root + 'graph/mode', {mode:'local', binding, modeRevision}, 403)
   await admin(root + 'manage/member', { uid: builderId, roles: ['dev'] })
-  const environmentCalls = []
-  await owner.page.route('**/local/graph-environment', async (route) => {
-    environmentCalls.push(route.request().method())
-    await route.fulfill({
-      json: {
-        ready: true,
-        engine: '测试模型',
-        checks: [{ name: 'UA', ok: true, detail: '已安装' }],
-      },
-    })
+  const directoryCalls = []
+  const directory = 'C:\\代码目录\\.ua'
+  await owner.page.route('**/local/graph-directory', async (route) => {
+    const request = route.request().postDataJSON()
+    directoryCalls.push(request.action)
+    if (request.action === 'read') return route.fulfill({json: {directory:null,bound:false}})
+    assert.equal(request.directory, directory)
+    const {modeRevision} = await admin(root + 'graph')
+    await builder(root + 'graph/mode', {mode:'local', binding, modeRevision})
+    await route.fulfill({json: {directory,bound:true}})
   })
-  await owner.click('下载代码并初始化')
-  await owner.page.getByText(/测试模型/).waitFor()
-  await owner.click('确认并初始化')
+  await owner.click('配置本地目录')
+  await owner.page.getByLabel('本地目录').fill(directory)
+  await owner.click('保存并检查更新')
   await owner.page.getByText(/等待知识库管理员登录/).waitFor()
-  assert.deepEqual(environmentCalls, ['GET', 'POST'])
-  const { job } = await builder('graph-agent/claim', { sid })
-  const data = { sid, lease: job.lease }
+  assert.deepEqual(directoryCalls, ['read', 'save'])
+  const { job } = await builder('graph-agent/claim', { sid, binding })
+  const data = { sid, lease: job.lease, binding }
   const target = 'graph-agent/jobs/' + job.id + '/'
-  await builder(target + 'upload', { ...data, graph, sha: 'c'.repeat(40) })
+  await builder(target + 'upload', { ...data, graph, sha: 'c'.repeat(40), digest:'a'.repeat(64)+':'+ 'b'.repeat(64) })
   await builder(target + 'complete', { ...data, unchanged: false })
   const { page, click } = await open('reqfirstweb', pass)
   await click('系统知识库')
   await page.getByText('可用 · V1', { exact: true }).waitFor()
   assert.equal(await page.getByRole('button', { name: '代码仓库' }).count(), 1)
   assert.equal(await page.getByRole('button', { name: '移交管理员' }).count(), 0)
-  await click('立即更新')
+  await click('检查更新')
   await page.waitForFunction(() => !document.querySelector('[data-graph-action=update]')?.disabled)
   await click('更新记录')
   await page
@@ -100,7 +103,7 @@ try {
     .getByText(/手动更新/)
     .waitFor()
   assert.equal((await admin(root + 'graph')).job.status, 'queued')
-  assert.equal((await builder('graph-agent/claim', { sid })).job.trigger, 'update')
+  assert.equal((await builder('graph-agent/claim', { sid, binding })).job.trigger, 'update')
   await click('新建需求')
   await page.locator('dialog [name=title], #workspace [name=title]').first().waitFor()
   const requirement = await admin(root + 'records', {
@@ -129,7 +132,7 @@ try {
   await basis.waitFor()
   assert.equal(await basis.inputValue(), String(requirement.id))
   console.log(
-    'PASS setup checklist, administrator preflight and confirmation, member update and first requirement',
+    'PASS setup checklist, administrator directory configuration, member update and first requirement',
   )
 } finally {
   await browser.close()

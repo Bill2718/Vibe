@@ -18,7 +18,7 @@
 
 Vibe 是可独立部署的研发管理系统。浏览器和 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) 插件使用同一套网页、API 和业务数据。打开一条需求，可以查到测试通过的是哪次开发、使用了哪版方案，以及当时约定的交付日期。切换到甘特图，可以对照整个系统的计划和实际进度。
 
-Web 和桌面插件按相同角色权限显示需求、方案、开发和测试入口。Web 可手工办理业务并查看建库进度。使用 DSH 原生会话、本机 Git 或创建知识库时，按页面提示在桌面插件中打开同一系统继续。
+Web 和桌面插件按相同角色权限显示需求、方案、开发和测试入口。Web 可手工办理业务并查看同步进度。使用 DSH 原生会话、本机 Git 或创建知识库时，按页面提示在桌面插件中打开同一系统继续。
 
 ## 桌面插件下载安装
 
@@ -31,9 +31,9 @@ Web 和桌面插件按相同角色权限显示需求、方案、开发和测试�
 3. **安装并启用**。点击「安装」，确认插件名称为 `@vibe/workbench`，再点「立即启用」。
 4. **连接服务**。从侧栏打开「Vibe 工作台」，粘贴管理员提供的 HTTP 或 HTTPS 地址，点击「保存并连接」后登录。
 
-知识库可选择下载代码建库，或[同步本地 UA 知识库](docs/guide/local-graph-sync.md)。本地模式点击「检查更新」后自动同步变更，无需绑定 Git。方案和开发使用的仓库独立配置。
+系统知识库仅支持[手动同步本地 UA 图谱](docs/guide/local-graph-sync.md)。插件不含 UA 分析引擎。已有系统升级保留已发布版本，管理员配置本地目录后即可检查更新。需要内置分析功能时请使用[封存版本与配套服务](https://github.com/Bill2718/Vibe/releases/tag/v0.5.0-rc.2-offline.9)。
 
-同一系统可绑定多个 HTTP 或 HTTPS Git 仓库，联合建库并按各仓库授权目录分析代码。详情见[代码仓库配置](docs/git-operations.md)。HTTP 仅限可信内网。
+方案与开发独立配置 Git。每个系统可绑定多个 HTTP 或 HTTPS 仓库，并按各仓库授权目录分析代码。详情见[代码仓库配置](docs/git-operations.md)。HTTP 仅限可信内网。
 
 ## 内网离线部署
 
@@ -104,7 +104,7 @@ npm run demo
 使用 DSH Web 0.2 时，请先在本机按[启动登录说明](docs/deployment.md#dsh-web-代理)完成宿主登录。两个环境分别保存账号、数据库和附件。DSH 使用本机 Git 下载个人副本。空白环境的初始账号在 `.local/access.txt`。停止服务会保留数据。
 
 > [!NOTE]
-> [桌面实测](docs/acceptance/desktop-pilot.md) · [0.5 候选版验收](docs/acceptance/first-delivery.md) · [插件内置 UA 建库](docs/graph-worker.md) · [开发交付](docs/guide/code-delivery.md) · [测试会话](docs/guide/testing.md)
+> [桌面实测](docs/acceptance/desktop-pilot.md) · [0.5 候选版验收](docs/acceptance/first-delivery.md) · [本地知识库同步](docs/guide/local-graph-sync.md) · [开发交付](docs/guide/code-delivery.md) · [测试会话](docs/guide/testing.md)
 
 > Vibe 0.5 候选版 面向桌面浏览器和 DSH，手动登记无需模型密钥。开发人员登记真实提交，测试人员记录执行结果。
 

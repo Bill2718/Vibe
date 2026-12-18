@@ -15,11 +15,12 @@ echo "$1 $2" >> "$RUNNER_TEMP/events"
 case "$1 $2" in
   'api repos/Bill2718/Vibe') echo public ;;
   'api repos/Bill2718/Vibe/commits/main') echo "${HEAD_SHA:-$GITHUB_SHA}" ;;
-  'release create') [[ "$*" == *--draft* ]] ;;
+  'release create')
+    [[ "$*" == *--draft* && "$*" == *Vibe-dist-test.zip* && "$*" == *Vibe-Plugin-test.zip* ]] ;;
   'release download')
     mkdir "$5"
     cp SHA256SUMS ./*.zip "$5/"
-    if [[ ${CORRUPT:-} == 1 ]]; then echo bad >> "$5/test.zip"; fi ;;
+    if [[ ${CORRUPT:-} == 1 ]]; then echo bad >> "$5/Vibe-Plugin-test.zip"; fi ;;
   'release edit') [[ "$*" == *--draft=false* ]] ;;
   'release view') echo verified ;;
   *) exit 2 ;;
@@ -28,7 +29,12 @@ MOCK
 chmod +x "$RUNNER_TEMP/gh"
 assets="$RUNNER_TEMP/vibe-release/assets"
 mkdir -p "$assets"
-(cd "$assets"; echo test > test.zip; sha256sum test.zip > SHA256SUMS)
+(
+  cd "$assets"
+  echo server > Vibe-dist-test.zip
+  echo plugin > Vibe-Plugin-test.zip
+  sha256sum Vibe-dist-test.zip Vibe-Plugin-test.zip > SHA256SUMS
+)
 event() { printf '{"inputs":{"publish":"%s"},"repository":{"visibility":"%s"}}' "$1" "$2" > "$GITHUB_EVENT_PATH"; }
 reject() { if bash scripts/release-publish.sh > "$RUNNER_TEMP/log" 2>&1; then exit 1; fi; }
 event false public
@@ -45,4 +51,4 @@ grep -q '^release download' "$RUNNER_TEMP/events"
 rm -r "$RUNNER_TEMP/vibe-release/download"
 bash scripts/release-publish.sh
 grep -q '^verified' "$GITHUB_STEP_SUMMARY"
-echo 'PASS mock publication guards, stale head, bad download and successful verification'
+echo 'PASS mock publication guards, stale head, bad download and verified dual-package publication'

@@ -3,7 +3,6 @@ import { join } from 'node:path'
 import { z } from 'zod'
 import type { PoolClient } from 'pg'
 import { check, home } from './core.ts'
-import { resetGraph } from './graphs.ts'
 import { audit } from './administration.ts'
 
 // Historical evidence readers only. A current binding never points at server files.
@@ -93,7 +92,6 @@ export async function bind(
     }
     if (original.join() !== repos.map(r => r.bindingId).sort().join()) {
       if (previous) await c.query('UPDATE systems SET repository_scopes=repository_scopes - $2::text WHERE id=$1', [sid, previous.bindingId])
-      await resetGraph(c, sid)
     }
     await audit(c, uid, sid, 'repository.' + action, { bindingId: repo.bindingId, branch: repo.branch })
     return repo

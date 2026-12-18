@@ -4,19 +4,16 @@ import { homedir } from 'node:os'
 import { join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { randomUUID, createHash } from 'node:crypto'
-import { createRequire } from 'node:module'
 
 const plugin = fileURLToPath(new URL('./plugin', import.meta.url))
-const ua = join(plugin, 'vendor', 'ua')
-const { platforms, files } = JSON.parse(readFileSync(join(ua, 'manifest.json')))
-if (!platforms.includes(process.platform + '-' + process.arch)) throw Error('当前平台未包含在此包中')
+const packageRoot = fileURLToPath(new URL('.', import.meta.url))
+const { files } = JSON.parse(readFileSync(join(packageRoot, 'manifest.json')))
 for (const [path, digest] of Object.entries(files)) {
-  if (createHash('sha256').update(readFileSync(join(ua, path))).digest('hex') !== digest)
+  if (createHash('sha256').update(readFileSync(join(packageRoot, path))).digest('hex') !== digest)
     throw Error('文件校验失败，请完整解压插件包')
 }
 await import('./plugin/host.mjs')
 await import('./plugin/session.mjs')
-await import('./plugin/vendor/ua/dist/index.js')
 const home = resolve(process.env.DSH_HOME || join(homedir(), '.dsh'), 'profiles', 'desktop')
 const config = join(home, 'package.json')
 const lock = join(home, 'pnpm-lock.yaml')
@@ -36,7 +33,7 @@ profile.dependencies[name] = spec
 if (!bundles.includes(name)) bundles.push(name)
 const updates = [[config, original, JSON.stringify(profile, null, 2) + '\n']]
 if (existsSync(lock)) {
-  const { parseDocument } = createRequire(join(ua, 'package.json'))('yaml')
+  const { parseDocument } = await import('yaml')
   const before = readFileSync(lock, 'utf8')
   const doc = parseDocument(before)
   if (doc.errors.length || !doc.hasIn(['importers', '.'])) throw Error('无法安全更新 DSH 锁文件')

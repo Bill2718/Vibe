@@ -1,7 +1,7 @@
 window.__ModuleLoader__.load({
   id: '@vibe/workbench',
   factory(require) {
-    const { createElement: h, useEffect, useState, useRef, Fragment } = require('react')
+    const { createElement: h, useEffect, useState } = require('react')
     function apply(ctx) {
       const open = () => window.dispatchEvent(new Event('vibe-open'))
       const settings = () => window.dispatchEvent(new Event('vibe-settings'))
@@ -240,219 +240,6 @@ window.__ModuleLoader__.load({
           ),
         )
       }
-      const duration = ms => {
-        const n = Math.max(0, Math.floor(ms / 1000))
-        return [Math.floor(n / 3600) || null, Math.floor(n / 60) % 60, n % 60]
-          .filter(x => x !== null).map(x => String(x).padStart(2, '0')).join(':')
-      }
-      const ago = ms => ms < 2000 ? '刚刚' : ms < 60000 ? Math.floor(ms / 1000) + ' 秒前' : Math.floor(ms / 60000) + ' 分钟前'
-      const clock = stamp => new Date(stamp).toLocaleTimeString('zh-CN', { hour12: false })
-      function WorkEstimate({ job, now, warning }) {
-        if (job.trigger === 'probe' || job.status === 'queued') return null
-        const active = job.steps.findIndex(step => step.id === job.stage)
-        const completed = job.steps.filter(s => s.end && (s.id !== job.stage || job.status === 'succeeded')).length
-        const b = job.batch
-        const batch = job.stage === 'analysis' && b
-        const git = job.git && ['sync','checkout'].includes(job.stage) && job.git
-        const current = job.steps[active]
-        const remaining = job.history?.[job.stage] - (now - current.start)
-        const range = ms => {
-          if (!(ms > 0) || warning) return '正在估算'
-          const mins = ms / 60000
-          return mins < 0.75 ? '约 1 分钟内' : '约 ' + Math.max(1, Math.floor(mins * .75)) + '–' + Math.ceil(mins * 1.4) + ' 分钟'
-        }
-        const eta = batch && b.done < b.batches ? ['本轮分批剩余', b.eta - now]
-          : git ? [git.label + '剩余', git.eta - now]
-          : ['本阶段剩余', remaining]
-        const later = job.steps.slice(active + 1).map(s => job.history?.[s.id])
-        const overall = job.history && later.every(Number.isFinite) && remaining > 0 &&
-          (!batch || b.done === b.batches || b.eta > now) &&
-          Math.max(remaining, batch && b.eta > now ? b.eta - now : 0) + later.reduce((a,c) => a + c, 0)
-        const title = batch ? b.done === b.batches ? (job.end ? '批次已完成' : '批次已完成 · 正在汇总') : '已校验 ' + b.done + ' / ' + b.batches + ' 批'
-          : '已完成 ' + completed + ' / ' + job.steps.length + ' 个阶段'
-        const summary = b ? b.files + ' / ' + b.total + ' 个文件 · ' + Math.floor(100 * b.files / b.total) + '%' + (b.reused ? ' · 复用 ' + b.reused + ' 批' : '')
-          : job.files != null ? '扫描到 ' + job.files + ' 个文件' : ''
-        return h('section', { className:'vg-estimate', 'aria-label':'实测进度和时间估算' },
-          h('div', {className:'vg-row'}, h('strong', null, title),
-            h('span', null, summary),
-            !job.end && h('b', null, eta[0] + ' · ' + range(eta[1]))),
-          batch ? h('progress', { max:b.total, value:b.files, 'aria-label':'批次文件覆盖率' })
-            : h('div', { className:'vg-segments', 'aria-hidden':true }, job.steps.map((s,i) =>
-              h('i',{key:s.id, className:s.end && (s !== current || job.status === 'succeeded') ? 'done' : i === active ? 'here' : ''}))),
-          !job.end && h('div', {className:'vg-row'}, h('small', null,
-            overall > 0 ? '预计总剩余 · ' + range(overall) + '（参考上次同模式建库）'
-              : batch && b.size ? '本批 ' + b.size + ' 个文件 · 还剩 ' + (b.total - b.files) + ' 个待校验'
-              : '总剩余时间暂无足够样本'),
-            job.deadline && h('small', {title:'有新进展时自动续时，总上限 ' + Math.round((job.cap-job.start)/60000) + ' 分钟'},
-              (job.deadline === job.cap ? '总时限' : '无进展超时') + ' · ' + duration(job.deadline - now))))
-      }
-      function CommandPanel({ job, now, state, headline }) {
-        const [copy, setCopy] = useState('')
-        const [manual, setManual] = useState('')
-        const rows = job.commands || []
-        const active = rows.filter(r => !r.end)
-        const running = active.find(r => r.tool && !r.task) || active[0]
-        const tasks = job.tasks || []
-        const concurrent = active.filter(r => r !== running && r.tool && !r.task)
-        const failed = job.status === 'failed'
-        const error = (failed || job.queueError) && rows.find(row => row.stage === job.stage && row.outcome === 'error')
-        const row = running || error || rows[0]
-        const label = running ? '正在执行' : error ? '失败命令' : '最近执行'
-        const describe = r => [
-          r.owner != null && (r.owner ? '子任务 ' + r.owner : '主任务'),
-          clock(r.time), r.end && r.end - r.time < 1000 ? '< 1 秒' : duration((r.end || now) - r.time),
-          ({ ok: '成功', error: '失败', stopped: '已停止', unknown: '结束状态未知' })[r.outcome] || '执行中',
-          r.code != null && (/^POST /.test(r.text) ? 'HTTP ' : '退出码 ') + r.code,
-        ].filter(Boolean).join(' · ')
-        const hint = !row ? '尚无外部命令记录' : failed && !error ? '当前步骤未记录到命令失败' : ''
-        const diagnostics = [
-          '建库 ' + (job.id > 0 ? '#' + job.id : '检查') + ' · ' + state + ' · ' + headline,
-          job.message, job.queueError, job.batch && ('已校验 ' + job.batch.done + '/' + job.batch.batches + ' 批 · ' + job.batch.files + '/' + job.batch.total + ' 个文件'), hint, job.events[0]?.text, '执行记录（已脱敏）',
-          ...rows.map(r => describe(r) + '  ' + r.text),
-          ...tasks.filter(t => !rows.some(r => r.seq === t.seq)).map(t => describe(t) + '  ' + t.text),
-        ].filter((v,i,a) => v && a.indexOf(v) === i).join('\n')
-        const write = async (value, name) => {
-          try {
-            await navigator.clipboard.writeText(value)
-            setCopy(name)
-          } catch { setManual(value); setCopy('manual') }
-        }
-        useEffect(() => {
-          if (!copy || copy === 'manual') return
-          const timer = setTimeout(() => setCopy(''), 1800)
-          return () => clearTimeout(timer)
-        }, [copy])
-        const entry = r => h('div', { key: r.seq || r.time, className: 'vg-invoke' },
-          h('span', null, describe(r)), h('code', null, r.text))
-        if (!row && !failed && now - job.last < 90000) return null
-        return h('section', { className: 'vg-command', 'aria-label': '执行诊断' },
-          h('div', { className: 'vg-row' },
-            h('strong', null, row ? label + ' · 已脱敏' : '执行诊断'),
-            row && h('span', null, describe(row)),
-            row && h('button', { onClick: () => write(row.command || row.text, 'cmd') }, copy === 'cmd' ? '已复制' : row.tool && !row.command ? '复制调用' : '复制命令'),
-            h('button', { onClick: () => write(diagnostics, 'all') }, copy === 'all' ? '已复制' : '复制诊断')),
-          hint && h('div', null, hint),
-          row && h('code', null, row.text),
-          concurrent.length > 0 && h('div', { className:'vg-parallel' }, concurrent.map(entry)),
-          tasks.length > 0 && h('details', { className:'vg-tasks' },
-            h('summary', null, '子任务与后台作业 · ' + tasks.filter(t => !t.end).length + ' 运行中 · ' +
-              tasks.filter(t => t.outcome === 'ok').length + ' 已完成 · ' + tasks.filter(t => t.outcome === 'error').length + ' 失败' +
-              (tasks.some(t => t.outcome === 'stopped') ? ' · ' + tasks.filter(t => t.outcome === 'stopped').length + ' 已停止' : '') +
-              (tasks.some(t => t.outcome === 'unknown') ? ' · ' + tasks.filter(t => t.outcome === 'unknown').length + ' 未知' : '')),
-            h('div', null, tasks.map(entry))),
-          copy === 'manual' && h('textarea', { readOnly: true, value: manual, 'aria-label': '请手动复制诊断', onFocus: e => e.target.select() }),
-          rows.length > 1 && h('details', null, h('summary', null, '查看最近 ' + rows.length + ' 条执行记录'),
-            h('div', null, rows.map((r, i) => h('div', { key: i }, describe(r), h('code', null, r.text))))))
-      }
-      function GraphProgress() {
-        const [jobs, update] = useState([])
-        const [selected, select] = useState(null)
-        const [offline, disconnect] = useState(false)
-        const [now, tick] = useState(Date.now)
-        const [expanded, expand] = useState(false)
-        const dialog = useRef(null)
-        useEffect(() => {
-          let stopped = false, timer
-          const poll = async () => {
-            let interval = 2500
-            try {
-              const response = await fetch('/vibe/_graph-progress', { cache: 'no-store', signal: AbortSignal.timeout(5000) })
-              if (!response.ok) throw Error()
-              const { jobs } = await response.json()
-              if (stopped) return
-              update(jobs)
-              if (!jobs.length) { expand(false); select(null) }
-              if (jobs.some(item => !item.end)) interval = 1000
-              disconnect(false)
-            } catch {
-              if (!stopped) disconnect(true)
-            }
-            if (!stopped) timer = setTimeout(poll, interval)
-          }
-          poll()
-          const ticker = setInterval(() => tick(Date.now()), 1000)
-          return () => { stopped = true; clearInterval(ticker); clearTimeout(timer) }
-        }, [])
-        useEffect(() => {
-          if (expanded && dialog.current) {
-            dialog.current.showModal()
-            dialog.current.scrollTop = 0
-          }
-          else dialog.current?.close()
-        }, [expanded])
-        const latest = jobs.find(item => item.status === 'running') || jobs.find(item => !item.end) || jobs[0]
-        const job = (expanded && jobs.find(item => item.id === selected)) || latest
-        if (!job) return null
-        const { steps, status, start, end, last, contact, git } = job
-        const active = steps.find(step => step.id === job.stage)
-        const waiting = status === 'queued'
-        const lost = !end && !waiting && (job.disconnected || now - contact > 105000)
-        const stall = now - (waiting ? last : job.progressAt || last)
-        const quiet = !end && (now - last >= 90000 || stall >= 180000)
-        const queueError = waiting && !job.remote && job.queueError
-        const warning = offline || lost || quiet || !!queueError
-        const failed = status === 'failed'
-        const color = failed ? '#b63432' : warning ? '#985607' : status === 'stopped' ? '#626d7a' : '#007b60'
-        const state = offline ? '连接中断' : lost ? '服务连接异常' : queueError ? '等待重试' : quiet ? (stall >= 600000 ? '疑似卡住' : stall >= 180000 ? '进展缓慢' : '等待进展') :
-          ({ running: '进行中', succeeded: '已完成', failed: '失败', stopped: '已停止', queued: job.remote ? '其他执行端' : '排队中' })[status]
-        const headline = waiting ? (job.remote ? '服务端已开始执行' : '等待领取任务') : end && (!failed || !active.start) ? job.message : active.label
-        const lastEvent = job.events[0]
-        const notice = offline ? '无法获取插件状态，正在重连。下方保留上次收到的数据。'
-          : lost ? '服务端暂未确认任务状态，请检查网络和登录。'
-          : queueError || (quiet ? (waiting ? (job.remote ? '请在执行建库的桌面端查看详细进度。' : '任务尚未领取，请检查管理员登录、模型确认和其他建库任务。')
-            : '最近一次有效进展在 ' + ago(stall) + '。请检查网络、工具授权或模型响应。')
-          : failed ? job.message : '')
-        const mode = { probe: '建库检查', initialize: '首次建库', rebuild: '全量重建', update: '手动更新', scheduled: '定时更新' }[job.trigger]
-        const block = (cls, ...children) => h('div', { className: 'vg-' + cls }, ...children)
-        const badge = h('span', { className: 'vg-badge' }, h('i'), state)
-        const elapsed = duration((end || now) - start)
-        const work = !waiting && !end
-        const currentGit = work && git && ['sync', 'checkout'].includes(job.stage)
-        return h('div', { className: 'vg-root', style: { '--vg-accent': color } },
-          h('button', { className: 'vg-launch', onClick: () => { select(null); expand(true) },
-            'aria-label': '查看建库进度', 'aria-expanded': expanded },
-            h('svg', { width: 20, height: 20, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 2, strokeLinecap: 'round' },
-              h('path', { d: 'M3 13h4l3-9 4 16 3-10 2 3h2' })),
-            h('strong', null, '建库进度'), h('span', null, warning || end ? state : currentGit ? git.label : headline),
-            h('b', null, currentGit && !warning ? git.percent + '%' : work && job.batch && job.stage === 'analysis' ? job.batch.done + '/' + job.batch.batches + ' 批' : elapsed), '›'),
-          h('dialog', { ref: dialog, 'aria-label': '建库进度', onClose: () => expand(false),
-            onClick: e => { if (e.target === dialog.current) expand(false) } },
-            block('sheet',
-              h('header', null, h('strong', null, '建库进度'),
-                jobs.length > 1 && h('select', { value: job.id, 'aria-label': '切换任务', onChange: e => select(Number(e.target.value)) },
-                  jobs.map(item => h('option', { key: item.id, value: item.id }, (item.id > 0 ? '#' + item.id : '检查') + ' · ' + item.name))),
-                h('button', { onClick: () => expand(false), title: '收起进度，任务继续执行', 'aria-label': '收起进度' }, '×')),
-              block('body',
-                block('summary', block('intro', block('meta', job.name + '  /  ' + (mode || '建库') + (job.id > 0 ? '  #' + job.id : '')),
-                    block('title', h('h2', null, headline), badge)),
-                  block('elapsed', h('small', null, end ? '总耗时' : '已用时间'), h('strong', null, elapsed))),
-                notice && h('div', { className: 'vg-notice', role: 'status' }, notice),
-                h(WorkEstimate, { job, now, warning }),
-                h(CommandPanel, { key: job.id + '-' + start, job, now, state, headline }),
-                block('grid',
-                  block('phases', h('h3', null, '建库流程'),
-                    h('ol', null, steps.map((step, index) => {
-                      const here = step === active && !waiting && step.start != null
-                      const done = step.end && (!here || status === 'succeeded')
-                      const skipped = !step.start && (status === 'succeeded' || steps.indexOf(active) > index)
-                      const state = done ? 'done' : here ? 'here' : 'idle'
-                      return h('li', { key: step.id, className: 'vg-' + state, 'aria-current': here ? 'step' : undefined },
-                        h('i', null, done ? '✓' : index + 1), h('span', null, step.label),
-                        h('time', null, step.start ? (step.end && step.end - step.start < 1000 ? '< 1 秒' : duration((step.end || now) - step.start)) : skipped ? '跳过' : end ? '未执行' : '待处理'))
-                    }))),
-                  block('activity',
-                    block('row', h('h3', null, '最近活动'), h('small', null, end ? clock(end) + ' 结束' : ago(now - last))),
-                    currentGit ? block('meter', block('row', (job.repos > 1 && job.stage === 'sync' ? '仓库 ' + job.repo + '/' + job.repos + ' · ' : '') + git.label + ' · ' + git.count + ' / ' + git.total, h('b', null, git.percent + '%')),
-                      h('progress', { value: git.percent, max: 100, 'aria-label': git.label }),
-                      git.speed && h('small', null, '已接收 ' + git.size + ' · ' + git.speed))
-                      : block('counts', block('metric', '仓库', h('b', null, job.repo ? job.repo + ' / ' + job.repos : job.repos)),
-                        block('metric', '模型回复', h('b', null, job.replies)), block('metric', '工具返回', h('b', null, job.tools))),
-                    block('events', ...job.events.map((event, i) =>
-                      h('div', { key: event.time + '-' + i }, h('time', null, clock(event.time)), h('span', null, event.text)))),
-                    job.model && block('model', '模型 · ' + job.model))),
-                block('footer', h('span', null, end ? '开始于 ' + clock(start) : '服务端最后响应 ' + clock(contact)),
-                  h('span', null, work ? '收起后继续执行' : waiting ? (job.remote ? '本机未领取此任务' : '等待桌面端执行') : '本次登录的建库记录'))))))
-      }
       function Overlay() {
         const [show, set] = useState(false)
         const [setup, configure] = useState(null)
@@ -542,10 +329,7 @@ window.__ModuleLoader__.load({
         }, [])
         if (setup) return h(Setup, { config: setup, close, connected })
         return show
-          ? h(Fragment, null,
-            h('link', { rel: 'stylesheet', href: '/vibe/_graph-progress.css' }),
-            h(GraphProgress),
-            h('iframe', {
+          ? h('iframe', {
               title: 'Vibe',
               id: 'vibe-surface',
               src: '/vibe/',
@@ -559,7 +343,7 @@ window.__ModuleLoader__.load({
                 pointerEvents: 'auto',
                 background: '#f6f7fa',
               },
-            }))
+            })
           : null
       }
       for (const [slot, component] of [

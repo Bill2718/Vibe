@@ -51,7 +51,6 @@ jobs:
         with:
           path: |
             ~/.npm/_cacache
-            ${{ runner.temp }}/pnpm-store
             ${{ runner.temp }}/vibe-build-cache
           key: vibe-linux-amd64-v1-${{ steps.plan.outputs.dist }}-${{ steps.plan.outputs.plugin }}-${{ hashFiles('package-lock.json', 'package.json', 'deploy/Dockerfile', 'scripts/package-plugin.mjs') }}
       - name: Prepare tools and check source
@@ -64,10 +63,6 @@ jobs:
           node tests/document.mjs
           node tests/calendar.mjs
           node tests/gantt.mjs
-      - if: steps.plan.outputs.plugin == 'true'
-        run: |
-          npm install --prefix "$RUNNER_TEMP/tools" pnpm@10.6.2 --no-audit --no-fund
-          echo "$RUNNER_TEMP/tools/node_modules/.bin" >> "$GITHUB_PATH"
       - if: steps.plan.outputs.dist == 'true'
         uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
         with:
@@ -86,7 +81,6 @@ jobs:
           DIST: ${{ steps.plan.outputs.dist }}
           PLUGIN: ${{ steps.plan.outputs.plugin }}
           VIBE_BUILD_CACHE: ${{ runner.temp }}/vibe-build-cache
-          npm_config_store_dir: ${{ runner.temp }}/pnpm-store
         run: |
           bash scripts/release-build.sh
           cat "$RUNNER_TEMP/vibe-release/assets/SHA256SUMS" >> "$GITHUB_STEP_SUMMARY"

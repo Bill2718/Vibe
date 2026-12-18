@@ -24,7 +24,7 @@ const title = (text, action = '') => '<div class="between"><h2>' + text + '</h2>
 let selectedRepo
 const repositories = () => s.settings?.repos ?? s.system.repos ?? []
 const currentRepo = () => repositories().find(r => r.bindingId === selectedRepo) ?? repositories()[0]
-const resetWarning = '<p>下载建库模式下，增删仓库或更换地址、分支会清空旧图谱，需重新初始化。本地同步模式不受影响。新增和换绑的仓库需单独授权 AI 分析。</p>'
+const resetWarning = '<p>仓库变更不影响系统知识库。新增和换绑的仓库需单独授权 AI 分析。</p>'
 const selectedScope = () => s.settings.repositoryScopes[currentRepo().bindingId] ?? {}
 function showLocalCopy(container, copy) {
   container.innerHTML = copy?.path
@@ -133,7 +133,7 @@ export function settings() {
         (a.enabled && p ? '<div class="tools">' + button('重新绑定', 'bind') +
           (!primary ? button('设为主仓库', 'makePrimary') : '') +
           (!primary || repos.length === 1 ? button('移除仓库', 'removeRepo', '', 'link danger') : '') + '</div>' : '') +
-        '<p class="muted">下载建库模式会联合分析全部仓库。本地知识库同步无需绑定仓库。AI 方案和开发设计会同时检索各仓库在对应阶段获授权的目录。</p>' +
+        '<p class="muted">本地知识库同步无需绑定仓库。AI 方案和开发设计会同时检索各仓库在对应阶段获授权的目录。</p>' +
         (s.analysisEnabled && a.enabled && p
           ? title('AI 代码外发范围', button('配置技术阶段授权', 'analysisScope', '', 'soft')) +
             line('当前仓库 · 方案设计', selectedScope().design ? selectedScope().directories.join('、') : '未授权') +

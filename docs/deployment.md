@@ -8,7 +8,7 @@
 
 - **Vibe-dist** 用于内网 Kubernetes。可以直接下载，也可以[从源码构建](build-dist.md)。按[一键部署手册](one-click.md)验证 SHA256SUMS、配置并安装。
 - **Vibe-DSH** 包含服务器、数据库迁移、桌面插件、四个 Skills、依赖锁、测试和文档。部署时进入解压后的项目根目录。
-- **Vibe-Plugin** 用于接入现有服务。内含插件、四个 Skills、模板、快照工具、内置 UA 2.10.6 和 TypeScript 依赖。完整解压到本机固定目录。请保留 node_modules 和所有相邻目录。
+- **Vibe-Plugin** 用于接入现有服务。内含插件、四个 Skills、模板、快照工具、TypeScript 和 YAML 依赖。完整解压到本机固定目录。请保留 node_modules 和所有相邻目录。
 - **Vibe-Skills** 仅提供技能、规则和脚本。需要工作台入口和对话回写时安装 Vibe-Plugin 即可。
 
 ## 本机独立运行
@@ -85,7 +85,7 @@ docker compose --env-file "$envfile" -f deploy/compose.yaml exec app cat /var/li
 
 1. 将 Vibe-Plugin 完整解压到固定目录，保留所有依赖。
 2. 在 DSH「插件 → 添加插件」粘贴解压目录下 `plugin` 子目录的绝对路径，点击「安装 → 立即启用」。不要移动或删除解压目录。详见[安装与自检](plugin-install.md)。
-3. 打开「Vibe 工作台」并登录。插件自动注册 vibe-requirement、vibe-design、vibe-development、vibe-testing。系统测试从开发记录进入测试会话，回工作台读取报告，预览并采用后人工确认提交。详见[建库](graph-worker.md)及[交付测试](guide/code-delivery.md)。
+3. 打开「Vibe 工作台」并登录。插件自动注册 vibe-requirement、vibe-design、vibe-development、vibe-testing。系统测试从开发记录进入测试会话，回工作台读取报告，预览并采用后人工确认提交。详见[本地知识库同步](guide/local-graph-sync.md)及[交付测试](guide/code-delivery.md)。
 4. 验收时使用测试项目，检查浏览器和桌面能看到相同需求。在有需求权限的账号下点「AI 新建需求」，确认新会话带入系统信息，再明确要求提交并到浏览器核对版本。方案和开发还需分别授权目录，首次进入时插件直接调用本机 Git 准备缺失的个人 Git 副本。
 
 升级时先按[迁移指南](migrations.md)备份并升级共享服务，再完全退出 DSH，解压新版到新目录并重新链接。保留旧包以便回退。旧地址会自动沿用。重启前的会话需重新从工作台进入。若登录正常但没有 AI 入口，请检查服务和插件版本、用户角色、模型配置及下列管理员覆盖设置。
@@ -94,7 +94,7 @@ docker compose --env-file "$envfile" -f deploy/compose.yaml exec app cat /var/li
 
 桌面 `VIBE_ANALYSIS`（分析和内置技能）与 `VIBE_SESSIONS`（原生对话工具）独立默认开启。共享服务默认启用 `VIBE_ANALYSIS`。管理员可将相应变量设为 `0` 并重启对应进程来关闭。项目角色、目录及各阶段授权仍需单独配置。
 
-桌面内置建库使用原生会话。升级后请按照[建库说明](graph-worker.md)重新确认模型。新版本的桌面专项回归可运行 `bash scripts/test-testing-electron.sh`。
+升级后按[同步说明](guide/local-graph-sync.md)配置本地目录。新版本的桌面专项回归可运行 `bash scripts/test-testing-electron.sh`。
 
 ### DSH Web 代理
 
@@ -176,4 +176,4 @@ macOS 验收命令为 `npm run test:design-session`。需已安装 DeepSeek Harn
 
 ## 系统知识图谱
 
-升级到迁移 012 后，按[建库说明](graph-worker.md)在管理员电脑配置 Git、UA 和模型。业务人员使用 DSH 当前模型，服务端只负责任务调度、业务图谱存储和查询。反向代理应允许管理员上传至 `/vibe/api/graph-agent/jobs/:id/upload` 的 JSON 请求，应用上限为 12 MiB。无需开放管理员电脑入站端口。普通业务账号不需要 Git。系统图谱与可选 WeKnora 文档库相互独立。
+升级至迁移 019 后，仅支持手动同步本地知识库。业务人员使用 DSH 当前模型，服务端只负责任务调度、业务图谱存储和查询。反向代理应允许管理员上传至 `/vibe/api/graph-agent/jobs/:id/upload` 的 JSON 请求，应用上限为 12 MiB。无需开放管理员电脑入站端口。普通业务账号不需要 Git。系统图谱与可选 WeKnora 文档库相互独立。

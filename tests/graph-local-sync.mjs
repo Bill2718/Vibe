@@ -14,7 +14,7 @@ await admin('login', { username: 'admin', password })
 const { id: sid } = await admin('systems', { code: 'DIR', name: '本地知识库', description: '' })
 const root = 'systems/' + sid, path = root + '/graph'
 await admin(path, { ownerId: 1 })
-await admin(path + '/initialize', {}, 409)
+await admin(path + '/initialize', {}, 404)
 const login = await fetch(origin + '/vibe/api/login', {
   method: 'POST', headers: { origin, 'x-vibe': '1', 'content-type': 'application/json' },
   body: JSON.stringify({ username: 'admin', password }),
@@ -30,11 +30,10 @@ const structure = { nodes: [{ id: 'file:secret-name.js' }], edges: [], project: 
 const writeStructure = () => writeFile(join(directory,'knowledge-graph.json'), JSON.stringify(structure))
 await writeStructure()
 await writeDomain()
-let uploads = 0, builds = 0
+let uploads = 0
 const bodies = []
 const worker = createGraphWorker({
   home, sessions: new Map([['desktop', cookie]]), getTarget: () => target,
-  build: () => { builds++ },
   fetchApi(url, options) {
     if (options.body) bodies.push(options.body)
     if (url.pathname.endsWith('/upload')) uploads++
@@ -63,8 +62,8 @@ assert.equal(first.mode, 'local')
 assert.equal(first.hasRepo, false)
 assert.equal((await directoryAction('read', 1)).directory, directory)
 await admin('graph-agent/claim', {sid}, 409)
-await admin(path + '/runner', {}, 409)
-await admin(path + '/rebuild', {}, 409)
+await admin(path + '/runner', {}, 404)
+await admin(path + '/rebuild', {}, 404)
 await admin(path + '/mode', {mode:'repository', modeRevision:1},409)
 await directoryAction('save', 0, 409)
 await admin(path + '/update', {})
@@ -104,26 +103,19 @@ const bindingId = (await admin('me')).systems.find(s => s.id === sid).repo.bindi
 await admin(root + '/manage/bind',{operation:'remove',bindingId})
 assert.equal((await status()).version, 2)
 await admin(root + '/manage/bind',repo)
-assert.equal(builds,0)
 assert.ok(!bodies.join('').includes('secret-name.js') && !bodies.join('').includes('中文 空格'))
-await admin(path + '/mode', {mode:'repository',modeRevision:1})
-const back = await status()
-assert.equal(back.version, 2)
-assert.equal(back.versionMode,'local')
-assert.equal(back.mode, 'repository')
-assert.equal(back.job.trigger, 'rebuild')
-assert.equal(back.directoryBound, false)
-await admin(path + '/cancel', {})
+await admin(path + '/mode', {mode:'repository',modeRevision:1},409)
+assert.equal((await status()).mode,'local')
 // Transferring ownership invalidates the old directory and any in-flight lease.
 const binding = randomUUID()
-await admin(path + '/mode', {mode:'local',modeRevision:2,binding})
+await admin(path + '/mode', {mode:'local',modeRevision:1,binding})
 const {job} = await admin('graph-agent/claim', {sid,binding})
 const nextPassword = randomUUID()
 const {id:uid} = await admin('users',{username:'localowner',name:'新管理员',password:nextPassword})
 await admin(root+'/manage/member',{uid,roles:['dev']})
 const next = client()
 await next('login',{username:'localowner',password:nextPassword})
-await next(path+'/mode',{mode:'local',modeRevision:3,binding:randomUUID()},403)
+await next(path+'/mode',{mode:'local',modeRevision:2,binding:randomUUID()},403)
 await admin(path + '/owner', {ownerId:uid})
 await admin('graph-agent/jobs/'+job.id+'/complete',{sid,binding,lease:job.lease,unchanged:true},403)
 await next('graph-agent/claim',{sid,binding},409)
@@ -131,4 +123,4 @@ assert.equal((await next(path)).directoryBound,false)
 assert.equal((await next(path)).version,2)
 await directoryAction('read',4,403)
 await db.end()
-console.log('PASS local sync without Git, private directory, manual only, changed file counts, digest, versioning, Git independence and switching')
+console.log('PASS local sync without Git, private directory, manual only, changed file counts, digest, versioning, Git independence and denial of legacy builds')

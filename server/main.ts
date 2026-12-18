@@ -181,7 +181,6 @@ api.get('/me', async (req, res) => {
     (SELECT CASE WHEN state='active' THEN revision END FROM knowledge_bindings WHERE sid=s.id
        ORDER BY revision DESC LIMIT 1) AS "knowledgeRevision",
     EXISTS(SELECT 1 FROM system_graphs WHERE sid=s.id AND owner_id=u.id AND enabled) AS "graphOwner",
-    EXISTS(SELECT 1 FROM system_graphs WHERE sid=s.id AND owner_id=u.id AND runner_enabled) AS "graphRunner",
     (SELECT mode FROM system_graphs WHERE sid=s.id AND owner_id=u.id AND enabled) AS "graphMode",
     (SELECT directory_binding FROM system_graphs WHERE sid=s.id AND owner_id=u.id AND enabled) AS "graphDirectoryBinding",
     (SELECT version FROM system_graphs WHERE sid=s.id AND enabled) AS "graphVersion",

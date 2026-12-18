@@ -129,3 +129,10 @@ CREATE TABLE code_deliveries (
   verified_by int REFERENCES users, verified_at timestamptz
 );
 ALTER TABLE system_graphs ADD COLUMN runner_enabled boolean NOT NULL DEFAULT false;
+ALTER TABLE system_graphs
+  ADD COLUMN mode text NOT NULL DEFAULT 'local' CHECK (mode='local' AND NOT runner_enabled),
+  ADD COLUMN mode_revision int NOT NULL DEFAULT 0,
+  ADD COLUMN directory_binding uuid,
+  ADD COLUMN local_digest text;
+ALTER TABLE graph_versions ADD COLUMN commits jsonb, ADD COLUMN source_mode text NOT NULL DEFAULT 'local';
+ALTER TABLE graph_jobs ADD COLUMN source_mode text NOT NULL DEFAULT 'local';

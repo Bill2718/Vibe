@@ -7,11 +7,11 @@ import { client, home, origin, password } from '../scripts/local-client.mjs'
 import { loadTesting, validateTestingDraft } from '../plugin/testing-session.mjs'
 import { executeTesting } from '../plugin/testing-execution.mjs'
 import { prepareDelivery } from '../plugin/delivery.mjs'
-import { projectBusinessGraph } from '../plugin/graph-build.mjs'
+import { readLocalGraph } from '../plugin/graph-directory.mjs'
+import { dirname } from 'node:path'
 
 const input = process.env.VIBE_FIRST_DELIVERY_GRAPH
-const plugin = process.env.VIBE_FIRST_DELIVERY_PLUGIN
-assert.ok(input || plugin, 'Supply unpacked plugin directory or UA domain graph')
+assert.ok(input, 'Supply the local UA domain graph alongside its structural graph')
 const sample = join(home, 'sample')
 const fixtures = join(home, 'remote')
 const remote = join(fixtures, 'orders')
@@ -58,22 +58,15 @@ const buyer = await account('req'),
   qa = await account('test')
 assert.ok((await buyer('me')).systems[0].repo)
 await admin(root + 'graph', { ownerId: 1 })
-let version
-if (plugin) {
-  const { runWorker } = await import('./first-delivery-worker.mjs')
-  version = await runWorker(plugin, admin, sid, fixtures)
-} else {
-  const raw = JSON.parse(readFileSync(input, 'utf8'))
-  const graph = projectBusinessGraph(raw)
-  assert.equal(sha(sample), raw.project.gitCommitHash, 'UA snapshot must describe the tested base commit')
-  await admin(root + 'graph/initialize', {})
-  const { job } = await admin('graph-agent/claim', { sid })
-  const upload = 'graph-agent/jobs/' + job.id + '/'
-  const task = { sid, lease: job.lease }
-  await admin(upload + 'upload', { ...task, sha: raw.project.gitCommitHash, graph })
-  const completed = await admin(upload + 'complete', { ...task, unchanged: false })
-  version = completed.version
-}
+const local = await readLocalGraph(dirname(input))
+assert.equal(sha(sample), local.sha, 'UA snapshot must describe the tested base commit')
+const binding = randomUUID()
+await admin(root + 'graph/mode', {mode:'local',binding,modeRevision:0})
+const {job} = await admin('graph-agent/claim', {sid,binding})
+const upload = 'graph-agent/jobs/' + job.id + '/'
+const task = {sid,binding,lease:job.lease}
+await admin(upload + 'upload', {...task,sha:local.sha,graph:local.graph,digest:local.digest})
+const {version} = await admin(upload + 'complete', {...task,unchanged:false})
 const result = await buyer(root + 'graph/search', { base: 0, version, query: '维修工单 车间权限' })
 assert.ok(result.hits.length, '业务员应查到工单知识')
 if (process.env.VIBE_FIRST_DELIVERY_AI === '1') {

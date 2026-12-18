@@ -1,18 +1,15 @@
 // Run beside install-desktop.mjs in an extracted package. No active user profile is changed.
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, realpathSync, rmSync } from 'node:fs'
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, realpathSync, rmSync, existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { graphRuntime, readGraphWorkerConfig } from './plugin/graph-build.mjs'
-import { inspectEnvironment } from './plugin/graph-environment.mjs'
 import { desktopNode } from './plugin/desktop-node.mjs'
-import { dshCommand } from './plugin/dsh-command.mjs'
 
 const root = mkdtempSync(join(tmpdir(), 'Vibe 安装-'))
 try {
   const cwd = import.meta.dirname
-  const env = { ...process.env, DSH_HOME: root, UA_NO_UPDATE_CHECK: '1', npm_config_offline: 'true',
+  const env = { ...process.env, DSH_HOME: root, npm_config_offline: 'true',
     npm_config_registry: 'http://127.0.0.1:1', npm_config_cache: join(root, 'cache') }
   const home = join(root, 'profiles', 'desktop')
   mkdirSync(home, { recursive: true })
@@ -30,43 +27,21 @@ try {
   assert.equal(profile.dependencies.other, '1.2.3')
   assert.match(readFileSync(lock, 'utf8'), /1\.2\.3/)
   assert.equal(realpathSync(join(home, 'node_modules/@vibe/workbench')), realpathSync(join(cwd, 'plugin')))
-  const config = await readGraphWorkerConfig(home)
-  assert.ok(config.builtin)
-  const runtime = await graphRuntime(config)
-  assert.match(runtime.runtime, /^本机 Node.js /)
+  assert.ok(!existsSync(join(cwd, 'plugin', 'vendor', 'ua')))
+  for (const skill of ['design', 'development', 'requirement', 'testing']) {
+    assert.ok(existsSync(join(cwd, 'plugin', 'skills', 'vibe-' + skill, 'SKILL.md')))
+  }
+  assert.ok(existsSync(join(cwd, 'docs', 'guide', 'local-graph-sync.md')))
+  assert.ok(!existsSync(join(cwd, 'docs', 'graph-worker.md')))
+  const ts = await import('typescript')
+  assert.equal(ts.default.createSourceFile('sample.ts', 'const x = 1', ts.default.ScriptTarget.ESNext).statements.length, 1)
   const nodeRoot = join(root, 'runtime/primary-runtime/dependencies/node')
   mkdirSync(join(nodeRoot, 'bin'), { recursive: true })
   for (const [platform, file] of [['darwin', 'bin/node'], ['win32', 'bin/node.exe'], ['win32', 'node.exe']]) {
     writeFileSync(join(nodeRoot, file), '')
     assert.equal(desktopNode(root, platform), join(nodeRoot, file))
   }
-  const ua = config.args[1]
-  const { checks } = await inspectEnvironment(home, 1, {}, [])
-  assert.deepEqual(checks.slice(0, 2), [{ name: '建库引擎', ok: true }, { name: 'UA 加载', ok: true, detail: runtime.runtime }])
-  // UA uses web-tree-sitter. Hardened DSH builds reject dlopen of foreign
-  // native addons, so exercise the exact parser path used during indexing.
-  const { TreeSitterPlugin, builtinLanguageConfigs } = await import('./plugin/vendor/ua/packages/core/dist/index.js')
-  const parser = new TreeSitterPlugin(builtinLanguageConfigs)
-  await parser.init()
-  for (const ext of ['ts','tsx','js','py','go','rs','java','rb','php','swift','kt','scala','c','cpp','dart','cs']) {
-    assert.equal(parser.analyzeFileStrict('sample.' + ext, '\n').status, 'succeeded', ext)
-  }
-  const parsed = parser.analyzeFile('example.ts', 'function add(x: number, y: number) { return x + y }')
-  assert.equal(parsed.functions[0].name, 'add')
-  const bin = join(root, 'node_modules/@deepseek-ai/dsh/lib')
-  mkdirSync(bin, { recursive: true })
-  writeFileSync(join(root, 'dsh.cmd'), '')
-  writeFileSync(join(bin, 'bin.js'), '')
-  const args = ['--profile', 'headless', 'a & b | %x%']
-  assert.deepEqual(dshCommand(args, 'win32', [root]), ['node', [join(bin, 'bin.js'), ...args]])
-  const source = join(root, 'source')
-  mkdirSync(source)
-  writeFileSync(join(source, 'index.js'), 'export const hello = 1')
-  writeFileSync(join(source, 'model.glb'), Buffer.alloc(64))
-  execFileSync(runtime.command, [join(ua, 'skills/understand/scan-project.mjs'), source,
-    join(root, 'scan.json'), '--exclude-analysis-data', '--exclude', '**/*.glb,**/*.blend,dist/**'], { cwd, env })
-  assert.equal(JSON.parse(readFileSync(join(root, 'scan.json'))).totalFiles, 1)
-  console.log('PASS', process.platform, process.arch, 'install, upgrade, UA WASM parsers and scan')
+  console.log('PASS', process.platform, process.arch, 'install, upgrade, bundled skills and runtime dependencies')
 } finally {
   rmSync(root, { recursive: true, force: true })
 }

@@ -1,10 +1,8 @@
-import { graphSessions } from './graph-session.mjs'
-import { handleGraphEnvironment } from './graph-environment.mjs'
 import { handleDelivery } from './delivery.mjs'
 import { handleGit } from './local-git.mjs'
 import { createGraphWorker } from './graph-worker.mjs'
 import { createHash } from 'node:crypto'
-import { readFileSync, realpathSync } from 'node:fs'
+import { realpathSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { request as http } from 'node:http'
 import { request as https } from 'node:https'
@@ -51,10 +49,8 @@ export async function apply(ctx) {
   const sessions = new Map()
   const config = connection(home, desktop, () => {
     sessions.clear()
-    graphWorker?.invalidate()
   })
-  const graphAgent = desktop ? graphSessions(ctx) : null
-  const graphWorker = desktop ? createGraphWorker({ home, graphAgent, getTarget: () => config.target, sessions }) : null
+  const graphWorker = desktop ? createGraphWorker({ home, getTarget: () => config.target, sessions }) : null
   if (graphWorker) ctx.effect(() => {
     const timer = setInterval(graphWorker.kick, 60_000)
     timer.unref()
@@ -103,14 +99,6 @@ export async function apply(ctx) {
           res.writeHead(403, { 'content-type': 'application/json' }).end(JSON.stringify({ error: '请求来源无效，请从 DSH 工作台重新打开。' }))
           return
         }
-        if (req.url === '/vibe/_graph-progress.css' && req.method === 'GET')
-          return res.writeHead(200, { 'content-type': 'text/css', 'cache-control': 'no-cache' })
-            .end(readFileSync(new URL('./graph-progress.css', import.meta.url)))
-        if (req.url === '/vibe/_graph-progress') {
-          const jobs = key && req.method === 'GET' ? graphWorker.snapshot(key) : []
-          return res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' })
-            .end(JSON.stringify({ jobs }))
-        }
         if (req.url === '/vibe/_desktop') return config.handle(req, res, key)
         if (!target) return res.writeHead(503).end('请先配置 Vibe 服务地址')
         const connect = target.protocol === 'https:' ? https : http
@@ -139,11 +127,6 @@ export async function apply(ctx) {
           if (desktop && key && session) return graphWorker.directory(req, res, key, Number(directory[1]))
           return res.writeHead(403, { 'content-type': 'application/json' }).end(JSON.stringify({ error: '请从 DSH 桌面端配置本地目录' }))
         }
-        const environment = /^\/vibe\/api\/systems\/([1-9]\d*)\/local\/graph-environment$/.exec(req.url)
-        if (environment && desktop && key) return handleGraphEnvironment(req, res, {
-          home, graphAgent, target, session, sid: Number(environment[1]), kick: graphWorker.kick,
-          checking: (system, preflight) => graphWorker.checking(key, session, system, preflight),
-        })
         const delivery = /^\/vibe\/api\/systems\/([1-9]\d*)\/local\/delivery\/([1-9]\d*)\/(push|verify)$/.exec(req.url)
         if (delivery && local) return handleDelivery(req, res, {
           target, session, user: headers['x-vibe-user'], sid: Number(delivery[1]),
@@ -189,35 +172,16 @@ export async function apply(ctx) {
                   sessions.set(key, session)
                 }
               }
-              graphWorker?.invalidate()
               void graphWorker?.kick()
               delete reply.headers['set-cookie']
             }
-            const action = /^\/vibe\/api\/systems\/(\d+)\/graph\/(initialize|update|rebuild|owner|cancel)$/.exec(req.url)
-            if (graphWorker && key && session && reply.statusCode === 200 && req.method === 'POST' && action) {
-              if (action[2] === 'cancel') graphWorker.cancelled(key, Number(action[1]))
-              else {
-                void graphWorker.kick()
-                if (['initialize', 'rebuild'].includes(action[2]) && !reply.headers['content-encoding']) {
-                  void sendGraphStatus(reply, res, job => graphWorker.queued(key, session, Number(action[1]), job))
-                  return
-                }
-              }
-            }
+            if (graphWorker && key && session && reply.statusCode === 200 && req.method === 'POST' &&
+                /^\/vibe\/api\/systems\/\d+\/graph\/update$/.test(req.url)) void graphWorker.kick()
             // Report the local handler's decision even if a gateway strips the upstream request header.
             if (desktop && req.url === '/vibe/api/me')
               reply.headers['x-vibe-desktop-session'] = key && session ? 'ready' : 'missing'
             if (bind && req.url === '/vibe/api/me') reply.headers['x-vibe-sessions'] = '1'
             if (bind && desktop && req.url === '/vibe/api/me') reply.headers['x-vibe-development'] = '1'
-            // The upstream authenticates X-Vibe-User before returning graph status.
-            // Only augment successful local desktop reads, never the server's records.
-            const graph = /^\/vibe\/api\/systems\/([1-9]\d*)\/graph(?:\/jobs(?:\/\d+)?)?$/.exec(req.url)
-            const uid = headers['x-vibe-user']
-            if (graph && graphWorker && key && session && /^[1-9]\d*$/.test(uid) &&
-                req.method === 'GET' && reply.statusCode === 200 && !reply.headers['content-encoding']) {
-              void sendGraphStatus(reply, res, data => graphWorker.annotate(target, uid, graph[1], data, key, session))
-              return
-            }
             res.writeHead(reply.statusCode, reply.headers)
             reply.on('error', () => res.destroy())
             reply.pipe(res)
@@ -237,25 +201,4 @@ export async function apply(ctx) {
       },
     }),
   )
-}
-
-async function sendGraphStatus(reply, res, annotate) {
-  try {
-    const chunks = []
-    for await (const chunk of reply) chunks.push(chunk)
-    let body = Buffer.concat(chunks)
-    try {
-      const data = JSON.parse(body)
-      await annotate(data)
-      body = Buffer.from(JSON.stringify(data))
-    } catch {
-      // Preserve the original status when a local diagnostic is unavailable.
-    }
-    const headers = { ...reply.headers, 'cache-control': 'no-store', 'content-length': body.length }
-    delete headers['transfer-encoding']
-    delete headers.etag
-    res.writeHead(200, headers).end(body)
-  } catch {
-    res.destroy()
-  }
 }

@@ -2,7 +2,6 @@ import { createHash } from 'node:crypto'
 import { constants } from 'node:fs'
 import { lstat, mkdir, open, readFile, realpath, writeFile } from 'node:fs/promises'
 import { isAbsolute, join, resolve } from 'node:path'
-import { projectBusinessGraph } from './graph-build.mjs'
 
 const graphLimit = 50 * 1024 * 1024
 const hash = value => createHash('sha256').update(value).digest('hex')
@@ -148,4 +147,65 @@ export async function loadBinding(home, origin, uid, sid, binding) {
   } catch {
     return null
   }
+}
+
+function businessText(value, maxLength = 1500) {
+  const normalized = String(value ?? '')
+    .normalize('NFKC')
+    .trim()
+  if (
+    normalized.length > maxLength ||
+    /\b[a-z]+[A-Z][a-zA-Z0-9]*\b|\b[a-z]+_[a-z_]+\b|\b(?:function|const|let|class|def|return)\s+[a-zA-Z_$]|=>|[{}]|-----BEGIN |\b(?:gh[pousr]_|github_pat_|sk-|AKIA)[A-Za-z0-9_-]{16,}/.test(
+      normalized,
+    ) ||
+    /[`<>]|[\x00-\x1f\x7f]|(?:https?:\/\/|\b(?:GET|POST|PATCH|PUT|DELETE)\s+\/|\b(?:SELECT|INSERT|DELETE|UPDATE)\b.{0,100}\b(?:FROM|INTO|SET|WHERE)\b|\b(?:api[_ -]?key|access[_ -]?token|password)\s*[:=]|\b[a-z0-9_.-]+[\\/][a-z0-9_./-]+|\/[a-z0-9_.-]+\/[a-z0-9_./-]+|\b[\w-]+\.(?:ts|tsx|js|mjs|jsx|py|go|java|json|yaml|sql|sh)\b)/i.test(
+      normalized,
+    )
+  )
+    throw new Error('业务知识含有无法发布的内容')
+  return normalized
+}
+
+export function projectBusinessGraph(raw) {
+  if (!Array.isArray(raw?.nodes) || !Array.isArray(raw?.edges)) throw new Error('领域图格式无效')
+  const ids = new Map()
+  const nodes = raw.nodes.map((node) => {
+    if (!['domain', 'flow', 'step'].includes(node.type) || typeof node.id !== 'string' || ids.has(node.id))
+      throw new Error('领域图节点无效')
+    const id = hash(node.id).slice(0, 24)
+    ids.set(node.id, id)
+    return {
+      id,
+      type: node.type,
+      name: businessText(node.name, 160),
+      summary: businessText(node.summary),
+      tags: (node.tags ?? []).map((item) => businessText(item, 100)),
+      rules: (node.domainMeta?.businessRules ?? []).map((item) => businessText(item, 800)),
+    }
+  })
+  const stepOrders = new Map()
+  const edges = raw.edges
+    .slice()
+    .sort((a, b) => (a.weight ?? 0) - (b.weight ?? 0))
+    .map((edge) => {
+      if (
+        !ids.has(edge.source) ||
+        !ids.has(edge.target) ||
+        !['contains_flow', 'flow_step', 'cross_domain'].includes(edge.type)
+      )
+        throw new Error('领域图关系无效')
+      let order = 0
+      if (edge.type === 'flow_step') {
+        order = (stepOrders.get(edge.source) ?? 0) + 1
+        stepOrders.set(edge.source, order)
+      }
+      return {
+        source: ids.get(edge.source),
+        target: ids.get(edge.target),
+        type: edge.type,
+        order,
+        description: businessText(edge.description, 800),
+      }
+    })
+  return { nodes, edges }
 }

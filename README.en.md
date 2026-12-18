@@ -23,11 +23,11 @@ PostgreSQL defaults to `sslmode=disable` for trusted networks that permit unencr
 
 For either path, [verify and extract the package](docs/one-click.md), edit `vibe.env`, run `bash deploy.sh --check`, then `bash deploy.sh`. Upgrade the shared service before installing the matching Vibe-Plugin desktop archive. See the [Compose and plugin guide](docs/deployment.md).
 
-Requirements AI uses a business graph published by the designated maintainer through DSH. The Vibe server schedules jobs and searches snapshots without cloning code or calling a model. See the [setup guide](docs/graph-worker.md).
+A designated maintainer manually syncs two externally generated UA graph files through the desktop plugin. Only the business snapshot is published. Git access for design and development remains separate. See the [sync guide](docs/guide/local-graph-sync.md).
 
 ## Quick start
 
-The 0.5 release candidate includes a platform-specific UA runtime in the desktop archive. See the [local validation record](docs/acceptance/first-delivery.md). The interface and detailed guides are in Simplified Chinese. The management workflow runs without model credentials.
+The desktop package excludes the UA analysis runtime. The [archived build](https://github.com/Bill2718/Vibe/releases/tag/v0.5.0-rc.2-offline.9) includes it. Upgrade the server and plugin together.
 
 For the standalone browser UI run `npm ci` and `npm run start:web`, then open [Vibe](http://127.0.0.1:4671/vibe/). Sign in with the initial credentials in `.local/access.txt`. This mode does not require DSH or pnpm. See [deployment](docs/deployment.md) for Docker Compose and plugin configuration.
 
