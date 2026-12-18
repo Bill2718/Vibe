@@ -21,7 +21,7 @@ const sourceSchema = z
   .strict()
 type Source = z.infer<typeof sourceSchema> & { email?: string; password?: string }
 const connectionInput = z.object({
-  origin: z.string().url().max(500), email: z.string().email().max(254),
+  origin: z.string().url().max(500), email: z.string().trim().min(1).max(254),
   password: z.string().max(4096), revision: z.number().int().nonnegative(),
 })
 const library = z.object({
@@ -246,7 +246,7 @@ export function installKnowledge(api: Router) {
       const body = connectionInput.extend({
         kb: z.string().regex(/^[\w-]{1,100}$/).optional(),
       }).strict().parse(req.body)
-      const origin = normalizeOrigin(body.origin), email = body.email.trim()
+      const origin = normalizeOrigin(body.origin), email = body.email
       const config = await transaction(async c => {
         const system = await authorize(c, uid, sid, 'admin')
         check(system.enabled, '请先启用系统', 409)

@@ -213,7 +213,7 @@ Git 在当前用户的电脑上运行，远端认证使用个人 Git 凭据。�
 | 方法与路径 | 行为 |
 | --- | --- |
 | GET knowledge | 返回 state、revision 和可用状态。管理员另见 connection（origin、email、hasPassword）及兼容旧版预置 options，不返回密码 |
-| POST manage/knowledge-connect | 管理员提交 revision、origin、email、password。返回可选库 options，每项包含 kb、name、tenant。密码留空仅可复用同系统同地址同邮箱的已存凭据 |
+| POST manage/knowledge-connect | 管理员提交 revision、origin、email、password。email 沿用原字段名，接受用户名或邮箱，去除首尾空白后长度为 1 至 254，具体登录方式由 WeKnora 决定。返回可选库 options，每项包含 kb、name、tenant。密码留空仅可复用同系统同地址同账号的已存凭据 |
 | POST manage/knowledge-save | 在连接参数上增加 kb，复验目标与混合检索成功后原子保存并更新配置版本。解绑时删除凭据 |
 | POST knowledge/ask | 系统成员提交 revision 和 2 至 256 字 query。检查模型访问许可，返回最多 5 个带标题的 hits。无写入凭证，不创建业务记录 |
 | POST knowledge/check | 固定词验证当前绑定，返回 name、hits、verified，不返回片段和凭据 |

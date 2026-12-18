@@ -14,7 +14,7 @@ const mock=createServer(async (req,res)=>{
     let body=''
     for await (const part of req) body+=part
     const login=JSON.parse(body)
-    if (rejectPassword||login.email!=='vibe@example.com'||login.password!==secret) return res.writeHead(401).end('{}')
+    if (rejectPassword||login.email!=='kb-reader'||login.password!==secret) return res.writeHead(401).end('{}')
     token='token-'+ ++logins
     return res.end(JSON.stringify({success:true,token}))
   }
@@ -38,10 +38,12 @@ try {
   const {id:uid}=await admin('users',{username:'knowledge-reader',name:'成员',password:mpass})
   await member('login',{username:'knowledge-reader',password:mpass})
   await admin(root+'manage/member',{uid,roles:['req']})
-  const cfg={origin:'http://127.0.0.1:'+mock.address().port,email:'vibe@example.com',password:secret,revision:0}
+  const cfg={origin:'http://127.0.0.1:'+mock.address().port,email:'kb-reader',password:secret,revision:0}
   await member(root+'manage/knowledge-connect',cfg,403)
+  await admin(root+'manage/knowledge-connect',{...cfg,email:'   '},400)
   await admin(root+'manage/knowledge-connect',{...cfg,password:'wrong'},502)
-  const listed=await admin(root+'manage/knowledge-connect',cfg)
+  const listed=await admin(root+'manage/knowledge-connect',{...cfg,email:'  kb-reader  '})
+  assert.equal(listed.email,cfg.email)
   assert.deepEqual(listed.options,[{kb:'A',name:'系统知识',tenant:'11'}])
   assert.ok(!JSON.stringify(listed).includes(secret))
   await admin(root+'manage/knowledge-save',{...cfg,kb:'B'},403)

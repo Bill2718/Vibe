@@ -22,25 +22,27 @@ Web 和桌面插件按相同角色权限显示需求、方案、开发和测试�
 
 ## 桌面插件下载安装
 
-**[下载精简版桌面插件 ZIP](https://github.com/Bill2718/Vibe/releases/download/v0.5.0-rc.2-offline.11/Vibe-Plugin-0.5.0-rc.2.enterprise.1-universal.zip)** · [SHA256SUMS](https://github.com/Bill2718/Vibe/releases/download/v0.5.0-rc.2-offline.11/SHA256SUMS) · [详细安装与升级说明](docs/plugin-install.md)
+**[下载精简版桌面插件 ZIP](https://github.com/Bill2718/Vibe/releases/download/v0.5.0-rc.2-offline.12/Vibe-Plugin-0.5.0-rc.2.enterprise.1-universal.zip)** · [SHA256SUMS](https://github.com/Bill2718/Vibe/releases/download/v0.5.0-rc.2-offline.12/SHA256SUMS) · [详细安装与升级说明](docs/plugin-install.md)
 
-适用于已部署 [v0.5.0-rc.2-offline.11](https://github.com/Bill2718/Vibe/releases/tag/v0.5.0-rc.2-offline.11) 服务的团队。请先安装 DeepSeek Harness（DSH）桌面版，并向管理员获取服务地址。插件已包含四个 Skills。
+适用于已部署 [v0.5.0-rc.2-offline.12](https://github.com/Bill2718/Vibe/releases/tag/v0.5.0-rc.2-offline.12) 服务的团队。请先安装 DeepSeek Harness（DSH）桌面版，并向管理员获取服务地址。插件已包含四个 Skills。
 
 1. **完整解压** ZIP 到固定目录。安装后请保留整个解压目录。
 2. **添加插件**。打开 DSH 左侧「插件 → 添加插件」，粘贴解压后 `plugin` 子目录的完整路径。选对目录后，应能看到 `package.json`、`host.mjs` 和 `cordis.patch.yml`。
 3. **安装并启用**。点击「安装」，确认插件名称为 `@vibe/workbench`，再点「立即启用」。
 4. **连接服务**。从侧栏打开「Vibe 工作台」，粘贴管理员提供的 HTTP 或 HTTPS 地址，点击「保存并连接」后登录。
 
-本版统一使用[企业知识库](docs/guide/enterprise-knowledge.md)。在「系统管理 → 企业知识库」填写 WeKnora 地址、登录邮箱和密码，测试连接后选择已有库。知识问答、需求、方案、开发与测试共用该绑定。知识管理员直接在 WeKnora 维护文档。升级时先部署服务端，再安装同版插件并重新打开会话。
+从 offline.11 升级时，备份数据库并保留原有 `vibe.env`，更新服务端后刷新页面即可。原插件可继续使用。用户名登录需 WeKnora 服务端支持。
+
+本版统一使用[企业知识库](docs/guide/enterprise-knowledge.md)。在「系统管理 → 企业知识库」填写 WeKnora 地址、登录账号（用户名或邮箱）和密码，测试连接后选择已有库。知识问答、需求、方案、开发与测试共用该绑定。知识管理员直接在 WeKnora 维护文档。升级时先部署服务端，再安装同版插件并重新打开会话。
 
 方案与开发独立配置 Git。每个系统可绑定多个 HTTP 或 HTTPS 仓库，并按各仓库授权目录分析代码。详情见[代码仓库配置](docs/git-operations.md)。HTTP 仅限可信内网。
 
 ## Windows 一键打包服务端
 
-**[下载 Windows 一键打包工具 ZIP](https://github.com/Bill2718/Vibe/releases/download/v0.5.0-rc.2-offline.11/Vibe-Windows-Dist-Toolkit.zip)** · [工具校验文件](https://github.com/Bill2718/Vibe/releases/download/v0.5.0-rc.2-offline.11/Vibe-Windows-Dist-Toolkit.zip.sha256) · [配套源码 ZIP](https://github.com/Bill2718/Vibe/archive/refs/tags/v0.5.0-rc.2-offline.11.zip) · [详细说明](docs/windows-dist.md)
+**[下载 Windows 一键打包工具 ZIP](https://github.com/Bill2718/Vibe/releases/download/v0.5.0-rc.2-offline.11/Vibe-Windows-Dist-Toolkit.zip)** · [工具校验文件](https://github.com/Bill2718/Vibe/releases/download/v0.5.0-rc.2-offline.11/Vibe-Windows-Dist-Toolkit.zip.sha256) · [配套源码 ZIP](https://github.com/Bill2718/Vibe/archive/refs/tags/v0.5.0-rc.2-offline.12.zip) · [详细说明](docs/windows-dist.md)
 
 1. 在 Windows 10/11 上安装 Node.js 24 LTS，确认系统有 `tar.exe`，预留至少 1 GB 临时空间。打包无需 Docker、Helm 或 Jenkins。
-2. 将工具 ZIP 解压到已有的 `offline.11` 源码根目录，保留子目录。确认 `build-dist.cmd` 和 `package.json` 在同一层。工具已附带 Linux AMD64 基础包，保留 `.local` 下的 ZIP 原样即可。
+2. 将工具 ZIP 解压到已有的 `offline.12` 源码根目录，保留子目录。确认 `build-dist.cmd` 和 `package.json` 在同一层。工具已附带 Linux AMD64 基础包，保留 `.local` 下的 ZIP 原样即可。
 3. 保存改动后双击 `build-dist.cmd`，或在根目录执行 `node scripts/package-windows.mjs`。将 `output/releases/local-时间戳/` 中的服务端 ZIP 和 `SHA256SUMS` 一起交付。
 
 日常修改 `server` 和 `web` 可离线打包。改动 `editor` 源码后先执行 `npm.cmd ci`。依赖或部署模板变化时需[完整构建](docs/build-dist.md)。工具仅打包服务端，部署仍按下方 Linux 流程执行。
@@ -51,7 +53,7 @@ Web 和桌面插件按相同角色权限显示需求、方案、开发和测试�
 
 | 选择 | 获取部署包 |
 | --- | --- |
-| **直接部署 Dist** | [下载服务端离线包 ZIP（Linux AMD64）](https://github.com/Bill2718/Vibe/releases/download/v0.5.0-rc.2-offline.11/Vibe-dist-v0.5.0-rc.2-offline.11-dist-amd64.zip) · [SHA256SUMS](https://github.com/Bill2718/Vibe/releases/download/v0.5.0-rc.2-offline.11/SHA256SUMS) |
+| **直接部署 Dist** | [下载服务端离线包 ZIP（Linux AMD64）](https://github.com/Bill2718/Vibe/releases/download/v0.5.0-rc.2-offline.12/Vibe-dist-v0.5.0-rc.2-offline.12-dist-amd64.zip) · [SHA256SUMS](https://github.com/Bill2718/Vibe/releases/download/v0.5.0-rc.2-offline.12/SHA256SUMS) |
 | **下载源码，自行打包** | [下载 main 源码 ZIP](https://github.com/Bill2718/Vibe/archive/refs/heads/main.zip) 或选择指定版本。在联网构建机解压后进入源码根目录，执行 `bash scripts/package-offline.sh`，取 `output/releases/<标签>/` 中的 ZIP 和校验文件。详见[源码打包](docs/build-dist.md) |
 
 **两种方式共用以下步骤。** 将 ZIP 和校验文件带到内网，按[部署手册](docs/one-click.md)校验并解压到新目录。编辑包内的 [vibe.env](deploy/offline/vibe.env.example)，确认目标集群后在解压目录执行。
@@ -73,13 +75,13 @@ bash deploy.sh
 
 ## 下载和安装
 
-精简版 [v0.5.0-rc.2-offline.11](https://github.com/Bill2718/Vibe/releases/tag/v0.5.0-rc.2-offline.11) 包含配套的服务端和桌面插件。团队只需部署一套共享服务。
+精简版 [v0.5.0-rc.2-offline.12](https://github.com/Bill2718/Vibe/releases/tag/v0.5.0-rc.2-offline.12) 包含配套的服务端和桌面插件。团队只需部署一套共享服务。
 
 | 使用场景 | 下载文件 | 安装说明 |
 | --- | --- | --- |
-| 内网 Kubernetes 服务 | [服务端离线包](https://github.com/Bill2718/Vibe/releases/download/v0.5.0-rc.2-offline.11/Vibe-dist-v0.5.0-rc.2-offline.11-dist-amd64.zip) | [内网离线部署](#内网离线部署) |
-| Docker Compose、二次开发 | [同版源码 ZIP](https://github.com/Bill2718/Vibe/archive/refs/tags/v0.5.0-rc.2-offline.11.zip) | [部署应用和 PostgreSQL](docs/deployment.md#服务器部署) |
-| 员工电脑接入已有服务 | [精简版桌面插件](https://github.com/Bill2718/Vibe/releases/download/v0.5.0-rc.2-offline.11/Vibe-Plugin-0.5.0-rc.2.enterprise.1-universal.zip)，已包含四个 Skills | [下载插件并登录](#桌面插件下载安装) |
+| 内网 Kubernetes 服务 | [服务端离线包](https://github.com/Bill2718/Vibe/releases/download/v0.5.0-rc.2-offline.12/Vibe-dist-v0.5.0-rc.2-offline.12-dist-amd64.zip) | [内网离线部署](#内网离线部署) |
+| Docker Compose、二次开发 | [同版源码 ZIP](https://github.com/Bill2718/Vibe/archive/refs/tags/v0.5.0-rc.2-offline.12.zip) | [部署应用和 PostgreSQL](docs/deployment.md#服务器部署) |
+| 员工电脑接入已有服务 | [精简版桌面插件](https://github.com/Bill2718/Vibe/releases/download/v0.5.0-rc.2-offline.12/Vibe-Plugin-0.5.0-rc.2.enterprise.1-universal.zip)，已包含四个 Skills | [下载插件并登录](#桌面插件下载安装) |
 | 阅读或复用技能 | [四个 Skills 的源码](plugin/skills/) | [技能清单和依赖](plugin/skills/README.md) |
 
 升级时请先备份并更新共享服务，再按[升级说明](docs/plugin-install.md)更新桌面插件。

@@ -517,7 +517,7 @@ async function knowledgePanel(panel, admin) {
     '<p class="muted">填写服务地址和账号，测试连接后从列表中选择知识库。</p>' +
     '<form id="knowledge-connect-form">' +
     field('服务器地址', 'origin', connection?.origin || '', 'required maxlength="500" type="url" placeholder="https://weknora.example.com"') +
-    field('登录用户（邮箱）', 'email', connection?.email || '', 'required maxlength="254" type="email" autocomplete="username"') +
+    field('登录用户', 'email', connection?.email || '', 'required maxlength="254" type="text" placeholder="用户名或邮箱" autocomplete="username"') +
     field('登录密码', 'password', '', 'type="password" maxlength="4096" autocomplete="current-password" ' +
       (connection?.hasPassword ? 'placeholder="留空使用已保存密码"' : 'required')) +
     '<div class="tools">' + tool('connect', '测试连接', 'primary') + '</div>' +

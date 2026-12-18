@@ -37,7 +37,7 @@ try {
   let scenario = 'normal'
   const pending = Promise.withResolvers()
   const received = Promise.withResolvers()
-  const connection = { origin: 'https://example.invalid', email: 'kb@example.invalid', hasPassword: true }
+  const connection = { origin: 'https://example.invalid', email: 'kb-reader', hasPassword: true }
   const knowledge = () => ({
     state, revision, ...(state === 'active' && { name: '采购知识', model: true, kb: 'kb-1', connection }),
   })
@@ -75,7 +75,7 @@ try {
   })
   await click('企业知识库')
   await page.getByLabel('服务器地址').fill(connection.origin)
-  await page.getByLabel('登录用户（邮箱）').fill(connection.email)
+  await page.getByLabel('登录用户').fill(connection.email)
   await page.getByLabel('登录密码').fill('test-only-password')
   scenario = 'failed'
   await click('测试连接')
@@ -109,7 +109,7 @@ try {
   assert.equal(await page.getByLabel('选择知识库').inputValue(), 'kb-1')
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
   await page.getByLabel('选择知识库').selectOption('kb-2')
-  await page.getByLabel('登录用户（邮箱）').fill('other@example.invalid')
+  await page.getByLabel('登录用户').fill('other@example.invalid')
   assert.equal(await page.getByRole('button', { name: '保存配置' }).isVisible(), false)
   assert.ok(await page.getByLabel('登录密码').evaluate(el => el.required))
   assert.equal(await page.locator('#kb-feedback').textContent(), '')
