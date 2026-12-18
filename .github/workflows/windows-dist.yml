@@ -1,0 +1,57 @@
+name: Windows Dist smoke test
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  dist:
+    runs-on: windows-2022
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: '24.14.1'
+          package-manager-cache: false
+      - name: Prepare offline.11 runtime and local source edits
+        shell: pwsh
+        run: |
+          $base = 'Vibe-dist-v0.5.0-rc.2-offline.11-dist-amd64.zip'
+          New-Item -ItemType Directory -Force .local
+          curl.exe -fsSL --retry 3 "https://github.com/Bill2718/Vibe/releases/download/v0.5.0-rc.2-offline.11/$base" -o ".local/$base"
+          if ($LASTEXITCODE) { throw 'Download failed' }
+          Add-Content web/app.js '// windows-dist-smoke'
+          Add-Content server/main.ts '// windows-dist-smoke'
+          tar.exe --version
+      - name: Run developer entry point
+        shell: cmd
+        run: call build-dist.cmd --ci
+      - name: Check ZIP, migration integrity, application edits and Linux executable mode
+        shell: pwsh
+        run: |
+          python -c "import sys; print(sys.version)"
+          @'
+          import hashlib, pathlib, tarfile, zipfile
+          root = pathlib.Path('.')
+          package, = root.glob('output/releases/*/*.zip')
+          assert hashlib.sha256(package.read_bytes()).hexdigest() == (package.parent / 'SHA256SUMS').read_text().split()[0]
+          with zipfile.ZipFile(package) as z:
+              for line in z.read('SHA256SUMS').decode().splitlines():
+                  digest, name = line.split('  ')
+                  assert hashlib.sha256(z.read(name)).hexdigest() == digest, name
+              with tarfile.open(fileobj=z.open('dist.tar.gz'), mode='r|gz') as archive:
+                  checked = set()
+                  for item in archive:
+                      if item.name == 'dist/runtime/node':
+                          assert item.mode & 0o111
+                      elif item.name in ('dist/web/app.js', 'dist/server/main.ts'):
+                          assert b'windows-dist-smoke' in archive.extractfile(item).read()
+                      elif item.name.endswith('/021-retire-local-graphs.sql'):
+                          assert archive.extractfile(item).read() == (root / item.name[5:]).read_bytes().replace(b'\r\n', b'\n')
+                      else:
+                          continue
+                      checked.add(item.name)
+                  assert len(checked) == 4, checked
+          '@ | python -

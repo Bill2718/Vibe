@@ -2,6 +2,8 @@
 
 已有 `Vibe-dist-…-amd64.zip` 和同版 `SHA256SUMS` 时，直接进入[部署手册](one-click.md)。本页适用于需要审查、修改或自行构建源码的团队。
 
+Windows 开发人员可使用[无 Docker 的本机打包方式](windows-dist.md)，复用 offline.11 的 Linux 运行环境。
+
 ## 1. 获取源码
 
 在 [Vibe 仓库](https://github.com/Bill2718/Vibe) 选择包含本流程的版本，从 Code → Download ZIP 下载并完整解压，也可使用 Git 检出。同一版本请记录提交号或源码 ZIP 摘要。进入含 `package.json`、`deploy/`、`scripts/` 的根目录，保留隐藏文件。旧版脚本如强制调用 Git，请换用包含新版脚本的完整源码。

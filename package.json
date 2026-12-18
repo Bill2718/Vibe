@@ -30,6 +30,7 @@
     "package:plugin": "node scripts/package-plugin.mjs",
     "test:first-delivery": "bash scripts/test-first-delivery.sh",
     "test:handoff": "node tests/delivery.mjs && node tests/testing-session.mjs",
+    "build:dist": "node scripts/package-windows.mjs",
     "package:server": "node scripts/package-server.mjs"
   },
   "dependencies": {
