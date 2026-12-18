@@ -8,7 +8,7 @@ export function changes(paths) {
   for (const path of paths) {
     if (/^(editor\/(legacy|templates)\.js|server\/snapshot\.mjs)$/.test(path)) return { dist: true, plugin: true }
     if (/^(server|web|editor|deploy)\/|^scripts\/package-offline\.sh$|^docs\/(one-click|dist-deployment)\.md$/.test(path)) dist = true
-    else if (/^plugin\/|^scripts\/(package-plugin|check-desktop-package|install-desktop|set-server)\.mjs$|^scripts\/install\.(cmd|command)$|^docs\/(plugin-install|guide\/(local-graph-sync|code-delivery|testing))\.md$/.test(path)) plugin = true
+    else if (/^plugin\/|^scripts\/(package-plugin|check-desktop-package|install-desktop|set-server)\.mjs$|^scripts\/install\.(cmd|command)$|^docs\/(plugin-install|guide\/(enterprise-knowledge|code-delivery|testing))\.md$/.test(path)) plugin = true
     else if (!/^(docs|tests)\/|^(README(\.en)?|CONTRIBUTING|SECURITY)\.md$/.test(path)) return { dist: true, plugin: true }
   }
   return { dist, plugin }

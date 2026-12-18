@@ -31,7 +31,7 @@ try {
   for (const skill of ['design', 'development', 'requirement', 'testing']) {
     assert.ok(existsSync(join(cwd, 'plugin', 'skills', 'vibe-' + skill, 'SKILL.md')))
   }
-  assert.ok(existsSync(join(cwd, 'docs', 'guide', 'local-graph-sync.md')))
+  assert.ok(existsSync(join(cwd, 'docs', 'guide', 'enterprise-knowledge.md')))
   assert.ok(!existsSync(join(cwd, 'docs', 'graph-worker.md')))
   const ts = await import('typescript')
   assert.equal(ts.default.createSourceFile('sample.ts', 'const x = 1', ts.default.ScriptTarget.ESNext).statements.length, 1)

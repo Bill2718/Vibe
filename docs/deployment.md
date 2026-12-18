@@ -85,7 +85,7 @@ docker compose --env-file "$envfile" -f deploy/compose.yaml exec app cat /var/li
 
 1. 将 Vibe-Plugin 完整解压到固定目录，保留所有依赖。
 2. 在 DSH「插件 → 添加插件」粘贴解压目录下 `plugin` 子目录的绝对路径，点击「安装 → 立即启用」。不要移动或删除解压目录。详见[安装与自检](plugin-install.md)。
-3. 打开「Vibe 工作台」并登录。插件自动注册 vibe-requirement、vibe-design、vibe-development、vibe-testing。系统测试从开发记录进入测试会话，回工作台读取报告，预览并采用后人工确认提交。详见[本地知识库同步](guide/local-graph-sync.md)及[交付测试](guide/code-delivery.md)。
+3. 打开「Vibe 工作台」并登录。插件自动注册 vibe-requirement、vibe-design、vibe-development、vibe-testing。系统测试从开发记录进入测试会话，回工作台读取报告，预览并采用后人工确认提交。详见[企业知识库与问答](guide/enterprise-knowledge.md)及[交付测试](guide/code-delivery.md)。
 4. 验收时使用测试项目，检查浏览器和桌面能看到相同需求。在有需求权限的账号下点「AI 新建需求」，确认新会话带入系统信息，再明确要求提交并到浏览器核对版本。方案和开发还需分别授权目录，首次进入时插件直接调用本机 Git 准备缺失的个人 Git 副本。
 
 升级时先按[迁移指南](migrations.md)备份并升级共享服务，再完全退出 DSH，解压新版到新目录并重新链接。保留旧包以便回退。旧地址会自动沿用。重启前的会话需重新从工作台进入。若登录正常但没有 AI 入口，请检查服务和插件版本、用户角色、模型配置及下列管理员覆盖设置。
@@ -94,7 +94,7 @@ docker compose --env-file "$envfile" -f deploy/compose.yaml exec app cat /var/li
 
 桌面 `VIBE_ANALYSIS`（分析和内置技能）与 `VIBE_SESSIONS`（原生对话工具）独立默认开启。共享服务默认启用 `VIBE_ANALYSIS`。管理员可将相应变量设为 `0` 并重启对应进程来关闭。项目角色、目录及各阶段授权仍需单独配置。
 
-升级后按[同步说明](guide/local-graph-sync.md)配置本地目录。新版本的桌面专项回归可运行 `bash scripts/test-testing-electron.sh`。
+升级后按[连接说明](guide/enterprise-knowledge.md)配置 WeKnora。新版本的桌面专项回归可运行 `bash scripts/test-testing-electron.sh`。
 
 ### DSH Web 代理
 
@@ -128,7 +128,11 @@ macOS 验收命令为 `npm run test:design-session`。需已安装 DeepSeek Harn
 
 ## WeKnora 只读连接（可选）
 
-共享服务启动时可指定环境变量 `VIBE_WEKNORA_FILE`，值为服务端 JSON 文件的绝对路径。缺省时没有可选连接，不需要 WeKnora 即可使用工作台。配置文件放在代码、静态目录和附件目录之外，限运行账号读取（例如 0600），容器以只读文件挂载。不要提交真实密钥。启用变量后重启服务，后续文件内容按请求读取，建议原子替换。
+推荐通过[管理界面](guide/enterprise-knowledge.md)连接。请确保 Vibe 服务端可访问 WeKnora 源站，数据库及备份包含连接密码，须妥善保护。
+
+### 兼容既有预置连接
+
+共享服务启动时可指定环境变量 `VIBE_WEKNORA_FILE`，值为服务端 JSON 文件的绝对路径。缺省时没有旧版预置连接，不需要 WeKnora 即可使用工作台。配置文件放在代码、静态目录和附件目录之外，限运行账号读取（例如 0600），容器以只读文件挂载。不要提交真实密钥。启用变量后重启服务，后续文件内容按请求读取，建议原子替换。
 
 ```json
 [
@@ -173,7 +177,3 @@ macOS 验收命令为 `npm run test:design-session`。需已安装 DeepSeek Harn
 ### 系统测试和复测知识参考
 
 沿用迁移 011。启用绑定时网页、服务端和 vibe-testing 技能须同步升级，旧客户端缺少知识核对信息将无法登记。人工检索不要求模型授权。助手复制需要 model=true 并核对外发范围，操作详见[测试指南](guide/testing.md#核对知识参考)。
-
-## 系统知识图谱
-
-升级至迁移 019 后，仅支持手动同步本地知识库。业务人员使用 DSH 当前模型，服务端只负责任务调度、业务图谱存储和查询。反向代理应允许管理员上传至 `/vibe/api/graph-agent/jobs/:id/upload` 的 JSON 请求，应用上限为 12 MiB。无需开放管理员电脑入站端口。普通业务账号不需要 Git。系统图谱与可选 WeKnora 文档库相互独立。

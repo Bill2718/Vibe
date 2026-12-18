@@ -42,7 +42,7 @@ try {
     'server/snapshot.mjs',
     'node_modules/typescript',
     'node_modules/yaml',
-    'docs/guide/local-graph-sync.md',
+    'docs/guide/enterprise-knowledge.md',
     'docs/guide/code-delivery.md',
     'docs/guide/testing.md',
   ]

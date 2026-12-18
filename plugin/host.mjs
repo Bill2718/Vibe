@@ -1,6 +1,6 @@
 import { handleDelivery } from './delivery.mjs'
 import { handleGit } from './local-git.mjs'
-import { createGraphWorker } from './graph-worker.mjs'
+import { installKnowledgeSessions } from './knowledge-session.mjs'
 import { createHash } from 'node:crypto'
 import { realpathSync } from 'node:fs'
 import { homedir } from 'node:os'
@@ -50,15 +50,6 @@ export async function apply(ctx) {
   const config = connection(home, desktop, () => {
     sessions.clear()
   })
-  const graphWorker = desktop ? createGraphWorker({ home, getTarget: () => config.target, sessions }) : null
-  if (graphWorker) ctx.effect(() => {
-    const timer = setInterval(graphWorker.kick, 60_000)
-    timer.unref()
-    return () => {
-      clearInterval(timer)
-      graphWorker.stop()
-    }
-  })
   const bind =
     native &&
     (await import('./session.mjs')).installSessions(
@@ -67,6 +58,7 @@ export async function apply(ctx) {
       home,
       desktop ? sessions : null,
     )
+  const ask = native && installKnowledgeSessions(ctx, () => config.target?.origin, home, desktop ? sessions : null)
   ctx.effect(() =>
     ctx.webServer.register({
       kind: 'prefix',
@@ -119,14 +111,10 @@ export async function apply(ctx) {
           ].includes(req.url)
         )
           return bind(req, res, session)
+        if (ask && req.url === '/vibe/api/knowledge-session') return ask(req, res, session)
         if (session) headers.cookie = session
         const local = desktop ? !!key : process.env.VIBE_LOCAL_GIT === '1' && !!process.env.VIBE_GIT_HOME
         if (local) headers['x-vibe-local-git'] = '1'
-        const directory = /^\/vibe\/api\/systems\/([1-9]\d*)\/local\/graph-directory$/.exec(req.url)
-        if (directory) {
-          if (desktop && key && session) return graphWorker.directory(req, res, key, Number(directory[1]))
-          return res.writeHead(403, { 'content-type': 'application/json' }).end(JSON.stringify({ error: '请从 DSH 桌面端配置本地目录' }))
-        }
         const delivery = /^\/vibe\/api\/systems\/([1-9]\d*)\/local\/delivery\/([1-9]\d*)\/(push|verify)$/.exec(req.url)
         if (delivery && local) return handleDelivery(req, res, {
           target, session, user: headers['x-vibe-user'], sid: Number(delivery[1]),
@@ -172,11 +160,8 @@ export async function apply(ctx) {
                   sessions.set(key, session)
                 }
               }
-              void graphWorker?.kick()
               delete reply.headers['set-cookie']
             }
-            if (graphWorker && key && session && reply.statusCode === 200 && req.method === 'POST' &&
-                /^\/vibe\/api\/systems\/\d+\/graph\/update$/.test(req.url)) void graphWorker.kick()
             // Report the local handler's decision even if a gateway strips the upstream request header.
             if (desktop && req.url === '/vibe/api/me')
               reply.headers['x-vibe-desktop-session'] = key && session ? 'ready' : 'missing'

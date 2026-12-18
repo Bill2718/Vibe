@@ -136,12 +136,6 @@ function commit(task) {
     child.stdin.end(JSON.stringify({ origin, cookie, uid, sid, request }))
   })
 }
-const graphActions = Object.freeze({
-  search_business: 'search',
-  get_workflow: 'workflow',
-  get_business_rules: 'rules',
-  get_related_features: 'related',
-})
 const str = { type: 'string' }
 const pairs = (a, b) => ({
   type: 'array',
@@ -191,7 +185,7 @@ export function installSessions(ctx, endpoint, home, desktopSessions) {
     if (t.testing) {
       check(!t.started || t.started + 12 * 3600_000 > Date.now(), '测试会话已过期，请重新打开')
       check(user.id === t.uid && system?.enabled && system.roles.includes('test'), '需要测试角色')
-      check((system.knowledgeRevision ?? null) === (t.knowledgeRevision ?? null), '制度库已变化，请重新开始测试')
+      check((system.knowledgeRevision ?? null) === (t.knowledgeRevision ?? null), '企业知识库已变化，请重新开始测试')
       t.system = system
       return
     }
@@ -269,7 +263,6 @@ export function installSessions(ctx, endpoint, home, desktopSessions) {
       viewer: t.viewer,
       requirements: await lookup(t),
       knowledgeRequired: !!t.system.knowledgeRevision,
-      graphVersion: t.system.graphVersion ?? null,
       description: t.system.description,
       requirement: label(t),
       version: t.base,
@@ -427,8 +420,8 @@ export function installSessions(ctx, endpoint, home, desktopSessions) {
     ctx.tools.register({
       name: design ? 'vibe_design' : 'vibe_requirement',
       description: design
-        ? 'Vibe 方案设计。context 加载需求、知识库、现有方案与授权代码，knowledge 补查制度，investigate 检索代码，draft 新建五章，edit 局部编辑，submit 提交已展示方案。'
-        : '仅供 Vibe 需求专用会话使用。context 读取系统和需求概览，lookup 查历史版本，search_business 搜索业务图谱，get_workflow 展开流程，get_business_rules 查看规则，get_related_features 查关联，knowledge 查制度库，draft 新建草稿，edit 局部修改，submit 提交已展示稿。',
+        ? 'Vibe 方案设计。context 加载需求、知识库、现有方案与授权代码，knowledge 补查企业知识库，investigate 检索代码，draft 新建五章，edit 局部编辑，submit 提交已展示方案。'
+        : '仅供 Vibe 需求专用会话使用。context 读取系统和需求概览，lookup 查历史版本，knowledge 查企业知识库中的功能、流程和业务规则，draft 新建草稿，edit 局部修改，submit 提交已展示稿。',
       parameters: {
         type: 'object',
         required: ['action'],
@@ -436,7 +429,7 @@ export function installSessions(ctx, endpoint, home, desktopSessions) {
         properties: {
           action: {
             type: 'string',
-            enum: ['context', 'draft', 'edit', 'submit', 'knowledge', ...(design ? ['investigate'] : ['lookup', ...Object.keys(graphActions)])],
+            enum: ['context', 'draft', 'edit', 'submit', 'knowledge', ...(design ? ['investigate'] : ['lookup'])],
           },
           decisions: { type: 'array', items: { type: 'object', required: ['ref','target','note'],
                   properties: { ref: str, target: { type: 'string', enum: [...(design ? ['业务设计','技术设计','界面说明','实施任务','测试建议'] : ['需求背景','需求目标','详细需求','验收标准']),'不适用','冲突已处理'] }, note: str } } },
@@ -445,7 +438,6 @@ export function installSessions(ctx, endpoint, home, desktopSessions) {
           ...(design
             ? designFields
             : {
-                query: { type: 'string', maxLength: 128, description: '图谱搜索传业务关键词，其余图谱操作传上轮结果的业务节点 ID' },
                 num: { type: 'integer', minimum: 1, description: 'lookup 历史版本，传编号数字部分' },
                 before: { type: 'integer', minimum: 1, description: 'lookup 下一页使用上次的 nextBefore' },
                 title: { type: 'string', description: '新建或修改标题直接填写新标题，不用 changes' },
@@ -478,40 +470,6 @@ export function installSessions(ctx, endpoint, home, desktopSessions) {
             return designContext(t, args, exec, call, preview, label)
           if (args.action === 'context') return await context(t)
           if (!design && args.action === 'lookup') return JSON.stringify(await lookup(t, args))
-          if (!design && Object.hasOwn(graphActions, args.action)) {
-            check(!t.pending && !submit, '当前无法查询业务图谱')
-            const version = t.system.graphVersion
-            check(version, '系统知识库尚未发布，请联系知识库管理员完成建库')
-            check(nonempty(args.query) && args.query.length <= 128, '请输入业务关键词或节点编号')
-            if (t.graph?.version !== version || t.graph.turn !== messages.length)
-              t.graph = { version, turn: messages.length, tickets: [], searched: false, calls: 0, depth: new Map(), remaining: 16000 }
-            const { graph } = t
-            const action = graphActions[args.action]
-            const query = args.query.trim()
-            check(graph.calls < 8, '本轮已达到业务图谱查询上限，请说明尚未覆盖的情况')
-            const depth = action === 'search' ? 0 : graph.depth.get(query)
-            check(depth !== undefined, '请使用本轮图谱返回的节点编号')
-            check(action !== 'related' || depth < 3, '关联调查已达到三跳上限，请说明尚未覆盖的范围')
-            check(graph.remaining > 0, '本轮图谱上下文已满，请说明尚未覆盖的情况')
-            graph.calls++
-            const result = await call(t, 'systems/' + t.sid + '/graph/' + action, {
-              query, version, num: t.num, base: t.base,
-            })
-            const hits = []
-            for (const hit of result.hits) {
-              const length = JSON.stringify(hit).length
-              if (length > graph.remaining) break
-              graph.remaining -= length
-              const next = depth + (action === 'search' || hit.id === query ? 0 : 1)
-              graph.depth.set(hit.id, Math.min(graph.depth.get(hit.id) ?? next, next))
-              hits.push(hit)
-            }
-            graph.tickets.push(result.ticket)
-            if (action === 'search') graph.searched = true
-            const warnings = [...result.warnings]
-            if (hits.length < result.hits.length) warnings.push('图谱上下文已满，已省略部分结果。')
-            return JSON.stringify({ version: result.version, hits, warnings })
-          }
           if (args.action === 'knowledge') {
             check(!t.pending && !submit && t.system.knowledgeRevision, '当前无法检索知识库')
             const requestId = randomUUID()
@@ -529,12 +487,6 @@ export function installSessions(ctx, endpoint, home, desktopSessions) {
               !submit && !t.pending && (messages.length > 1 || t.direct || (design && !t.record)),
               '请先说明具体需求，或重试提交原稿',
             )
-            if (!design) {
-              check(t.system.graphVersion, '系统知识库尚未发布，请联系知识库管理员完成建库')
-              check(t.graph?.version === t.system.graphVersion &&
-                t.graph.turn === messages.length && t.graph.searched,
-                '请先用 search_business 调查本轮需求及当前图谱版本')
-            }
             const kb = t.system.knowledgeRevision ? t.knowledge : null
             let knowledge
             if (t.system.knowledgeRevision) {
@@ -562,7 +514,6 @@ export function installSessions(ctx, endpoint, home, desktopSessions) {
             t.draft = {
               requestId: kb?.requestId || randomUUID(),
               ...(knowledge && { knowledge }),
-              ...(!design && { graph: { version: t.graph.version, tickets: [...t.graph.tickets] } }),
               kind: design ? 'design' : 'req',
               num: t.num,
               base: t.base,
@@ -601,7 +552,6 @@ export function installSessions(ctx, endpoint, home, desktopSessions) {
           t.pending = false
           t.draft = null
           t.knowledge = null
-          t.graph = null
           t.saved = design
             ? '已提交 ' + label(t) + ' 方案 V' + result.version + '，依据需求 V' + t.reqVersion
             : '已提交 ' + label(t) + ' ' + result.title + ' V' + result.version

@@ -7,7 +7,11 @@ export VIBE_WEB_PORT="$VIBE_PORT"
 mkdir -p .local
 VIBE_HOME="$(mktemp -d "$PWD/.local/first-delivery.XXXXXX")"
 export VIBE_HOME
-trap 'bash scripts/stop.sh' EXIT
-git clone -q "${VIBE_FIRST_DELIVERY_SOURCE:?Supply the source repository analyzed by UA}" "$VIBE_HOME/sample"
+cleanup() {
+  bash scripts/stop.sh
+  if [[ "$VIBE_HOME" == "$PWD/.local/first-delivery."* ]]; then rm -rf -- "$VIBE_HOME"; fi
+}
+trap cleanup EXIT
+bash scripts/test-first-delivery-fixture.sh "$VIBE_HOME/sample"
 bash scripts/start-web.sh
 node tests/first-delivery.mjs

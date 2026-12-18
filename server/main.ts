@@ -1,5 +1,4 @@
 import { installDelivery } from './delivery.ts'
-import { installGraphs, invalidateGraphTasks } from './graphs.ts'
 import { installRecordKnowledge } from './record-knowledge.ts'
 import { installKnowledge } from './knowledge.ts'
 import { installReceipts } from './receipts.ts'
@@ -92,7 +91,6 @@ app.use((req, res, next) => {
   next()
 })
 const api = express.Router()
-app.use('/vibe/api/graph-agent/jobs/:job/upload', express.json({limit:'12mb'}))
 app.use('/vibe/api', express.json({ limit: '512kb' }), api)
 app.get(/^\/(?:vibe)?$/, (_req, res) => {
   res.redirect('/vibe/')
@@ -154,7 +152,6 @@ api.use(async (req, res, next) => {
   res.locals.user = user
   next()
 })
-installGraphs(api)
 installDelivery(api)
 installReceipts(api)
 installKnowledge(api)
@@ -164,7 +161,7 @@ installSchedule(api)
 installQueries(api)
 if (analysisEnabled) {
   api.post(['/systems/:sid/analysis','/systems/:sid/analysis/verify'], () => {
-    throw new Problem(410,'请使用新版 DSH 业务图谱需求会话')
+    throw new Problem(410,'请使用DSH 需求会话')
   })
   const { installDesign } = await import('./design.ts')
   installDesign(api)
@@ -180,10 +177,6 @@ api.get('/me', async (req, res) => {
     (SELECT revision FROM system_changes WHERE sid=s.id) AS revision,
     (SELECT CASE WHEN state='active' THEN revision END FROM knowledge_bindings WHERE sid=s.id
        ORDER BY revision DESC LIMIT 1) AS "knowledgeRevision",
-    EXISTS(SELECT 1 FROM system_graphs WHERE sid=s.id AND owner_id=u.id AND enabled) AS "graphOwner",
-    (SELECT mode FROM system_graphs WHERE sid=s.id AND owner_id=u.id AND enabled) AS "graphMode",
-    (SELECT directory_binding FROM system_graphs WHERE sid=s.id AND owner_id=u.id AND enabled) AS "graphDirectoryBinding",
-    (SELECT version FROM system_graphs WHERE sid=s.id AND enabled) AS "graphVersion",
     s.repo FROM systems s
     JOIN users u ON u.id=$1 AND u.enabled LEFT JOIN members m ON s.id=m.sid AND m.uid=u.id
     WHERE u.root OR (m.uid IS NOT NULL AND (s.enabled OR 'admin'=ANY(m.roles))) ORDER BY s.id`,
@@ -254,10 +247,6 @@ api.post('/users/:id', async (req, res) => {
     ])
     check(result.rowCount, '账号不存在', 404)
     if (!data.enabled || data.password) await c.query('DELETE FROM sessions WHERE uid=$1', [uid])
-    if (!data.enabled || data.password) {
-      for (const {sid} of (await c.query('SELECT sid FROM system_graphs WHERE owner_id=$1',[uid])).rows)
-        await invalidateGraphTasks(c,sid)
-    }
     await audit(c, res.locals.user.id, null, 'user.update', {
       uid,
       enabled: data.enabled,
@@ -396,7 +385,6 @@ api.post('/systems/:sid/manage/:action', async (req, res) => {
         case 'enabled': {
           const enabled = z.boolean().parse(req.body.enabled)
           await c.query('UPDATE systems SET enabled=$1 WHERE id=$2', [enabled, sid])
-          if (!enabled) await invalidateGraphTasks(c,sid)
           await audit(c, me, sid, 'system.enabled', { before: s.enabled, after: enabled })
           break
         }
@@ -420,9 +408,6 @@ api.post('/systems/:sid/manage/:action', async (req, res) => {
               [sid, uid, list],
             )
           else await c.query('DELETE FROM members WHERE sid=$1 AND uid=$2', [sid, uid])
-          if (!list.some(role=>role!=='req')) {
-            await invalidateGraphTasks(c,sid,uid)
-          }
           await audit(c, me, sid, 'member.roles', { uid, before: previous?.roles ?? [], after: list })
           break
         }

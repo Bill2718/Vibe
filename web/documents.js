@@ -1,7 +1,6 @@
 import { mountDelivery } from './delivery.js'
 import { mountKnowledge, knowledgeSummary, wireKnowledge } from './record-knowledge.js'
 import { mountTesting } from './testing.js'
-import { mountSystemGraph } from './system-graph.js'
 import { mountDesignAnalysis } from './design.js'
 import { applyReadStyles, mountEditor, template, renderDoc, compareDocs } from './editor.bundle.js'
 import {
@@ -235,8 +234,8 @@ function row(g, k) {
     return [
       ...columns,
       esc(req.proposer_name ?? req.author),
-      link(req) + (s.system.graphVersion && can('req') && (s.user.root || s.user.id === (req.maintainer ?? req.uid))
-        ? ' ' + button('AI 编辑需求','aiReq',req.id) : ''),
+      link(req) + (s.nativeSessions && can('req') && (s.user.root || s.user.id === (req.maintainer ?? req.uid))
+        ? ' <button class="link" data-action="aiReq" data-id="' + req.id + '" title="AI 编辑需求" aria-label="AI 编辑需求">AI</button>' : ''),
       downstream,
       dev ? button(dev.version + ' 次', 'detail', dev.id, revision(dev)) : code,
       ...testColumns(g),
@@ -308,8 +307,8 @@ export function board() {
   const names = new Map(rows.map((g) => [g.req.proposer ?? g.req.uid, g.req.proposer_name ?? g.req.author]))
   const tools =
     k === 'req'
-      ? (s.system.graphVersion ? button('AI 新建需求','aiReq','0','primary') : '') +
-        button('新建需求', 'edit', 'req:0', s.system.graphVersion ? 'soft' : 'primary')
+      ? button('AI 新建需求','aiReq','0','primary') +
+        button('新建需求', 'edit', 'req:0', 'soft')
       : button(forms[k].action, 'choose', k, 'primary')
   const available = can(stageOf(k)) && (k === 'req' || rows.some((g) => !forms[k].edit || !g[k]))
   $('#metrics').innerHTML = overview(rows, k, f.scope)
@@ -441,7 +440,7 @@ function paper(r) {
     [k === 'req' ? '提出人' : '提交人', k === 'req' ? (r.proposer_name ?? r.author) : r.author],
     ...(k === 'req' && r.proposer != null && r.proposer !== r.uid ? [['本版提交人', r.author]] : []),
     ['提交时间', date(r.created, true)],
-    ...(r.graphVersion ? [['分析知识版本', 'V' + r.graphVersion]] : []),
+    ...(r.graphVersion ? [['历史图谱版本', 'V' + r.graphVersion]] : []),
   ]
   return `<article class="panel paper">
  <div class="letterhead between">${forms[k].name}<span class="code">${esc(number(num))}</span></div>
@@ -649,7 +648,7 @@ async function detail(id, compareId) {
       (k === 'req' && can('design')
         ? button(!scheme ? 'AI 新建方案' : scheme.parent === r.id ? 'AI 编辑方案' : '按需求 '+tag(r)+' 修订方案',
           'aiDesign',num+':'+r.id,'soft') : '') +
-      (editable && k === 'req' && s.system.graphVersion ? button('AI 编辑需求','aiReq',r.id,'soft') : '') +
+      (editable && k === 'req' ? button('AI 编辑需求','aiReq',r.id,'soft') : '') +
       (editable ? button(spec.edit, 'edit', k + ':' + num, 'primary') : '') + handoff
   reader.innerHTML = `<div class="headline"><div class="frame docnav">
  <div class="breadcrumbs">${button(s.system.name, 'back')}<span>›</span>${button(menus[s.page], 'back')}<span>›</span>${base ? link(r, number(num)) + '<span>›</span>' : ''}<b>${base ? '版本对比' : spec.name}</b></div>
@@ -865,8 +864,6 @@ async function edit(key, preferredParent) {
   if (k === 'dev') html += inlineTime(stage, num, slot) + devInputs()
   else {
     if (k === 'req')
-      html += '<section class="req-knowledge system-graph-compact" data-system-graph aria-live="polite">正在读取系统知识库…</section>'
-    if (k === 'req')
       html +=
         '<input name="title" aria-label="需求标题" required maxlength="180" placeholder="输入需求标题" value="' +
         esc(old?.title || slot?.title) +
@@ -962,7 +959,7 @@ async function edit(key, preferredParent) {
       cls: k === 'dev' ? 'wide editor' : source ? 'wide editor rich' : 'editor rich',
       focus: source ? '#inputs textarea' : '[name=title]',
       extra:
-        (k === 'req' && s.system.graphVersion
+        (k === 'req'
           ? button('在 DSH 中另开分析会话', 'aiReq', last?.id ?? 0, 'soft')
           : '') +
         (k === 'design' && source && s.analysisEnabled
@@ -994,7 +991,6 @@ async function edit(key, preferredParent) {
       },
     )
     if (k === 'design' && source && s.analysisEnabled) mountDesignAnalysis(f, { num, getBase: () => base })
-    if (k === 'req') void mountSystemGraph($('[data-system-graph]', f), { compact: true })
     if (k === 'req')
       $('[name=title]', f).onkeydown = (e) => {
         if (e.key === 'Enter' && !e.isComposing) {

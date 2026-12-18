@@ -3,11 +3,11 @@ import { changes, plan } from '../scripts/release-plan.mjs'
 const both = { dist: true, plugin: true }
 assert.deepEqual(changes(['docs/README.md', 'README.md', 'tests/foo']), { dist: false, plugin: false })
 assert.deepEqual(changes(['docs/one-click.md', 'server/main.ts', 'web/app.js']), { dist: true, plugin: false })
-assert.deepEqual(changes(['plugin/skills/a', 'scripts/install.cmd', 'docs/guide/testing.md', 'docs/guide/local-graph-sync.md']), { dist: false, plugin: true })
+assert.deepEqual(changes(['plugin/skills/a', 'scripts/install.cmd', 'docs/guide/testing.md', 'docs/guide/enterprise-knowledge.md']), { dist: false, plugin: true })
 for (const file of ['editor/templates.js','server/snapshot.mjs','package-lock.json','new-file']) {
   assert.deepEqual(changes([file]), both)
 }
-assert.deepEqual(changes(['docs/guide/local-graph-sync.md']), { dist: false, plugin: true })
+assert.deepEqual(changes(['docs/guide/enterprise-knowledge.md']), { dist: false, plugin: true })
 assert.deepEqual(changes(['docs/graph-worker.md']), { dist: false, plugin: false })
 assert.deepEqual(changes(['plugin/client.js', 'server/migrations/016.sql']), both)
 const initial = plan([], false)

@@ -17,7 +17,7 @@ Vibe is a self-hosted web application with an optional plugin for [DeepSeek Harn
 
 ## Downloads
 
-[v0.5.0-rc.2-offline.10](https://github.com/Bill2718/Vibe/releases/tag/v0.5.0-rc.2-offline.10) · **[Lightweight desktop plugin](https://github.com/Bill2718/Vibe/releases/download/v0.5.0-rc.2-offline.10/Vibe-Plugin-0.5.0-rc.2.local-sync.1-universal.zip)** · **[Offline server for Linux AMD64](https://github.com/Bill2718/Vibe/releases/download/v0.5.0-rc.2-offline.10/Vibe-dist-v0.5.0-rc.2-offline.10-dist-amd64.zip)** · [SHA256SUMS](https://github.com/Bill2718/Vibe/releases/download/v0.5.0-rc.2-offline.10/SHA256SUMS)
+[v0.5.0-rc.2-offline.11](https://github.com/Bill2718/Vibe/releases/tag/v0.5.0-rc.2-offline.11) · **[Lightweight desktop plugin](https://github.com/Bill2718/Vibe/releases/download/v0.5.0-rc.2-offline.11/Vibe-Plugin-0.5.0-rc.2.enterprise.1-universal.zip)** · **[Offline server for Linux AMD64](https://github.com/Bill2718/Vibe/releases/download/v0.5.0-rc.2-offline.11/Vibe-dist-v0.5.0-rc.2-offline.11-dist-amd64.zip)** · [SHA256SUMS](https://github.com/Bill2718/Vibe/releases/download/v0.5.0-rc.2-offline.11/SHA256SUMS)
 
 For Linux AMD64 Kubernetes, download the server ZIP and SHA256SUMS above, or extract the [source ZIP](https://github.com/Bill2718/Vibe/archive/refs/heads/main.zip) and run `bash scripts/package-offline.sh` on a connected builder. Take both files from `output/releases/<tag>/`. See [build requirements](docs/build-dist.md).
 
@@ -25,7 +25,7 @@ PostgreSQL defaults to `sslmode=disable` for trusted networks that permit unencr
 
 For either path, [verify and extract the package](docs/one-click.md), edit `vibe.env`, run `bash deploy.sh --check`, then `bash deploy.sh`. Upgrade the shared service before installing the matching Vibe-Plugin desktop archive. See the [Compose and plugin guide](docs/deployment.md).
 
-A designated maintainer manually syncs two externally generated UA graph files through the desktop plugin. Only the business snapshot is published. Git access for design and development remains separate. See the [sync guide](docs/guide/local-graph-sync.md).
+This release uses a single [WeKnora connection per system](docs/guide/enterprise-knowledge.md) for Q&A, requirements, design, development and testing. Enter the server URL, email and password, test the connection and select an existing library. Maintain documents directly in WeKnora. Reopen existing DSH sessions after upgrading both components.
 
 ## Quick start
 

@@ -13,7 +13,7 @@
 | 核对配置、手工执行 Helm 或排障 | [配置模板](../deploy/offline/vibe.env.example) · [手动部署](dist-deployment.md) · [生产 YAML](../deploy/examples/vibe-dist-prod.example.yaml) |
 | 维护版本和可选交付物 | [发布验收与补丁](../CONTRIBUTING.md#服务端离线发布) · [导入成品镜像](offline-nginx.md) |
 | 其他运行环境 | [Docker Compose 与 DSH](deployment.md) · [联网构建 Node 镜像](kubernetes-from-clone.md) · [旧版 K8s 镜像包](kubernetes.md) |
-| 数据与运维 | [迁移和交接](migrations.md) · [Git 任务](git-operations.md) · [本地知识库同步](guide/local-graph-sync.md) · [看板读取](queries.md) |
+| 数据与运维 | [迁移和交接](migrations.md) · [Git 任务](git-operations.md) · [企业知识库与问答](guide/enterprise-knowledge.md) · [看板读取](queries.md) |
 
 ## 使用工作台
 
@@ -52,4 +52,4 @@
 
 ## 另行开发的扩展（管理版默认关闭）
 
-[使用系统业务图谱进行 AI 需求分析](guide/requirement-analysis.md)。手工编辑仍可独立使用。
+[使用企业知识库进行 AI 需求分析](guide/requirement-analysis.md)。手工编辑仍可独立使用。

@@ -627,8 +627,8 @@ try {
   assert.equal(await btn('成员与角色').count(), 0)
   assert.equal(await btn('代码仓库').count(), 1)
   assert.equal(await btn('下载代码').count(), 0)
-  await click('系统知识库')
-  await w.getByText('未创建',{exact:true}).waitFor()
+  assert.equal(await btn('系统知识库').count(), 0)
+  await click('企业知识库')
   assert.equal(await btn('重新绑定').count(), 0)
   const denied = await p.request.post(origin + '/vibe/api/systems/1/uploads/test?name=case.csv', {
     data: csv,

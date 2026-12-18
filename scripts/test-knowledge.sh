@@ -28,4 +28,10 @@ else
   export VIBE_SERVER_URL="http://127.0.0.1:$VIBE_PORT"
   node tests/requirement-session-guards.mjs
   node tests/design-session-guards.mjs
+  node tests/graph-local-migration.mjs
+  node tests/retire-graphs.mjs
+  node tests/knowledge-connection.mjs
+  node tests/knowledge-qa-session.mjs
+  node tests/knowledge-qa-browser.mjs
+  node tests/first-delivery-browser.mjs
 fi

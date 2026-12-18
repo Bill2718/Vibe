@@ -1,4 +1,3 @@
-import { seedRequirementGraph } from './requirement-graph-fixture.mjs'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { installSessions, makeDraft } from '../plugin/session.mjs'
@@ -29,7 +28,6 @@ const api = client()
 await api('login', { username: 'admin', password })
 const { id } = await api('systems', { code: 'BOUND', name: '会话边界', description: '需求提交' })
 const root = 'systems/' + id
-await seedRequirementGraph(id)
 const origin = process.env.VIBE_SERVER_URL
 const response = await fetch(origin + '/vibe/api/login', {
   method: 'POST',
@@ -68,7 +66,6 @@ await a.connect({ action: 'new' })
 assert.ok(guard({ ...a.exec, name: 'bash' }))
 assert.equal(guard({ ...b.exec, name: 'bash' }), undefined)
 await assert.rejects(b.call({ action: 'context' }), /重新进入/)
-await a.call({ action: 'search_business', query: '验收 需求' })
 await a.call({
   action: 'draft',
   title: '真实需求',
@@ -88,7 +85,6 @@ assert.equal(await a.call({ action: 'submit' }), submitted)
 b.say('Vibe 编辑需求 BOUND-0001')
 await b.connect({ action: 'edit', num: 1 })
 b.say('改标题')
-await b.call({ action: 'search_business', query: '工单' })
 await b.call({ action: 'edit', title: '第二人' })
 await api(root + '/records', {
   kind: 'req',
@@ -136,7 +132,6 @@ const mine = create()
 mine.say('查询我在 Vibe BOUND 提出的需求')
 assert.deepEqual(JSON.parse(await mine.connect({ action: 'mine' })).我提出的需求, [])
 member.say('请生成草稿')
-await member.call({ action: 'search_business', query: '工单' })
 await member.call({
   action: 'draft',
   title: '待撤权',

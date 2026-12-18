@@ -8,7 +8,7 @@
 
 - `GET health` 和 `POST login` 无需会话。其余接口使用登录返回的 HttpOnly Cookie，服务端会话有效期为 12 小时。
 - 写操作使用同源 POST，发送 `X-Vibe: 1`。浏览器同时携带 `X-Vibe-User`，值为当前账号 ID，用于发现其他标签页切换登录的情况。
-- 除二进制上传外，POST 使用 `application/json`，无参数时发送 `{}`。除图谱上传外，JSON 请求体限制 512 KiB。原始文件流见[图片与附件](#图片与附件)。
+- 除二进制上传外，POST 使用 `application/json`，无参数时发送 `{}`。JSON 请求体限制 512 KiB。原始文件流见[图片与附件](#图片与附件)。
 - 服务端统一校验身份与系统权限。可参考[本地测试客户端](../scripts/local-client.mjs)和[示例初始化](../scripts/example.mjs)。请勿在共享脚本中保存登录信息。
 
 ## 接口
@@ -54,7 +54,7 @@
 | primary | bindingId | 将指定绑定设为主仓库 |
 | remove | bindingId | 移除绑定，保留历史。存在其他绑定时须先切换主仓库 |
 
-Git 读写由各仓库校验本机 Git 身份。增删或换绑不影响业务图谱，技术阶段授权按 bindingId 隔离。普通开发登记可选任一有效绑定，每条记录对应一个提交。AI 会话联合分析所有已授权仓库，编码目标为首个获开发授权的绑定。
+Git 读写由各仓库校验本机 Git 身份。增删或换绑不影响企业知识库绑定，技术阶段授权按 bindingId 隔离。普通开发登记可选任一有效绑定，每条记录对应一个提交。AI 会话联合分析所有已授权仓库，编码目标为首个获开发授权的绑定。
 
 管理设置的 repositoryScopes 以绑定 ID 为键，含 directories、design 和 development。两种技术会话的范围接口返回 repositories 数组，每项含 bindingId 和该阶段的 directories，空数组表示未授权。多仓库代码证据的 commits 按授权仓库顺序给出 bindingId 和 sha。每条引用含 bindingId、仓内相对路径 path 和行号 from、to。服务按仓逐项复核授权，拒绝遗漏基线、跨仓借用目录和失效会话。
 
@@ -192,28 +192,7 @@ Git 在当前用户的电脑上运行，远端认证使用个人 Git 凭据。�
 | 429 | 登录失败次数过多，稍后重试 |
 | 500 | 查看对应实例的管理服务日志 |
 
-## 系统知识图谱与需求分析
-
-[本地同步](guide/local-graph-sync.md) · [需求分析](guide/requirement-analysis.md)。下表路径相对 `/vibe/api/systems/{sid}`。所有写操作为 POST。GET me 的每个系统增加 graphOwner、graphDirectoryBinding 及 graphVersion。未绑定时 repo 为 null，未发布或停用时 graphVersion 为 null。
-
-| 路径 | 权限和行为 |
-|---|---|
-| GET graph、graph/jobs、graph/jobs/{id} | 系统成员读取状态、最近 50 个任务或单次任务，不返回原始图谱和工作目录 |
-| graph、graph/owner | 系统管理员提交 ownerId 创建或移交。无需绑定 Git。移交后新管理员须重新配置目录 |
-| graph/enabled、graph/aliases | 系统管理员提交 enabled 启停，或提交 term、aliases 配置同义词 |
-| POST local/graph-directory | 仅桌面指定管理员，action 为 read、check 或 save。check 和 save 提交 directory 绝对路径。save 带 modeRevision，保存后立即同步。路径仅在插件处理 |
-| graph/mode | 知识库管理员提交 mode（固定 local）和当前 modeRevision。本地绑定传随机 UUID binding。任务未结束时禁止换绑。GET graph 返回 mode、modeRevision、directoryBound 和已发布版本来源 versionMode |
-| graph/update | 发布后，任一系统成员可手动发起更新。本地模式仅在保存并检查更新或点击检查更新时执行，结果显示两份图谱中的变更文件数。重复触发返回现有任务，同步期间不重复执行 |
-| graph/cancel、graph/rollback | 知识库管理员操作。回滚需提交 version |
-| graph/search、graph/workflow、graph/rules、graph/related | 需求人员提交 version、base、可选 num 和 query。查询使用业务词，展开使用节点编号。响应包含 hits、warnings、version、ticket |
-| records | 原生需求会话随草稿提交 graph 对象，包含 version 和本轮 tickets。凭据有效期一小时，至少含一次 search。事务内复查登录、角色、维护人、需求基线和生效图谱版本。手工需求可省略 graph |
-| manage/analysis | 传 bindingId 选择仓库，省略时兼容主仓库。管理员配置该仓库的技术阶段目录，使用 design 和 development 分别开通用途。非空 directories 最多 24 项且须提交 deepseek=true。需求会话不读取此范围 |
-
-本地模式使用 me 中仅向管理员返回的 graphDirectoryBinding 匹配本机目录，领取和执行时携带 binding。上传时提交业务图谱、两图一致的 sha 及内容摘要 digest，无需 Git 绑定清单。详见[同步说明](guide/local-graph-sync.md)。
-
-管理员插件沿用登录会话向 `/vibe/api/graph-agent/heartbeat` 与 `claim` 提交 sid。claim 返回 job 或 null。任务中的 lease 是一次性任务租约。同一账号多端登录只有一个进程能领取同一任务。无需注册设备。续租、候选上传、完成、失败分别向 `graph-agent/jobs/{id}/progress`、`upload`、`complete`、`fail` 提交 sid 和 lease，附带相应 stage、graph 与 sha、unchanged 或 reason。图谱上传 JSON 上限 12 MiB，其余 JSON 请求沿用 512 KiB。失去授权或租约失效时不能继续发布。
-
-旧需求表单 analysis、analysis/verify 停止提供模型服务，开启分析功能时返回 410。历史需求文件保留，旧采用凭据无法写入新版本。
+旧版图谱接口与本地同步工作进程已移除。历史需求详情保留 graphVersion。
 
 ## DSH 方案会话
 
@@ -227,17 +206,20 @@ Git 在当前用户的电脑上运行，远端认证使用个人 Git 凭据。�
 
 管理接口 manage/analysis 在非空目录下用 development=true 单独启用开发。开发设计与开发记录沿用 records 和 requestId，增加 developmentSession 对象，包含 scope 与基线 sha。客户端核对实际 Git，服务在事务内重新检查仓库与授权摘要。开发记录要求关联当前开发设计，且两者基线相同。content.git.sha 指向本次本地提交。服务端只保存客户端登记信息，不能证明远端已经收到提交。未带 developmentSession 的手工流程维持原契约。
 
-## 系统知识库
+## 企业知识库
 
 下列接口相对 `/vibe/api/systems/{sid}/`。所有 POST 传当前整数 revision，首次为 0。成员可读状态和验证当前有效连接，管理动作限系统管理员。系统须启用。
 
 | 方法与路径 | 行为 |
 | --- | --- |
-| GET knowledge | 返回 state、revision 和可用状态。仅管理员可见预置 options。空数组表示未授权连接，null 表示配置错误 |
+| GET knowledge | 返回 state、revision 和可用状态。管理员另见 connection（origin、email、hasPassword）及兼容旧版预置 options，不返回密码 |
+| POST manage/knowledge-connect | 管理员提交 revision、origin、email、password。返回可选库 options，每项包含 kb、name、tenant。密码留空仅可复用同系统同地址同邮箱的已存凭据 |
+| POST manage/knowledge-save | 在连接参数上增加 kb，复验目标与混合检索成功后原子保存并更新配置版本。解绑时删除凭据 |
+| POST knowledge/ask | 系统成员提交 revision 和 2 至 256 字 query。检查模型访问许可，返回最多 5 个带标题的 hits。无写入凭证，不创建业务记录 |
 | POST knowledge/check | 固定词验证当前绑定，返回 name、hits、verified，不返回片段和凭据 |
 | POST manage/knowledge-verify | 另传 source，返回验证结果、tenant、kb、preview。不会改变绑定 |
 | POST manage/knowledge-bind | 另传 source 和前一步的 preview。复验目标，成功后新增 active 版本 |
-| POST manage/knowledge-disable | 将 active 变为 disabled，恢复需重新预览并绑定 |
+| POST manage/knowledge-disable | 将 active 变为 disabled，恢复需重新测试并保存 |
 | POST manage/knowledge-unbind | 将 active 或 disabled 变为 unbound |
 
 管理变更按系统串行，版本和审计在同一事务追加。403 表示无权访问，409 表示状态、目标或版本已变化，502 表示远端拒绝、连接失败或协议不符，503 表示连接文件异常，504 表示验证超时。详见[操作说明](guide/administration.md#配置-weknora-知识库)。运行 `npm run test:knowledge` 使用隔离 PostgreSQL 和本地模拟服务检查管理契约。

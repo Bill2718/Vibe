@@ -18,20 +18,20 @@
 
 Vibe 是可独立部署的研发管理系统。浏览器和 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) 插件使用同一套网页、API 和业务数据。打开一条需求，可以查到测试通过的是哪次开发、使用了哪版方案，以及当时约定的交付日期。切换到甘特图，可以对照整个系统的计划和实际进度。
 
-Web 和桌面插件按相同角色权限显示需求、方案、开发和测试入口。Web 可手工办理业务并查看同步进度。使用 DSH 原生会话、本机 Git 或创建知识库时，按页面提示在桌面插件中打开同一系统继续。
+Web 和桌面插件按相同角色权限显示需求、方案、开发和测试入口。Web 可手工办理业务和配置企业知识库。使用 DSH 原生会话或本机 Git 时，按页面提示在桌面插件中打开同一系统继续。
 
 ## 桌面插件下载安装
 
-**[下载精简版桌面插件 ZIP](https://github.com/Bill2718/Vibe/releases/download/v0.5.0-rc.2-offline.10/Vibe-Plugin-0.5.0-rc.2.local-sync.1-universal.zip)** · [SHA256SUMS](https://github.com/Bill2718/Vibe/releases/download/v0.5.0-rc.2-offline.10/SHA256SUMS) · [详细安装与升级说明](docs/plugin-install.md)
+**[下载精简版桌面插件 ZIP](https://github.com/Bill2718/Vibe/releases/download/v0.5.0-rc.2-offline.11/Vibe-Plugin-0.5.0-rc.2.enterprise.1-universal.zip)** · [SHA256SUMS](https://github.com/Bill2718/Vibe/releases/download/v0.5.0-rc.2-offline.11/SHA256SUMS) · [详细安装与升级说明](docs/plugin-install.md)
 
-适用于已部署 [v0.5.0-rc.2-offline.10](https://github.com/Bill2718/Vibe/releases/tag/v0.5.0-rc.2-offline.10) 服务的团队。请先安装 DeepSeek Harness（DSH）桌面版，并向管理员获取服务地址。插件已包含四个 Skills。
+适用于已部署 [v0.5.0-rc.2-offline.11](https://github.com/Bill2718/Vibe/releases/tag/v0.5.0-rc.2-offline.11) 服务的团队。请先安装 DeepSeek Harness（DSH）桌面版，并向管理员获取服务地址。插件已包含四个 Skills。
 
 1. **完整解压** ZIP 到固定目录。安装后请保留整个解压目录。
 2. **添加插件**。打开 DSH 左侧「插件 → 添加插件」，粘贴解压后 `plugin` 子目录的完整路径。选对目录后，应能看到 `package.json`、`host.mjs` 和 `cordis.patch.yml`。
 3. **安装并启用**。点击「安装」，确认插件名称为 `@vibe/workbench`，再点「立即启用」。
 4. **连接服务**。从侧栏打开「Vibe 工作台」，粘贴管理员提供的 HTTP 或 HTTPS 地址，点击「保存并连接」后登录。
 
-系统知识库仅支持[手动同步本地 UA 图谱](docs/guide/local-graph-sync.md)。插件不含 UA 分析引擎。已有系统升级保留已发布版本，管理员配置本地目录后即可检查更新。需要内置分析功能时请使用[封存版本与配套服务](https://github.com/Bill2718/Vibe/releases/tag/v0.5.0-rc.2-offline.9)。
+本版统一使用[企业知识库](docs/guide/enterprise-knowledge.md)。在「系统管理 → 企业知识库」填写 WeKnora 地址、登录邮箱和密码，测试连接后选择已有库。知识问答、需求、方案、开发与测试共用该绑定。知识管理员直接在 WeKnora 维护文档。升级时先部署服务端，再安装同版插件并重新打开会话。
 
 方案与开发独立配置 Git。每个系统可绑定多个 HTTP 或 HTTPS 仓库，并按各仓库授权目录分析代码。详情见[代码仓库配置](docs/git-operations.md)。HTTP 仅限可信内网。
 
@@ -41,7 +41,7 @@ Web 和桌面插件按相同角色权限显示需求、方案、开发和测试�
 
 | 选择 | 获取部署包 |
 | --- | --- |
-| **直接部署 Dist** | [下载服务端离线包 ZIP（Linux AMD64）](https://github.com/Bill2718/Vibe/releases/download/v0.5.0-rc.2-offline.10/Vibe-dist-v0.5.0-rc.2-offline.10-dist-amd64.zip) · [SHA256SUMS](https://github.com/Bill2718/Vibe/releases/download/v0.5.0-rc.2-offline.10/SHA256SUMS) |
+| **直接部署 Dist** | [下载服务端离线包 ZIP（Linux AMD64）](https://github.com/Bill2718/Vibe/releases/download/v0.5.0-rc.2-offline.11/Vibe-dist-v0.5.0-rc.2-offline.11-dist-amd64.zip) · [SHA256SUMS](https://github.com/Bill2718/Vibe/releases/download/v0.5.0-rc.2-offline.11/SHA256SUMS) |
 | **下载源码，自行打包** | [下载 main 源码 ZIP](https://github.com/Bill2718/Vibe/archive/refs/heads/main.zip) 或选择指定版本。在联网构建机解压后进入源码根目录，执行 `bash scripts/package-offline.sh`，取 `output/releases/<标签>/` 中的 ZIP 和校验文件。详见[源码打包](docs/build-dist.md) |
 
 **两种方式共用以下步骤。** 将 ZIP 和校验文件带到内网，按[部署手册](docs/one-click.md)校验并解压到新目录。编辑包内的 [vibe.env](deploy/offline/vibe.env.example)，确认目标集群后在解压目录执行。
@@ -63,13 +63,13 @@ bash deploy.sh
 
 ## 下载和安装
 
-精简版 [v0.5.0-rc.2-offline.10](https://github.com/Bill2718/Vibe/releases/tag/v0.5.0-rc.2-offline.10) 包含配套的服务端和桌面插件。团队只需部署一套共享服务。
+精简版 [v0.5.0-rc.2-offline.11](https://github.com/Bill2718/Vibe/releases/tag/v0.5.0-rc.2-offline.11) 包含配套的服务端和桌面插件。团队只需部署一套共享服务。
 
 | 使用场景 | 下载文件 | 安装说明 |
 | --- | --- | --- |
-| 内网 Kubernetes 服务 | [服务端离线包](https://github.com/Bill2718/Vibe/releases/download/v0.5.0-rc.2-offline.10/Vibe-dist-v0.5.0-rc.2-offline.10-dist-amd64.zip) | [内网离线部署](#内网离线部署) |
-| Docker Compose、二次开发 | [同版源码 ZIP](https://github.com/Bill2718/Vibe/archive/refs/tags/v0.5.0-rc.2-offline.10.zip) | [部署应用和 PostgreSQL](docs/deployment.md#服务器部署) |
-| 员工电脑接入已有服务 | [精简版桌面插件](https://github.com/Bill2718/Vibe/releases/download/v0.5.0-rc.2-offline.10/Vibe-Plugin-0.5.0-rc.2.local-sync.1-universal.zip)，已包含四个 Skills | [下载插件并登录](#桌面插件下载安装) |
+| 内网 Kubernetes 服务 | [服务端离线包](https://github.com/Bill2718/Vibe/releases/download/v0.5.0-rc.2-offline.11/Vibe-dist-v0.5.0-rc.2-offline.11-dist-amd64.zip) | [内网离线部署](#内网离线部署) |
+| Docker Compose、二次开发 | [同版源码 ZIP](https://github.com/Bill2718/Vibe/archive/refs/tags/v0.5.0-rc.2-offline.11.zip) | [部署应用和 PostgreSQL](docs/deployment.md#服务器部署) |
+| 员工电脑接入已有服务 | [精简版桌面插件](https://github.com/Bill2718/Vibe/releases/download/v0.5.0-rc.2-offline.11/Vibe-Plugin-0.5.0-rc.2.enterprise.1-universal.zip)，已包含四个 Skills | [下载插件并登录](#桌面插件下载安装) |
 | 阅读或复用技能 | [四个 Skills 的源码](plugin/skills/) | [技能清单和依赖](plugin/skills/README.md) |
 
 升级时请先备份并更新共享服务，再按[升级说明](docs/plugin-install.md)更新桌面插件。
@@ -104,7 +104,7 @@ npm run demo
 使用 DSH Web 0.2 时，请先在本机按[启动登录说明](docs/deployment.md#dsh-web-代理)完成宿主登录。两个环境分别保存账号、数据库和附件。DSH 使用本机 Git 下载个人副本。空白环境的初始账号在 `.local/access.txt`。停止服务会保留数据。
 
 > [!NOTE]
-> [桌面实测](docs/acceptance/desktop-pilot.md) · [0.5 候选版验收](docs/acceptance/first-delivery.md) · [本地知识库同步](docs/guide/local-graph-sync.md) · [开发交付](docs/guide/code-delivery.md) · [测试会话](docs/guide/testing.md)
+> [桌面实测](docs/acceptance/desktop-pilot.md) · [0.5 候选版验收](docs/acceptance/first-delivery.md) · [企业知识库与问答](docs/guide/enterprise-knowledge.md) · [开发交付](docs/guide/code-delivery.md) · [测试会话](docs/guide/testing.md)
 
 > Vibe 0.5 候选版 面向桌面浏览器和 DSH，手动登记无需模型密钥。开发人员登记真实提交，测试人员记录执行结果。
 
@@ -145,4 +145,4 @@ npm run demo
 
 [在 DSH 原生会话中新建、编辑、查询与提交需求](docs/guide/requirement-session.md)。
 
-[使用系统业务图谱进行 AI 需求分析](docs/guide/requirement-analysis.md)。手工编辑仍可独立使用。
+[使用企业知识库进行 AI 需求分析](docs/guide/requirement-analysis.md)。手工编辑仍可独立使用。

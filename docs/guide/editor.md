@@ -39,4 +39,4 @@
 
 ## 需求分析 Skill
 
-[使用系统业务图谱进行 AI 需求分析](requirement-analysis.md)。手工编辑仍可独立使用。
+[使用企业知识库进行 AI 需求分析](requirement-analysis.md)。手工编辑仍可独立使用。

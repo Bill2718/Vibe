@@ -118,7 +118,7 @@ function shell() {
  </details>${exit}</div></div></header>
  <main aria-label="${menus[s.page] || '账号管理'}">
  <div id="listing"><div class="context"><div class="frame"><div class="identity">${identity}</div>
- <div id="metrics"></div><div id="adminTools"></div></div></div>
+ <div id="metrics"></div>${a?.enabled ? button('知识问答', 'knowledgeAsk') : ''}<div id="adminTools"></div></div></div>
  <div id="workspace" class="frame"></div></div>
  <div id="reader" hidden></div></main>`
   const current = $('[data-action=nav].active')
@@ -247,17 +247,29 @@ const actions = {
     s.tab = 'profile'
     await s.refresh()
   },
-  manualRequirement: (_id, button) => actions.startFirstRequirement('manual', button),
-  startFirstRequirement: async (mode, button) => {
-    if (!can('req') || !s.system?.graphVersion) throw new Error('请先完成系统初始化')
-    if (mode !== 'manual' && !s.nativeSessions) return desktopGuide('AI 新建需求', '需求管理')
-    resetTime()
-    s.page = 'req'
-    s.view = 'results'
-    s.filter = null
-    await s.refresh()
-    if (mode !== 'manual') await docActions.aiReq('0', button)
-    else await docActions.edit('req:0')
+  knowledgeAsk: async (_id, btn) => {
+    const sid = s.system.id
+    btn.disabled = true
+    try {
+      const kb = await api(route('knowledge'))
+      if (!btn.isConnected || sid !== s.system?.id) return
+      if (kb.state !== 'active') throw Error(can('admin') ? '请先在「系统管理 → 企业知识库」绑定知识库' : '请联系管理员配置企业知识库')
+      if (!kb.available) throw Error('企业知识库连接不可用，请联系管理员验证连接')
+      if (!kb.model) throw Error('该知识库仅限人工查阅，无法使用 DSH 知识问答')
+      if (!s.nativeSessions) return desktopGuide('知识问答', '系统工作台')
+      const {root,id,prompt} = await api('knowledge-session',{sid})
+      if (!btn.isConnected || sid !== s.system?.id) return
+      await new Promise((resolve,reject) => {
+        const channel = new MessageChannel()
+        const timer = setTimeout(() => { channel.port1.close(); reject(Error('DSH 未响应，请检查插件版本')) },30000)
+        channel.port1.onmessage = ({data}) => {
+          clearTimeout(timer)
+          channel.port1.close()
+          data.error ? reject(Error(data.error)) : resolve(data)
+        }
+        parent.postMessage({type:'vibe-requirement',action:'open',root,id,prompt},location.origin,[channel.port2])
+      })
+    } finally { btn.disabled = false }
   },
   password: () =>
     modal(

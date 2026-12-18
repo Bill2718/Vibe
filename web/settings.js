@@ -15,7 +15,6 @@ import {
   table,
   date,
 } from './ui.js'
-import { mountSystemGraph } from './system-graph.js'
 import { current, timeLine, dateFields, readChange, status } from './time-fields.js'
 const manage = (act, v) => api(route('manage/' + act), v)
 const line = (key, value) =>
@@ -24,7 +23,7 @@ const title = (text, action = '') => '<div class="between"><h2>' + text + '</h2>
 let selectedRepo
 const repositories = () => s.settings?.repos ?? s.system.repos ?? []
 const currentRepo = () => repositories().find(r => r.bindingId === selectedRepo) ?? repositories()[0]
-const resetWarning = '<p>仓库变更不影响系统知识库。新增和换绑的仓库需单独授权 AI 分析。</p>'
+const resetWarning = '<p>仓库变更不影响企业知识库。新增和换绑的仓库需单独授权 AI 分析。</p>'
 const selectedScope = () => s.settings.repositoryScopes[currentRepo().bindingId] ?? {}
 function showLocalCopy(container, copy) {
   container.innerHTML = copy?.path
@@ -67,8 +66,9 @@ export function settings() {
   const a = s.system,
     p = s.settings
   if (s.user.root) $('#adminTools').innerHTML = button('新建系统', 'newSystem', '', 'primary')
-  const tabs = { profile: '系统档案', git: '代码仓库', graph: '系统知识库', knowledge: '企业文档知识库', members: '成员与角色' }
-  const tab = p || ['git', 'graph', 'knowledge'].includes(s.tab) ? s.tab || 'profile' : 'profile'
+  const tabs = { profile: '系统档案', git: '代码仓库', knowledge: '企业知识库', members: '成员与角色' }
+  const requested = s.tab === 'graph' ? 'knowledge' : s.tab
+  const tab = p || ['git', 'knowledge'].includes(requested) ? requested || 'profile' : 'profile'
   let html =
     a.enabled || p
       ? '<div class="segment settings-tabs">' +
@@ -96,9 +96,6 @@ export function settings() {
           '</div></div>'
         : '') +
       '</section>'
-    if (a.enabled && (p || a.graphOwner)) {
-      html += '<section class="block" id="system-setup" aria-live="polite">正在读取初始化进度…</section>'
-    }
     if (p) {
       html +=
         '<section class="block">' +
@@ -133,7 +130,7 @@ export function settings() {
         (a.enabled && p ? '<div class="tools">' + button('重新绑定', 'bind') +
           (!primary ? button('设为主仓库', 'makePrimary') : '') +
           (!primary || repos.length === 1 ? button('移除仓库', 'removeRepo', '', 'link danger') : '') + '</div>' : '') +
-        '<p class="muted">本地知识库同步无需绑定仓库。AI 方案和开发设计会同时检索各仓库在对应阶段获授权的目录。</p>' +
+        '<p class="muted">企业知识库独立于仓库配置。AI 方案和开发设计会同时检索各仓库在对应阶段获授权的目录。</p>' +
         (s.analysisEnabled && a.enabled && p
           ? title('AI 代码外发范围', button('配置技术阶段授权', 'analysisScope', '', 'soft')) +
             line('当前仓库 · 方案设计', selectedScope().design ? selectedScope().directories.join('、') : '未授权') +
@@ -160,11 +157,8 @@ export function settings() {
           a.enabled && p ? button('绑定仓库', 'bind', '', 'primary') : '',
         )
   }
-  if (tab === 'graph') {
-    html += '<section class="block" id="system-graph" aria-live="polite">正在读取系统知识库…</section>'
-  }
   if (tab === 'knowledge') {
-    html += '<section class="block" id="knowledge" aria-live="polite">正在读取知识库配置…</section>'
+    html += '<div class="knowledge-layout"><section class="block" id="knowledge">正在读取知识库配置…</section></div>'
   }
   if (tab === 'members') {
     html +=
@@ -193,8 +187,6 @@ export function settings() {
       )
   }
   $('#workspace').innerHTML = '<div class="settings">' + html + '</div>'
-  if ($('#system-graph')) void mountSystemGraph($('#system-graph'))
-  if ($('#system-setup')) void mountSystemGraph($('#system-setup'), { setup: true })
   if ($('#knowledge')) void knowledgePanel($('#knowledge'), !!p)
   if ($('#repo-select')) $('#repo-select').onchange = e => {
     selectedRepo = e.target.value
@@ -256,7 +248,7 @@ function editRepo(r) {
   return modal(
     r ? '重新绑定' : repositories().length ? '添加仓库' : '绑定仓库',
     field('仓库名称', 'name', r?.name, 'maxlength="80" placeholder="如前端、后端、订单模块"') +
-      field('仓库地址', 'source', r?.source, 'required type="url" maxlength="1000" placeholder="http://git.example.com/team/project.git"') +
+      field('仓库地址', 'source', r?.source, 'required maxlength="500" type="url" maxlength="1000" placeholder="http://git.example.com/team/project.git"') +
       field('分支', 'branch', r?.branch || 'main', 'required maxlength="160"') +
       '<p class="muted">支持 HTTP 和 HTTPS。HTTP 明文传输代码和凭据，仅限可信网络。请勿在地址中填写账号或令牌。成员使用个人 Git 凭据访问，读写权限由 Git 仓库管理。</p>' +
       (repositories().length ? resetWarning : ''),
@@ -467,85 +459,161 @@ async function knowledgePanel(panel, admin) {
     return
   }
   if (!panel.isConnected) return
-  const { state, revision, options } = k
+  const { state, revision, connection } = k
   const bound = state !== 'unbound'
   const active = state === 'active'
-  const selected = options?.some(x => x.source === k.source) ? k.source : options?.[0]?.source
   const tool = (id, label, cls = 'soft') =>
-    '<button type="button" class="' + cls + '" id="kb-' + id + '">' + label + '</button>'
+    '<button type="button" class="' + cls + '" id="kb-' + id + '">' + esc(label) + '</button>'
   panel.innerHTML =
-    title('WeKnora 知识库') +
+    title('企业知识库') +
     line('绑定状态', active ? '已绑定' : bound ? '已停用' : '未绑定') +
     (bound
-      ? line('知识库', k.name || '来源不可用，请联系系统管理员') +
-        (admin ? line('连接配置', k.source) + line('租户 ID', k.tenant) + line('知识库 ID', k.kb) : '') +
-        line('授权方式', '系统成员共享 · 只读') +
+      ? '<div id="kb-current">' + line('知识库', k.name || '来源不可用，请联系系统管理员') + '</div>' +
         line('知识库使用', k.model ? '允许模型参考知识片段' : '仅限人工查阅') +
-        line('绑定验证时间', date(k.verified, true))
-      : '<p class="muted">知识库为可选配置。未绑定时，各阶段可照常使用。</p>') +
+        '<div id="kb-verified">' + line('最近验证', k.verified ? date(k.verified, true) : '暂无记录') + '</div>'
+      : '<p class="muted">配置 WeKnora 后，系统成员可以在各业务阶段检索知识。</p>') +
     '<div class="tools">' +
-    (active && k.available ? tool('check', '验证连接') : '') +
-    (admin && active ? tool('disable', '停用知识库') : '') +
+    (active ? tool('check', '验证连接') : '') +
     (admin && bound ? tool('unbind', '解除绑定', 'link danger') : '') +
     '</div><p id="kb-status" role="status"></p>'
   const status = $('#kb-status', panel)
-  async function probe(btn, path, body) {
+  async function probe(btn, path, body, message, feedback = status) {
     btn.disabled = true
-    status.textContent = '正在读取库信息并验证检索…'
+    feedback.className = 'muted'
+    feedback.textContent = '正在连接 WeKnora…'
     try {
       const r = await api(root + path, body)
       if (!panel.isConnected) return
-      status.className = 'muted'
-      status.textContent = r.name + ' · 连接正常 · ' + (r.hits ? '检索成功' : '检索成功，暂无命中') +
-        ' · ' + date(r.verified, true)
+      feedback.textContent = message
       return r
     } catch (err) {
-      status.className = 'error'
-      status.textContent = err.message
+      if (!panel.isConnected) return
+      feedback.className = 'error'
+      feedback.textContent = err.message
     } finally {
       btn.disabled = false
     }
   }
   const check = $('#kb-check', panel)
-  if (check) check.onclick = () => probe(check, 'knowledge/check', { revision })
-  if (!admin) return
-  for (const action of ['disable', 'unbind']) {
-    const btn = $('#kb-' + action, panel)
-    if (btn) btn.onclick = () => modal(btn.textContent,
-      '<p>' + (action === 'disable' ? '暂停访问，恢复时需重新验证。' : '将移除当前系统的绑定，保留历史记录。') +
-      '此操作不会删除 WeKnora 中的文档，也不会影响其他系统。</p>', btn.textContent,
-      async () => {
-        await api(root + 'manage/knowledge-' + action, { revision })
-        return action === 'disable' ? '知识库已停用' : '已解除绑定'
-      }, { destructive: true })
+  if (check) check.onclick = async () => {
+    const result = await probe(check, 'knowledge/check', { revision }, '连接正常，检索接口可用。')
+    if (!result) return
+    $('#kb-current', panel).innerHTML = line('知识库', result.name)
+    $('#kb-verified', panel).innerHTML = line('最近验证', date(result.verified, true))
   }
+  if (!admin) return
+  const unbind = $('#kb-unbind', panel)
+  if (unbind) unbind.onclick = () => modal('解除绑定',
+    '<p>将移除当前系统的知识库绑定，保留历史记录及 WeKnora 中的文档。</p>', '解除绑定',
+    async () => {
+      await api(root + 'manage/knowledge-unbind', { revision })
+      return '已解除绑定'
+    }, { destructive: true })
+
   const setup = document.createElement('section')
   setup.className = 'block knowledge-setup'
   panel.after(setup)
-  setup.innerHTML = title(active ? '更换知识库' : bound ? '恢复或更换知识库' : '绑定知识库') +
-    (options?.length
-      ? '<label>可用连接<select>' + options.map(x => option(x.source, x.source, selected)).join('') +
-        '</select></label><p class="muted">仅可选择运维已授权给本系统的共享库。验证时仅发送固定测试词。</p>' +
-        tool('verify', '验证并预览', 'primary')
-      : '<p class="muted">' + (options === null ? '连接配置异常，请联系运维检查配置文件。' :
-        '暂无可用连接。请联系运维为本系统配置 WeKnora 只读连接，系统 ID 为 ' + s.system.id + '。') + '</p>')
-  const verify = $('#kb-verify', setup)
-  if (!verify) return
-  const select = $('select', setup)
-  verify.onclick = async () => {
-    const x = options.find(item => item.source === select.value)
-    const body = { source: x.source, revision }
-    select.disabled = true
-    const r = await probe(verify, 'manage/knowledge-verify', body)
-    select.disabled = false
+  setup.innerHTML = title(bound ? '修改连接配置' : '连接 WeKnora') +
+    '<p class="muted">填写服务地址和账号，测试连接后从列表中选择知识库。</p>' +
+    '<form id="knowledge-connect-form">' +
+    field('服务器地址', 'origin', connection?.origin || '', 'required maxlength="500" type="url" placeholder="https://weknora.example.com"') +
+    field('登录用户（邮箱）', 'email', connection?.email || '', 'required maxlength="254" type="email" autocomplete="username"') +
+    field('登录密码', 'password', '', 'type="password" maxlength="4096" autocomplete="current-password" ' +
+      (connection?.hasPassword ? 'placeholder="留空使用已保存密码"' : 'required')) +
+    '<div class="tools">' + tool('connect', '测试连接', 'primary') + '</div>' +
+    '<p id="kb-feedback" role="status"></p>' +
+    '<div id="kb-options" hidden><label>选择知识库<select name="kb" required></select></label>' +
+    '<p class="muted">该库将供本系统所有成员查询，命中片段可发送给 DSH 模型。请确认共享范围。</p>' +
+    '<div class="tools"><button id="kb-save" class="primary" type="submit">保存配置</button></div></div>' +
+    '</form>'
+  const form = $('#knowledge-connect-form', setup)
+  const options = $('#kb-options', setup)
+  const select = $('select', options)
+  const connect = $('#kb-connect', setup)
+  const save = $('#kb-save', setup)
+  const feedback = $('#kb-feedback', setup)
+  const password = form.elements.password
+  let verifiedBody
+  let generation = 0
+  function credentials() {
+    return { revision, origin: form.elements.origin.value.trim(), email: form.elements.email.value.trim(),
+      password: password.value }
+  }
+  function sameAccount(body) {
+    try {
+      return connection?.hasPassword && new URL(body.origin).origin === connection.origin && body.email === connection.email
+    } catch { return false }
+  }
+  function invalidate() {
+    generation++
+    verifiedBody = undefined
+    options.hidden = true
+    select.required = false
+    save.disabled = true
+    feedback.textContent = ''
+    password.required = !sameAccount(credentials())
+    password.placeholder = password.required ? '请输入登录密码' : '留空使用已保存密码'
+    const marker = password.parentElement.querySelector('.required')
+    if (marker) marker.hidden = !password.required
+  }
+  if (connection?.hasPassword) password.insertAdjacentHTML('beforebegin', '<span aria-hidden="true" class="required">*</span>')
+  invalidate()
+  for (const input of form.querySelectorAll('input')) {
+    input.oninput = invalidate
+    input.onkeydown = e => {
+      if (e.key !== 'Enter' || e.isComposing) return
+      e.preventDefault()
+      connect.click()
+    }
+  }
+  select.onchange = () => { save.disabled = !select.value }
+  connect.onclick = async () => {
+    invalidate()
+    if (!form.reportValidity()) return
+    const body = credentials()
+    const request = generation
+    const r = await probe(connect, 'manage/knowledge-connect', body, '', feedback)
+    if (request !== generation || JSON.stringify(credentials()) !== JSON.stringify(body)) {
+      invalidate()
+      feedback.className = 'muted'
+      feedback.textContent = '连接信息已修改，请重新测试连接。'
+      return
+    }
     if (!r) return
-    modal('确认知识库绑定', line('知识库', r.name) + line('租户 ID', r.tenant) +
-      line('知识库 ID', r.kb) +
-      line('知识库使用', r.model ? '允许模型参考知识片段' : '仅限人工查阅') + line('只读检索', r.hits ? '成功' : '成功，暂无命中') +
-      '<p>请确认此库允许本系统所有成员查阅。' + (bound ? '保存后将替换当前配置。' : '') + '</p>',
-      '保存绑定', async () => {
-        await api(root + 'manage/knowledge-bind', { ...body, preview: r.preview })
-        return '知识库已绑定'
-      }, { pending: '正在复验并保存…' })
+    if (!r.options?.length) {
+      feedback.textContent = '连接成功，当前账号没有可访问的知识库。请检查 WeKnora 中的共享权限。'
+      return
+    }
+    verifiedBody = body
+    const current = sameAccount(body) && r.options.some(x => x.kb === k.kb) ? k.kb : ''
+    const counts = new Map()
+    for (const x of r.options) counts.set(x.name, (counts.get(x.name) || 0) + 1)
+    select.innerHTML = '<option value="" disabled>请选择知识库</option>' +
+      r.options.map(x => option(x.kb, counts.get(x.name) > 1 ? x.name + '（' + x.kb + '）' : x.name, current)).join('')
+    select.value = current
+    select.required = true
+    save.disabled = !current
+    options.hidden = false
+    feedback.textContent = '连接成功，可选 ' + r.options.length + ' 个知识库。保存后生效。'
+    select.focus()
+  }
+  form.onsubmit = async e => {
+    e.preventDefault()
+    if (!verifiedBody) return connect.click()
+    if (save.disabled || !select.value) return
+    if (JSON.stringify(credentials()) !== JSON.stringify(verifiedBody)) return connect.click()
+    form.inert = true
+    try {
+      const result = await probe(save, 'manage/knowledge-save',
+        { ...verifiedBody, kb: select.value }, '知识库已绑定', feedback)
+      if (result && panel.isConnected) {
+        password.value = ''
+        verifiedBody = undefined
+        await s.refresh('知识库已绑定')
+        notify('知识库已绑定')
+      }
+    } finally {
+      form.inert = false
+    }
   }
 }

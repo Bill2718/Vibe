@@ -1,4 +1,3 @@
-import { graphReview, linkGraph } from './graphs.ts'
 import { current } from './knowledge.ts'
 import { prepareReview, reviewSchema } from './record-knowledge.ts'
 import { fingerprint, receipt } from './receipts.ts'
@@ -90,7 +89,7 @@ const envelope = z.object({
     .optional(),
   designAnalysis: z.uuid().optional(),
   analysis: z.uuid().optional(),
-  graph: graphReview.optional(),
+  graph: z.never().optional(), // Reject obsolete clients instead of silently losing their evidence.
   knowledge: reviewSchema.optional(),
   kind: z.enum(['req', 'design', 'devDesign', 'dev', 'test']),
   num: id.optional(),
@@ -203,7 +202,6 @@ export async function record(sid: number, uid: number, input: unknown, token: st
     check(binding.state === 'active' ? knowledge?.revision === binding.revision : !knowledge,
       '请先核对当前系统的知识参考，配置变更后需重新打开编辑器', 409)
     check(!e.analysis,'请使用新版 DSH 需求会话',409)
-    check(!e.graph || kind==='req','知识图谱仅用于需求分析',400)
     if (e.designAnalysis) check(kind === 'design' && analysisEnabled, '方案分析不可用', 400)
     let designEvidence: unknown = e.designAnalysis
       ? await (
@@ -345,7 +343,6 @@ export async function record(sid: number, uid: number, input: unknown, token: st
       'INSERT INTO record_knowledge(record,sid,revision,review) VALUES($1,$2,$3,$4)',
       [row.id, sid, knowledge.revision, knowledge])
     if (designEvidence) await c.query('INSERT INTO design_evidence VALUES($1,$2)', [row.id, designEvidence])
-    if (e.graph) await linkGraph(c,sid,uid,token,e.num,e.base,row.id,e.graph)
     await publishFiles(c, sid, uid, kind, row.id, files)
     await linkTime(c, sid, uid, system, stage, num!, row.id, !e.num, e.timing)
     if (key)
