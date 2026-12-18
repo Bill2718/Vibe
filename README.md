@@ -35,6 +35,16 @@ Web 和桌面插件按相同角色权限显示需求、方案、开发和测试�
 
 方案与开发独立配置 Git。每个系统可绑定多个 HTTP 或 HTTPS 仓库，并按各仓库授权目录分析代码。详情见[代码仓库配置](docs/git-operations.md)。HTTP 仅限可信内网。
 
+## Windows 一键打包服务端
+
+**[下载 Windows 一键打包工具 ZIP](https://github.com/Bill2718/Vibe/releases/download/v0.5.0-rc.2-offline.11/Vibe-Windows-Dist-Toolkit.zip)** · [工具校验文件](https://github.com/Bill2718/Vibe/releases/download/v0.5.0-rc.2-offline.11/Vibe-Windows-Dist-Toolkit.zip.sha256) · [配套源码 ZIP](https://github.com/Bill2718/Vibe/archive/refs/tags/v0.5.0-rc.2-offline.11.zip) · [详细说明](docs/windows-dist.md)
+
+1. 在 Windows 10/11 上安装 Node.js 24 LTS，确认系统有 `tar.exe`，预留至少 1 GB 临时空间。打包无需 Docker、Helm 或 Jenkins。
+2. 将工具 ZIP 解压到已有的 `offline.11` 源码根目录，保留子目录。确认 `build-dist.cmd` 和 `package.json` 在同一层。工具已附带 Linux AMD64 基础包，保留 `.local` 下的 ZIP 原样即可。
+3. 保存改动后双击 `build-dist.cmd`，或在根目录执行 `node scripts/package-windows.mjs`。将 `output/releases/local-时间戳/` 中的服务端 ZIP 和 `SHA256SUMS` 一起交付。
+
+日常修改 `server` 和 `web` 可离线打包。改动 `editor` 源码后先执行 `npm.cmd ci`。依赖或部署模板变化时需[完整构建](docs/build-dist.md)。工具仅打包服务端，部署仍按下方 Linux 流程执行。
+
 ## 内网离线部署
 
 面向 Linux AMD64 的 Kubernetes / Rancher。准备好 Harbor、企业 Nginx 基础镜像、外置 PostgreSQL、NFS 和 HTTPS Ingress。当前为预发布版。

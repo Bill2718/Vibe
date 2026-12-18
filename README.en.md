@@ -27,6 +27,16 @@ For either path, [verify and extract the package](docs/one-click.md), edit `vibe
 
 This release uses a single [WeKnora connection per system](docs/guide/enterprise-knowledge.md) for Q&A, requirements, design, development and testing. Enter the server URL, email and password, test the connection and select an existing library. Maintain documents directly in WeKnora. Reopen existing DSH sessions after upgrading both components.
 
+## Package the server on Windows
+
+**[Windows one-click Dist toolkit](https://github.com/Bill2718/Vibe/releases/download/v0.5.0-rc.2-offline.11/Vibe-Windows-Dist-Toolkit.zip)** · [Toolkit SHA-256](https://github.com/Bill2718/Vibe/releases/download/v0.5.0-rc.2-offline.11/Vibe-Windows-Dist-Toolkit.zip.sha256) · [Matching source ZIP](https://github.com/Bill2718/Vibe/archive/refs/tags/v0.5.0-rc.2-offline.11.zip)
+
+1. Install Node.js 24 LTS on Windows 10/11 with the built-in `tar.exe` and at least 1 GB of free space. Packaging requires no Docker, Helm or Jenkins.
+2. Extract the toolkit into your existing `offline.11` source directory. Keep `build-dist.cmd` beside `package.json` and the bundled Linux AMD64 ZIP intact inside `.local`.
+3. Save your changes and double-click `build-dist.cmd` or run `node scripts/package-windows.mjs`. Deliver the server ZIP and `SHA256SUMS` from `output/releases/local-<timestamp>/` together.
+
+Changes under `server` and `web` can be packaged offline. Run `npm.cmd ci` first after editing `editor`. Dependency or deployment template changes require a [full build](docs/build-dist.md). This toolkit packages the server only. Deployment still runs on Linux.
+
 ## Quick start
 
 The desktop package excludes the UA analysis runtime. The [archived build](https://github.com/Bill2718/Vibe/releases/tag/v0.5.0-rc.2-offline.9) includes it. Upgrade the server and plugin together.
