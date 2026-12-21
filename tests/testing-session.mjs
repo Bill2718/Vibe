@@ -6,22 +6,18 @@ import { join } from 'node:path'
 import { executeTesting } from '../plugin/testing-execution.mjs'
 import { registerTesting, validateTestingDraft } from '../plugin/testing-session.mjs'
 
-const task = { record: 5, sha: 'a'.repeat(40), round: { id: 'round', hits: [{ ref: 'K1' }] } }
+const task = { record: 5, sha: 'a'.repeat(40) }
 const args = {
   action: 'report',
   cases: [['TC-01 仅本人', '撤回', '不允许', '成功拒绝', '通过', '页面提示无权']],
   environment: '隔离环境',
   issues: '无',
-  refs: [['K1']],
+  citations: [{title:'撤回规则',location:'TC-01'}],
 }
 assert.throws(() => validateTestingDraft(task, args), /核对交付/)
-assert.throws(
-  () => validateTestingDraft({ ...task, verified: true }, { ...args, refs: [['K2']] }),
-  /知识引用/,
-)
 const draft = validateTestingDraft({ ...task, verified: true }, args)
 assert.equal(draft.devId, 5)
-assert.equal(draft.round, 'round')
+assert.equal(draft.round, undefined)
 assert.deepEqual(draft.cases, args.cases)
 
 // Aggregate execution counts cannot be reused as individual business observations.
@@ -34,7 +30,7 @@ assert.deepEqual(draft.cases, args.cases)
     messagesOf: session => session.events, utterance: message => message
   })
   const session = {id:'test', events:['确认运行测试']}
-  const report = { ...args, refs: undefined }
+  const report = { ...args }
   const save = async () => JSON.parse(await tool.execute(report, {agent:{session}}))
   assert.equal((await save()).saved, false)
   assert.equal(state.report, undefined)

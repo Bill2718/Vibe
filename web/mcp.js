@@ -81,7 +81,7 @@ export const mcpActions = {
       for (const btn of all('[data-remove-entry]', form)) btn.disabled = rows.length === 1
       ack.checked = false
     }
-    form.addEventListener('input', (e) => { if (e.target !== ack) ack.checked = false })
+    form.addEventListener('input', (e) => { if (e.target !== ack) ack.checked = false }, { capture: true })
     form.addEventListener('click', (e) => {
       if (e.target === add) {
         $('.mcp-entries', form).insertAdjacentHTML('beforeend', row())

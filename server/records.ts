@@ -138,33 +138,6 @@ const forms = {
     result: z.enum(['通过', '未通过', '未完成']),
   }),
 }
-// Match only the first cell of a real test row, never a TC mentioned in prose or evidence.
-function checkTestLinks(content: Record<string, unknown>, review: z.infer<typeof reviewSchema>) {
-  const links = new Set(review.decisions.flatMap(d => d.cases ?? []))
-  if (!links.size) return
-  const seen = new Set<string>()
-  function row(name: string) {
-    const key = /^TC-[0-9]{1,6}(?![a-zA-Z0-9_-])/.exec(name.trim())?.[0]
-    if (!key) return
-    check(!seen.has(key), '测试项编号重复', 400)
-    seen.add(key)
-  }
-  type Text = { text?: string; content?: Text[] }
-  type Block = { type: string; content?: { rows?: { cells: { content: Text[] }[] }[] }; children?: Block[] }
-  const plain = (runs: Text[]): string => runs.map(t => t.text ?? plain(t.content ?? [])).join('')
-  function visit(blocks: Block[]) {
-    for (const b of blocks) {
-      if (b.type === 'table') for (const r of b.content?.rows ?? []) {
-        if (r.cells.length === 5) row(plain(r.cells[0].content))
-      }
-      if (b.children) visit(b.children)
-    }
-  }
-  visit((content.doc as { blocks?: Block[] })?.blocks ?? [])
-  for (const item of (content.cases ?? []) as {scene: string}[]) row(item.scene)
-  check([...links].every(id => seen.has(id)), '关联的测试项已删除或编号不匹配，请重新核对', 400)
-}
-
 export async function record(sid: number, uid: number, input: unknown, token: string, runId?:string) {
   const {managed,stageProof,...request}=z.object({managed:proof.optional(),stageProof:stageSchema.optional()}).passthrough().parse(input)
   check(runId===managed?.runId,'请通过对应的需求运行提交',400)
@@ -209,12 +182,9 @@ export async function record(sid: number, uid: number, input: unknown, token: st
       })
       if (saved) return saved
     }
-    if (kind === 'test') checkTestLinks(content, e.knowledge)
-    const sha = kind === 'dev' ? e.developmentSession?.sha ?? String(content.sha) : undefined
     knowledge = await prepareReview(
-      { sid, uid, stage: kind, parent: e.parent, num: e.num, base: e.base, requestId: managed?.searchId ?? key, sha, runId },
+      { sid, uid, stage: kind },
       e.knowledge,
-      !!managed || (kind === 'dev' && !!e.developmentSession),
     )
   }
   return transaction(async (c) => {
@@ -237,7 +207,7 @@ export async function record(sid: number, uid: number, input: unknown, token: st
     if (knowledge) check(knowledge.policyRevision === (await policy(c, sid, kind)).revision,
       '知识策略已变化，请重新检索', 409)
     const binding = await current(c, sid)
-    check(binding.state === 'active' ? knowledge?.revision === binding.revision : !knowledge,
+    check(!knowledge || (binding.state === 'active' && knowledge.revision === binding.revision),
       '请先核对当前系统的知识参考，配置变更后需重新打开编辑器', 409)
     check(!e.analysis,'请使用新版 DSH 需求会话',409)
     if (e.designAnalysis) check(kind === 'design' && analysisEnabled, '方案分析不可用', 400)

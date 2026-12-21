@@ -16,7 +16,7 @@
 | 核对配置、手工执行 Helm 或排障 | [配置模板](../deploy/offline/vibe.env.example) · [手动部署](dist-deployment.md) · [生产 YAML](../deploy/examples/vibe-dist-prod.example.yaml) |
 | 维护版本和可选交付物 | [发布验收与补丁](../CONTRIBUTING.md#服务端离线发布) · [导入成品镜像](offline-nginx.md) |
 | 其他运行环境 | [Docker Compose 与 DSH](deployment.md) · [联网构建 Node 镜像](kubernetes-from-clone.md) · [旧版 K8s 镜像包](kubernetes.md) |
-| 数据与运维 | [迁移和交接](migrations.md) · [Git 任务](git-operations.md) · [企业知识库与问答](guide/enterprise-knowledge.md) · [看板读取](queries.md) |
+| 数据与运维 | [迁移和交接](migrations.md) · [Git 任务](git-operations.md) · [企业知识库与问答](guide/enterprise-knowledge.md) · [双插件验收](acceptance/dual-knowledge.md) · [看板读取](queries.md) |
 
 ## 使用工作台
 
@@ -30,7 +30,7 @@
 | 从 DSH 会话新建需求、局部修订、查询和提交 | [需求会话](guide/requirement-session.md) |
 | 写需求、编辑测试项表格、粘贴截图或上传文件 | [文档与附件](guide/editor.md) |
 | 在 DSH 中结合指定需求、知识库和个人 Git 副本提交方案 | [方案会话](guide/design-session.md) |
-| 在表单中核对知识参考，生成和检查五章方案 | [方案设计助手](guide/design-analysis.md) |
+| 在表单中生成和检查五章方案 | [方案设计助手](guide/design-analysis.md) |
 | 在 DSH 中起草开发设计、编码、自测、提交并登记 | [开发会话](guide/development-session.md) |
 | 从方案编写详细技术设计，确认设计后自动规划、编码和自测 | [代码开发助手](guide/development.md) |
 | 结合文档和代码设计测试项、执行测试与回填报告 | [系统测试助手](guide/testing.md) |

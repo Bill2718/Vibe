@@ -227,9 +227,9 @@ export function installQueries(api: express.Router) {
         if (!row.graphVersion) delete row.graphVersion
         if (!row.knowledge) delete row.knowledge
         else {
-          const { status, revision, policyRevision, reason, references, prior, requirementPrior, developmentPrior, codingPrior } = row.knowledge
-          row.knowledge = { status, revision, policyRevision, reason, prior, requirementPrior, developmentPrior, codingPrior, references: references.map(
-            ({ ref, target, note, cases }: Record<string, unknown>) => ({ ref, target, note, cases })) }
+          const { name, status, revision, policyRevision, reason, references, prior, requirementPrior, developmentPrior, codingPrior, citations } = row.knowledge
+          row.knowledge = { name, status, revision, policyRevision, reason, prior, requirementPrior, developmentPrior, codingPrior, citations, references: references.map(
+            ({ ref, target, note, cases, title, document, chunk, location, usage }: Record<string, unknown>) => ({ ref, target, note, cases, title, document, chunk, location, usage })) }
         }
         return row
       }),

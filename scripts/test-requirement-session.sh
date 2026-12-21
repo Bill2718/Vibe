@@ -1,6 +1,7 @@
 #!/bin/bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
+if [[ ${1:-} == qa ]]; then exec bash scripts/test-dual-knowledge.sh; fi
 unset VIBE_DATABASE_URL VIBE_BIND VIBE_PUBLIC_ORIGIN VIBE_TRUST_GATEWAY VIBE_ANALYSIS
 unset VIBE_SESSIONS
 export VIBE_PORT=4987 VIBE_WEB_PORT=4986
@@ -22,9 +23,5 @@ VIBE_HOME="$VIBE_HOME/second" VIBE_PORT="$VIBE_SECOND_PORT" bash scripts/start-w
 export DSH_HOME="$VIBE_HOME/dsh"
 cp -R "$DSH_HOME/profiles/web" "$DSH_HOME/profiles/desktop"
 sed -i '' 's/dsh-profile-web/dsh-profile-desktop/' "$DSH_HOME/profiles/desktop/package.json"
-if [[ ${1:-} == qa ]]; then
-  node tests/knowledge-qa-desktop.mjs
-  exit
-fi
 node tests/requirement-session-desktop.mjs
 node tests/requirement-session-guards.mjs

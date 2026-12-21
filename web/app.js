@@ -285,11 +285,7 @@ const actions = {
     const sid = s.system.id
     btn.disabled = true
     try {
-      const kb = await api(route('knowledge'))
-      if (!btn.isConnected || sid !== s.system?.id) return
-      if (kb.state !== 'active') throw Error(can('admin') ? '请先在「系统管理 → 企业知识库」绑定知识库' : '请联系管理员配置企业知识库')
-      if (!kb.available) throw Error('企业知识库连接不可用，请联系管理员验证连接')
-      if (!kb.model) throw Error('该知识库仅限人工查阅，无法使用 DSH 知识问答')
+      if (!s.system.knowledgeName) throw Error(can('admin') ? '请先在「系统管理 → 企业知识库」配置知识库名称' : '请联系管理员配置企业知识库')
       const qa = await api(route('policies/qa'))
       if (!btn.isConnected || sid !== s.system?.id) return
       if (!qa.config.allowModel) throw Error('本系统已暂停知识问答，请联系系统管理员')

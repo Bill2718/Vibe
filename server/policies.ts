@@ -37,6 +37,7 @@ function defaults(stage: Entry) {
   })
 }
 const initial = new Map(entries.options.map((stage) => [stage, defaults(stage)]))
+export const knowledgeDefaults = Object.fromEntries(entries.options.map(stage => [stage, defaults(stage).allowModel]))
 function resolve(stage: Entry, row?: { revision: number; config: unknown }) {
   const config = row ? schemas[stage].strip().parse(row.config) : initial.get(stage)!
   return {
@@ -86,7 +87,7 @@ export function installPolicies(api: Router) {
             stage,
             rows.find((r) => r.stage === stage),
           ),
-          tool: stage === 'qa' ? 'vibe_knowledge' : spec[stage][1],
+          tool: stage === 'qa' ? 'weknora_search' : spec[stage][1],
           actions: stage === 'qa' ? ['ask'] : spec[stage][2].split(' '),
         }))
       }),

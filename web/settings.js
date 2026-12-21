@@ -180,7 +180,7 @@ export function settings(ai) {
   }
   if (tab === 'git') html += repositoryList(p, a.enabled)
   if (p && a.enabled && ['knowledge', 'access', 'dictionary'].includes(tab)) {
-    html += '<div class="kb-pages">' + Object.entries({ knowledge: '知识库连接', access: 'AI 使用授权', dictionary: '业务字典' })
+    html += '<div class="kb-pages">' + Object.entries({ knowledge: '知识库配置', access: 'AI 使用授权', dictionary: '业务字典' })
       .map(([k, v]) => button(v, 'tab', k, tab === k ? 'soft selected' : 'link')).join('') + '</div>'
     if (tab === 'access' && ai) html += knowledgeAccess(ai)
     if (tab === 'dictionary' && ai) html += '<div class="panel sk-library">' + mcpPanel(ai) + '</div>'
@@ -441,172 +441,44 @@ export const settingsActions = {
 }
 
 async function knowledgePanel(panel, admin) {
-  const root = route('')
   if (!s.system.enabled) {
     panel.textContent = '请先启用系统，再管理知识库。'
     return
   }
-  let k
-  try {
-    k = await api(root + 'knowledge')
-  } catch (err) {
-    panel.innerHTML = '<p class="error">' + esc(err.message) + '</p>' + button('重新加载', 'tab', 'knowledge')
-    return
+  const path = route('manage/knowledge')
+  let config = { name: s.system.knowledgeName, revision: s.system.knowledgeRevision }
+  if (admin) {
+    try {
+      config = await api(path)
+    } catch (err) {
+      panel.innerHTML = '<p class="error">' + esc(err.message) + '</p>' + button('重新加载', 'tab', 'knowledge')
+      return
+    }
   }
   if (!panel.isConnected) return
-  const { state, revision, connection } = k
-  const bound = state !== 'unbound'
-  const active = state === 'active'
-  const tool = (id, label, cls = 'soft') =>
-    '<button type="button" class="' + cls + '" id="kb-' + id + '">' + esc(label) + '</button>'
-  panel.innerHTML =
-    title('企业知识库') +
-    line('绑定状态', active ? '已绑定' : bound ? '已停用' : '未绑定') +
-    (bound
-      ? '<div id="kb-current">' + line('知识库', k.name || '来源不可用，请联系系统管理员') + '</div>' +
-        line('知识库使用', k.model ? '允许模型参考知识片段' : '仅限人工查阅') +
-        '<div id="kb-verified">' + line('最近验证', k.verified ? date(k.verified, true) : '暂无记录') + '</div>'
-      : '<p class="muted">配置 WeKnora 后，系统成员可以在各业务阶段检索知识。</p>') +
-    '<div class="tools">' +
-    (active ? tool('check', '验证连接') : '') +
-    (admin && bound ? tool('unbind', '解除绑定', 'link danger') : '') +
-    '</div><p id="kb-status" role="status"></p>'
-  const status = $('#kb-status', panel)
-  async function probe(btn, path, body, message, feedback = status) {
-    btn.disabled = true
-    feedback.className = 'muted'
-    feedback.textContent = '正在连接 WeKnora…'
-    try {
-      const r = await api(root + path, body)
-      if (!panel.isConnected) return
-      feedback.textContent = message
-      return r
-    } catch (err) {
-      if (!panel.isConnected) return
-      feedback.className = 'error'
-      feedback.textContent = err.message
-    } finally {
-      btn.disabled = false
-    }
-  }
-  const check = $('#kb-check', panel)
-  if (check) check.onclick = async () => {
-    const result = await probe(check, 'knowledge/check', { revision }, '连接正常，检索接口可用。')
-    if (!result) return
-    $('#kb-current', panel).innerHTML = line('知识库', result.name)
-    $('#kb-verified', panel).innerHTML = line('最近验证', date(result.verified, true))
-  }
+  panel.innerHTML = title('企业知识库') +
+    '<p class="muted">DSH 通过 WeKnora 插件查询指定名称的知识库，访问权限由插件凭据决定。留空表示不使用企业知识库。</p>' +
+    (config.previousName ? '<p>旧绑定已暂停。确认允许 AI 使用后，重新填写并保存库名「' + esc(config.previousName) + '」。</p>' : '') +
+    (admin ? '<form id="knowledge-config-form">' +
+      field('知识库名称', 'name', config.name || '', 'maxlength="500" placeholder="请输入完整知识库名称"') +
+      '<div class="tools"><button id="kb-save" class="primary" type="submit">保存配置</button></div>' +
+      '<p id="kb-status" role="status"></p></form>' :
+      line('知识库名称', config.name || '未配置'))
   if (!admin) return
-  const unbind = $('#kb-unbind', panel)
-  if (unbind) unbind.onclick = () => modal('解除绑定',
-    '<p>将移除当前系统的知识库绑定，保留历史记录及 WeKnora 中的文档。</p>', '解除绑定',
-    async () => {
-      await api(root + 'manage/knowledge-unbind', { revision })
-      return '已解除绑定'
-    }, { destructive: true })
-
-  const setup = document.createElement('section')
-  setup.className = 'block knowledge-setup'
-  panel.after(setup)
-  setup.innerHTML = title(bound ? '修改连接配置' : '连接 WeKnora') +
-    '<p class="muted">填写服务地址和账号，测试连接后从列表中选择知识库。</p>' +
-    '<form id="knowledge-connect-form">' +
-    field('服务器地址', 'origin', connection?.origin || '', 'required type="url" placeholder="https://weknora.example.com"') +
-    field('登录用户', 'email', connection?.email || '', 'required maxlength="254" type="text" placeholder="用户名或邮箱" autocomplete="username"') +
-    field('登录密码', 'password', '', 'type="password" maxlength="4096" autocomplete="current-password" ' +
-      (connection?.hasPassword ? 'placeholder="留空使用已保存密码"' : 'required')) +
-    '<div class="tools">' + tool('connect', '测试连接', 'primary') + '</div>' +
-    '<p id="kb-feedback" role="status"></p>' +
-    '<div id="kb-options" hidden><label>选择知识库<select name="kb" required></select></label>' +
-    '<p class="muted">该库将供本系统所有成员查询，命中片段可发送给 DSH 模型。请确认共享范围。</p>' +
-    '<div class="tools"><button id="kb-save" class="primary" type="submit">保存配置</button></div></div>' +
-    '</form>'
-  const form = $('#knowledge-connect-form', setup)
-  const options = $('#kb-options', setup)
-  const select = $('select', options)
-  const connect = $('#kb-connect', setup)
-  const save = $('#kb-save', setup)
-  const feedback = $('#kb-feedback', setup)
-  const password = form.elements.password
-  let verifiedBody
-  let generation = 0
-  function credentials() {
-    return { revision, origin: form.elements.origin.value.trim(), email: form.elements.email.value.trim(),
-      password: password.value }
-  }
-  function sameAccount(body) {
-    try {
-      return connection?.hasPassword && new URL(body.origin).origin === connection.origin && body.email === connection.email
-    } catch { return false }
-  }
-  function invalidate() {
-    generation++
-    verifiedBody = undefined
-    options.hidden = true
-    select.required = false
-    save.disabled = true
-    feedback.textContent = ''
-    password.required = !sameAccount(credentials())
-    password.placeholder = password.required ? '请输入登录密码' : '留空使用已保存密码'
-    const marker = password.parentElement.querySelector('.required')
-    if (marker) marker.hidden = !password.required
-  }
-  if (connection?.hasPassword) password.insertAdjacentHTML('beforebegin', '<span aria-hidden="true" class="required">*</span>')
-  invalidate()
-  for (const input of form.querySelectorAll('input')) {
-    input.oninput = invalidate
-    input.onkeydown = e => {
-      if (e.key !== 'Enter' || e.isComposing) return
-      e.preventDefault()
-      connect.click()
-    }
-  }
-  select.onchange = () => { save.disabled = !select.value }
-  connect.onclick = async () => {
-    invalidate()
-    if (!form.reportValidity()) return
-    const body = credentials()
-    const request = generation
-    const r = await probe(connect, 'manage/knowledge-connect', body, '', feedback)
-    if (request !== generation || JSON.stringify(credentials()) !== JSON.stringify(body)) {
-      invalidate()
-      feedback.className = 'muted'
-      feedback.textContent = '连接信息已修改，请重新测试连接。'
-      return
-    }
-    if (!r) return
-    if (!r.options?.length) {
-      feedback.textContent = '连接成功，当前账号没有可访问的知识库。请检查 WeKnora 中的共享权限。'
-      return
-    }
-    verifiedBody = body
-    const current = sameAccount(body) && r.options.some(x => x.kb === k.kb) ? k.kb : ''
-    const counts = new Map()
-    for (const x of r.options) counts.set(x.name, (counts.get(x.name) || 0) + 1)
-    select.innerHTML = '<option value="" disabled>请选择知识库</option>' +
-      r.options.map(x => option(x.kb, counts.get(x.name) > 1 ? x.name + '（' + x.kb + '）' : x.name, current)).join('')
-    select.value = current
-    select.required = true
-    save.disabled = !current
-    options.hidden = false
-    feedback.textContent = '连接成功，可选 ' + r.options.length + ' 个知识库。保存后生效。'
-    select.focus()
-  }
+  const form = $('#knowledge-config-form', panel)
+  const status = $('#kb-status', panel)
   form.onsubmit = async e => {
     e.preventDefault()
-    if (!verifiedBody) return connect.click()
-    if (save.disabled || !select.value) return
-    if (JSON.stringify(credentials()) !== JSON.stringify(verifiedBody)) return connect.click()
+    const name = form.elements.name.value.trim()
     form.inert = true
     try {
-      const result = await probe(save, 'manage/knowledge-save',
-        { ...verifiedBody, kb: select.value }, '知识库已绑定', feedback)
-      if (result && panel.isConnected) {
-        password.value = ''
-        verifiedBody = undefined
-        await s.refresh('知识库已绑定')
-        notify('知识库已绑定')
-      }
+      await api(path, { name, revision: config.revision })
+      if (!panel.isConnected) return
+      await s.refresh('知识库配置已保存')
+      notify('知识库配置已保存')
+    } catch (err) {
+      status.className = 'error'
+      status.textContent = err.message
     } finally {
       form.inert = false
     }

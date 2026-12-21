@@ -208,59 +208,11 @@ Git 在当前用户的电脑上运行，远端认证使用个人 Git 凭据。�
 
 ## 企业知识库
 
-下列接口相对 `/vibe/api/systems/{sid}/`。所有 POST 传当前整数 revision，首次为 0。成员可读状态和验证当前有效连接，管理动作限系统管理员。系统须启用。
+下列路径相对 `/vibe/api/systems/{sid}/`。系统成员通过 `GET knowledge` 查看库名、状态及配置修订号。管理员通过 `GET manage/knowledge` 读取配置，已暂停的旧来源可返回 previousName。通过 `POST manage/knowledge` 提交 `{name,revision}`，空名称解绑，版本冲突返回 409。保存名称不验证远程访问。登录接口 `GET /vibe/api/me` 的系统项包含 knowledgeName、knowledgeRevision 及各阶段 knowledgeAllowed。
 
-| 方法与路径 | 行为 |
-| --- | --- |
-| GET knowledge | 返回 state、revision 和可用状态。管理员另见 connection（origin、email、hasPassword）及兼容旧版预置 options，不返回密码 |
-| POST manage/knowledge-connect | 管理员提交 revision、origin、email、password。email 沿用原字段名，接受用户名或邮箱，去除首尾空白后长度为 1 至 254，具体登录方式由 WeKnora 决定。返回可选库 options，每项包含 kb、name、tenant。密码留空仅可复用同系统同地址同账号的已存凭据 |
-| POST manage/knowledge-save | 在连接参数上增加 kb，复验目标与混合检索成功后原子保存并更新配置版本。解绑时删除凭据 |
-| POST knowledge/ask | 系统成员提交 revision 和 2 至 256 字 query。检查模型访问许可，返回最多 5 个带标题的 hits。无写入凭证，不创建业务记录 |
-| POST knowledge/check | 固定词验证当前绑定，返回 name、hits、verified，不返回片段和凭据 |
-| POST manage/knowledge-verify | 另传 source，返回验证结果、tenant、kb、preview。不会改变绑定 |
-| POST manage/knowledge-bind | 另传 source 和前一步的 preview。复验目标，成功后新增 active 版本 |
-| POST manage/knowledge-disable | 将 active 变为 disabled，恢复需重新测试并保存 |
-| POST manage/knowledge-unbind | 将 active 或 disabled 变为 unbound |
+`POST records` 可选字段 `knowledge` 包含当前 revision 和 citations 数组。每条必填 title，可填写 document、location、usage。服务端检查角色、版本和阶段授权。记录中的 reported 表示客户端报告的引用，不代表服务器复查了原文。手工提交无需检索凭证。
 
-管理变更按系统串行，版本和审计在同一事务追加。403 表示无权访问，409 表示状态、目标或版本已变化，502 表示远端拒绝、连接失败或协议不符，503 表示连接文件异常，504 表示验证超时。详见[操作说明](guide/administration.md#配置-weknora-知识库)。运行 `npm run test:knowledge` 使用隔离 PostgreSQL 和本地模拟服务检查管理契约。
-
-## 需求知识核对
-
-GET me 中 systems 的 knowledgeRevision 非空时，需求和方案提交须提供知识参考，其他成果类型不变。下列路径相对 `/vibe/api/systems/{sid}/`。
-
-| 接口 | 契约 |
-| --- | --- |
-| POST knowledge/search | 需求角色传 revision、requestId、base、可选 num、2–64 字业务 query 及 model 布尔值。返回 ticket、status（found、empty 或 failed）、hits。每条含 ref、title、position、excerpt。模型模式失败直接报错 |
-| POST records | 复用同一 requestId。knowledge 含 ticket 及 decisions 数组。每项含 ref、target、note，逐一覆盖命中编号。target 为需求背景、需求目标、详细需求、验收标准、不适用或冲突已处理。无命中或人工故障例外传空数组并提供 reason。意见及原因各限 300 字 |
-| GET board/records/{record} | 返回当前版本的 knowledge 摘要，含状态、绑定版本、处理意见和例外原因。不含远端片段及凭据 |
-| GET records/{record}/knowledge/{ref} | 重新校验成员、绑定版本、文档与片段，成功返回 title、excerpt、changed。无权访问或来源失效时拒绝返回 |
-
-凭证绑定系统、用户、需求编号、基线版本、操作号及知识库配置版本。检索结果变化时返回 409。服务端在事务外复验来源，事务内检查成员、绑定和版本并写入成果及引用。相同操作号的成功重放优先返回原回执。知识库不替代用户对正文和引用适用性的确认。
-
-## 方案知识核对
-
-启用知识库时，POST knowledge/search 增加 stage=design、num、parent（所选需求记录 ID），base 为当前方案版本。要求设计角色，无需需求维护权。prior 返回该需求版本的历史处理意见及其与当前命中的对应关系。只有绑定版本、文档 ID、片段 ID 和内容摘要一致才标为已复核。不能按 K 编号直接继承。
-
-POST design-analysis 传 knowledge.ticket 和 knowledge.requestId。原生方案会话可在草稿前 POST knowledge/verify，传 ticket、requestId、num、parent、base。提交沿用 records.knowledge，target 限业务设计、技术设计、界面说明、实施任务、测试建议、不适用、冲突已处理。已有需求凭证不能用于方案，切换上游版本需重新检索。绑定有效时“不查 Git”不会免除知识核对。只有用户明确提交后才写入方案、知识依据与 Git 引用。详情复用 board/records/{record} 和 records/{record}/knowledge/{ref}。Git 依据继续使用管理员可见的 design-analysis/evidence/{record}。
-
-## 开发设计知识核对
-
-开发角色通过 POST knowledge/search 传 stage=devDesign、num、parent（所选方案记录 ID）、base（同号开发设计当前版本）及通用检索字段。服务端沿方案的 parent 取同系统同号需求。prior 对应方案，requirementPrior 对应需求，各自独立比对本轮命中。无历史引用时省略相应字段。
-
-原生会话用 model=true 检索。每次生成、评审、修订、整理知识参考前调用 POST knowledge/verify，显式传 stage=devDesign，其余字段同方案。正式提交沿用 records.knowledge，target 为手工模板章节、原生七节标题、不适用或冲突已处理。绑定启用时，提交开发设计必须完成核对。服务端按 dev 权限复验版本、来源、凭证与处理意见。原生 developmentSession 可附 references 数组，每项记录授权目录内的 path、from、to，和 SHA 一起由客户端报告。开发记录与测试记录不接受开发设计检索凭证。
-
-## 编码与自测知识核对
-
-开发角色调用 POST knowledge/search，stage=dev，num 为需求号，base 为已有开发记录次数，parent 为所选开发设计记录 ID。无开发设计时选择方案。sha 为小写 40 或 64 位完整提交号。手工登记取 content.sha，原生会话取 developmentSession.sha（已确认的基线），完成后另以 content.sha 登记实际提交。服务器验证绑定与声明的一致性，Git 对象和测试结果由客户端核对。
-
-requirementPrior、prior、developmentPrior 分别对应实际需求、方案和开发设计，缺失的历史依据不补造。POST knowledge/verify 复用 stage、sha、num、base、parent、requestId 和 ticket。原生登记只接受允许模型使用的凭证。提交 records 的 knowledge.decisions 逐项关联变更说明、自测情况、测试注意事项、不适用或冲突已处理。已启用时不可省略知识核对；相同操作号和内容重试复用已有回执。
-
-## 系统测试和复测知识核对
-
-测试角色使用 POST knowledge/search，stage=test，parent 为同号开发记录 ID，sha 必须与该记录的完整提交一致，base 为已登记的测试次数。沿实际父链返回 requirementPrior、prior、developmentPrior、codingPrior。手动检索默认 model=false，助手复制和回填使用 model=true 的检索凭证，POST knowledge/verify 复验同一任务。round 是浏览器为本次回填生成的标识，不包含服务端 ticket。
-
-启用绑定时，首次测试和复测提交 records 都必须携带 knowledge。decisions 的 target 为测试环境、测试项、问题与备注、不适用或冲突已处理。仅测试项要求非空 cases 字符串数组，编号由 TC- 和 1 至 6 位数字组成，须唯一对应五列表格首列或旧版 cases.scene 开头。服务端从父记录复验 SHA，复查来源后将报告和知识处理意见一同保存。报告详情返回引用编号、处理意见、测试项编号和历史复核状态，来源另行鉴权。报告结论仍由测试人员选择。
-
+旧连接与检索接口已移除。历史引用随记录详情返回，原文改在 DSH 中按当前权限阅读。
 
 ## 交付与测试
 

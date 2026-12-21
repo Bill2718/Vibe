@@ -21,7 +21,7 @@ const start = auth.extend({ compositionProtocol:z.literal(1).optional(),
   record: id.nullable(),
   base: z.int().nonnegative(),
 })
-export const proof = auth.extend({ runId: uuid, revision: z.int().positive(), searchId: uuid.optional() })
+export const proof = auth.extend({ runId: uuid, revision: z.int().positive() })
 const payload = z.strictObject({
   requestId: uuid,
   kind: z.literal('req'),
@@ -83,7 +83,6 @@ async function create(c: PoolClient, s: Owner, system: System, input: unknown) {
     { uid, sid } = s
   const knowledgeRevision = await binding(c, sid)
   const snapshot = await policy(c, sid, 'req')
-  check(!knowledgeRevision || snapshot.config.allowModel, '本阶段知识仅供人工检索，请使用表单核对', 403)
   await c.query(
     `INSERT INTO requirement_runs(id,sid,uid,login,session_id,epoch,knowledge_revision,num,base,target,version,digest,sha256,files,policy,mcp_refs)
     VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)`,
@@ -130,15 +129,9 @@ async function valid(c: PoolClient, s: Owner, system: System, r: Run, loaded = t
   check(r.knowledge_revision === (await binding(c, s.sid)), '知识库配置已变化，请重新进入', 409)
   await target(c, s, system, r.target, r.base)
 }
-function basis(r: Run, request: z.infer<typeof payload>, searchId?: string) {
+function basis(r: Run, request: z.infer<typeof payload>) {
   check((request.num ?? null) === r.num && request.base === r.base, '需求目标与运行不一致', 409)
-  check(
-    r.knowledge_revision !== null
-      ? request.knowledge && searchId && searchId === r.search_id && searchId !== request.requestId
-      : !request.knowledge && !searchId,
-    '知识依据未更新，请重新检索',
-    409,
-  )
+
 }
 export async function verifySubmission(
   c: PoolClient,
@@ -151,33 +144,13 @@ export async function verifySubmission(
   await valid(c, s, system, r)
   await requireComposition(c,r.id)
   const data = payload.parse(request)
-  basis(r, data, info.searchId)
+  basis(r, data)
   check(
     r.revision === info.revision && r.operation === data.requestId && r.preview === fingerprint(request),
     '确认已失效，请重新预览后提交',
     409,
   )
 }
-export async function checkSearch(
-  s: Owner,
-  runId: string,
-  session: string,
-  requestId: string,
-  num: number | undefined,
-  base: number,
-) {
-  await transaction(async (c) => {
-    const sys = await authorize(c, s.uid, s.sid, 'req', true)
-    const r = await ownedRun(c, s, runId, session)
-    await valid(c, s, sys, r)
-    check(
-      r.search_id === requestId && !r.preview && r.num === (num ?? null) && r.base === base,
-      '检索与当前运行不符',
-      409,
-    )
-  })
-}
-
 async function action(c: PoolClient, s: Owner, system: System, runId: string, op: string, input: unknown) {
   const session = z.object({ sessionId }).parse(input).sessionId
   const r = await ownedRun(c, s, runId, session)
@@ -199,17 +172,15 @@ async function action(c: PoolClient, s: Owner, system: System, runId: string, op
     return {runId,ok:true,...(mcp.length && {mcp})}
   }
   if (op === 'invalidate') {
-    const { searchId } = auth.extend({ searchId: uuid.optional() }).parse(input)
     await c.query(
-      `UPDATE requirement_runs SET preview=NULL,operation=NULL,revision=revision+1,
-      search_id=coalesce($2,search_id) WHERE id=$1`,
-      [runId, searchId],
+      `UPDATE requirement_runs SET preview=NULL,operation=NULL,revision=revision+1 WHERE id=$1`,
+      [runId],
     )
   }
   if (op === 'prepare') {
     await requireComposition(c,runId)
-    const { request, searchId } = auth.extend({ request: payload, searchId: uuid.optional() }).parse(input)
-    basis(r, request, searchId)
+    const { request } = auth.extend({ request: payload }).parse(input)
+    basis(r, request)
     const {
       rows: [saved],
     } = await c.query(

@@ -17,21 +17,21 @@ Vibe is a self-hosted web application with an optional plugin for [DeepSeek Harn
 
 ## Downloads
 
-[v0.5.0-rc.2-offline.14](https://github.com/Bill2718/Vibe/releases/tag/v0.5.0-rc.2-offline.14) · **[Lightweight desktop plugin](https://github.com/Bill2718/Vibe/releases/download/v0.5.0-rc.2-offline.14/Vibe-Plugin-0.5.0-rc.2.enterprise.10-universal.zip)** · **[Offline server for Linux AMD64](https://github.com/Bill2718/Vibe/releases/download/v0.5.0-rc.2-offline.14/Vibe-dist-v0.5.0-rc.2-offline.14-dist-amd64.zip)** · [SHA256SUMS](https://github.com/Bill2718/Vibe/releases/download/v0.5.0-rc.2-offline.14/SHA256SUMS)
+[v0.5.0-rc.2-offline.15](https://github.com/Bill2718/Vibe/releases/tag/v0.5.0-rc.2-offline.15) · **[Lightweight desktop plugin](https://github.com/Bill2718/Vibe/releases/download/v0.5.0-rc.2-offline.15/Vibe-Plugin-0.5.0-rc.2.enterprise.11-universal.zip)** · **[Offline server for Linux AMD64](https://github.com/Bill2718/Vibe/releases/download/v0.5.0-rc.2-offline.15/Vibe-dist-v0.5.0-rc.2-offline.15-dist-amd64.zip)** · [SHA256SUMS](https://github.com/Bill2718/Vibe/releases/download/v0.5.0-rc.2-offline.15/SHA256SUMS)
 
-For Linux AMD64 Kubernetes, download the server ZIP and SHA256SUMS above, or extract the [source ZIP](https://github.com/Bill2718/Vibe/archive/refs/tags/v0.5.0-rc.2-offline.14.zip) and run `bash scripts/package-offline.sh` on a connected builder. Take both files from `output/releases/<tag>/`. See [build requirements](docs/build-dist.md).
+For Linux AMD64 Kubernetes, download the server ZIP and SHA256SUMS above, or extract the [source ZIP](https://github.com/Bill2718/Vibe/archive/refs/tags/v0.5.0-rc.2-offline.15.zip) and run `bash scripts/package-offline.sh` on a connected builder. Take both files from `output/releases/<tag>/`. See [build requirements](docs/build-dist.md).
 
 PostgreSQL defaults to `sslmode=disable` for trusted networks that permit unencrypted connections. Use `sslmode=verify-full` when TLS is required. Existing settings and external Secrets remain unchanged.
 
 For either path, [verify and extract the package](docs/one-click.md), edit `vibe.env`, run `bash deploy.sh --check`, then `bash deploy.sh`. Upgrade the shared service before installing the matching Vibe-Plugin desktop archive. See the [Compose and plugin guide](docs/deployment.md).
 
-Before upgrading from offline.13, save work, stop writes and back up PostgreSQL, attachments and private configuration together. Retain the existing `vibe.env` and compare it with the new template. The server applies [migrations 029–031](docs/migrations.md) on startup. Migration 031 stops unfinished, unexpired managed detailed design and development runs. Start new sessions after the upgrade. Verify sign-in, prior records, attachments and knowledge access before reopening sessions in plugin `0.5.0-rc.2.enterprise.10`. If rollback requires the previous schema, stop writes and restore the matching database, files, configuration and binaries.
+Before upgrading from offline.14, save work, stop writes and back up PostgreSQL, attachments, private configuration and binaries. Retain `vibe.env` and compare it with the new template. The server applies [migration 032](docs/migrations.md) on startup. Update the plugin to `0.5.0-rc.2.enterprise.11`, reopen sessions and reconfirm knowledge bindings. Verify sign-in, prior records and attachments. To roll back, stop writes and restore the matching database, files, configuration and binaries.
 
 **Multiple Skills per stage** are opt-in in this release. Use the matching plugin and service. Enable `VIBE_COMPOSITIONS=1` or Helm `skillPilots.compositions=true` alongside the managed stage pilot. See the [configuration guide](docs/guide/skills.md).
 
 Use [Skills administration](docs/guide/skills.md) to view, download or upload one stage at a time. Managed stages are opt-in. In Compose, set `VIBE_REQUIREMENT_PILOT=1` for requirements and `VIBE_STAGE_PILOT=1` for later stages. The Helm values are `skillPilots.requirement` and `skillPilots.stages`. Check each system’s selected version and AI permissions before enabling a pilot.
 
-This release uses a single [WeKnora connection per system](docs/guide/enterprise-knowledge.md) for Q&A, requirements, design, development and testing. Enter the server URL, username or email, and password, test the connection and select an existing library. Maintain documents directly in WeKnora. Reopen existing DSH sessions after upgrading both components.
+Enable the WeKnora plugin alongside Vibe in the same DSH profile. Enter only the exact [knowledge base name](docs/guide/enterprise-knowledge.md) in Vibe. [Migration 032](docs/migrations.md) removes stored credentials and stops active managed runs tied to the old connections. Back up before upgrading both components.
 
 ## Windows packaging for the server and DSH plugin
 

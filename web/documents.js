@@ -1,6 +1,6 @@
 import { policySummary } from './policies.js'
 import { mountDelivery } from './delivery.js'
-import { mountKnowledge, knowledgeSummary, wireKnowledge } from './record-knowledge.js'
+import { knowledgeSummary } from './record-knowledge.js'
 import { mountTesting } from './testing.js'
 import { mountDesignAnalysis } from './design.js'
 import { applyReadStyles, mountEditor, template, renderDoc, compareDocs } from './editor.bundle.js'
@@ -663,7 +663,6 @@ async function detail(id, compareId) {
  <div class="tools">${button('时间', 'timeline', num + ':' + stageOf(k), 'soft')}${button('返回列表', 'back', '', 'soft')}${actions}</div></div></div>
  ${base ? comparison(r, base, list) : '<div class="page frame document">' + paper(r) + sidebar(r, list) + '</div>'}`
   applyReadStyles(reader)
-  if (r.knowledge) wireKnowledge(reader, r.id)
   if (r.kind === 'dev') void mountDelivery(reader.querySelector('[data-delivery]'), r.id)
   const trace = $('.git-trace', reader)
   if (trace && k === 'design') {
@@ -879,12 +878,9 @@ async function edit(key, preferredParent) {
     html += inlineTime(stage, num, slot)
     if (k === 'design' && source && s.analysisEnabled) html += '<aside id="design-analysis" hidden></aside>'
   }
-  if (s.system.knowledgeRevision)
-    html += '<details class="req-knowledge" id="req-knowledge" open><summary>知识参考 · 待检索</summary>' +
-      (k === 'test' ? '<p class="muted">手动检索仅供查阅。使用测试助手时请选择「检索并预览可复制依据」，核对片段后再复制。关联测试项时填写首列编号，如 TC-01。</p>' :
-      '<p class="muted">手动检索只发送关键词。生成建议时自动提取业务词，并将授权片段发送给模型。请勿输入敏感信息。</p>') +
-      '<div class="tools"><input aria-label="知识关键词" maxlength="64" placeholder="可指定关键词，如 维修工单 车间">' +
-      '<button type="button" class="soft">检索知识库</button></div><div class="kb-results"></div></details>'
+  if (s.system.knowledgeName)
+    html += '<p class="muted">企业知识库：' + esc(s.system.knowledgeName) +
+      '。如需查阅，请在 DSH 会话中使用 WeKnora 插件。</p>'
   if (k !== 'dev') html += '<div id="notebook"></div>'
   const wrap =
     '<div class="' +
@@ -908,12 +904,12 @@ async function edit(key, preferredParent) {
         kind: k,
         requestId: f.requestId,
         ...(k==='test' && f.stageProof ? {stageProof:f.stageProof}:{}),
+        ...(k==='test' && f.testKnowledge ? {knowledge:f.testKnowledge}:{}),
         num: num || undefined,
         base,
         parent: v.parent,
         content: collect(f, k),
         timing: readChange(v, slot, !!slot),
-        ...(f.readKnowledge ? { knowledge: f.readKnowledge() } : {}),
         ...(k === 'design' && f.designAnalysisTicket && f.designAnalysisSnapshot === JSON.stringify(f.editor.read())
           ? { designAnalysis: f.designAnalysisTicket } : {}),
       }
@@ -944,7 +940,6 @@ async function edit(key, preferredParent) {
             $('#inputs', f).prepend(panel)
             applyReadStyles(panel)
             base = newest.version
-            f.resetKnowledge?.()
             f.resetDesignAnalysis?.()
             if (!$('#preview', f).hidden) $('[data-action=preview]', f).click()
             $('.body', f).scrollTop = 0
@@ -965,6 +960,7 @@ async function edit(key, preferredParent) {
       return number(result.num) + ' · ' + spec.name + '已提交'
     },
     {
+      customDirty: true,
       cls: k === 'dev' ? 'wide editor' : source ? 'wide editor rich' : 'editor rich',
       focus: source ? '#inputs textarea' : '[name=title]',
       extra:
@@ -1008,7 +1004,6 @@ async function edit(key, preferredParent) {
         }
       }
   }
-  mountKnowledge(f, num || undefined, () => base, k)
   // The form is interactive while its reference documents load.
   if (k === 'dev') {
     const selector = $('[name=repository]', f)
@@ -1017,7 +1012,6 @@ async function edit(key, preferredParent) {
       f.bindingId = selector.value
       f.localCommits = []
       $('[name=sha]', f).value = ''
-      f.resetKnowledge?.()
       if (s.localGit) {
         $('[name=keyword]', f).value = ''
         lookup(f).catch(feedback)
@@ -1044,7 +1038,6 @@ async function edit(key, preferredParent) {
       const detail = upstream(item, 'devDesign')
       await loadRecords(item, req, plan, detail)
       if (!f.isConnected || String(item.id) !== el.value) return
-      f.knowledgeTitle = req.content.title
       if (k === 'test') f.testSha = item.content.git?.sha
       $('#source').scrollTop = 0
       $('#source').innerHTML =
@@ -1091,9 +1084,7 @@ async function edit(key, preferredParent) {
       applyReadStyles($('#source'))
     }
     el.onchange = () => {
-      f.knowledgeTitle = ''
       f.testSha = undefined
-      f.resetKnowledge?.()
       f.resetDesignAnalysis?.()
       return update().catch(feedback)
     }
@@ -1105,7 +1096,6 @@ async function lookup(f) {
   const q = $('[name=keyword]', f).value
   const search = (f.commitSearch || 0) + 1
   f.commitSearch = search
-  f.resetKnowledge?.()
   sel.innerHTML = option('', '正在读取…')
   $('.error', f).textContent = ''
   try {
@@ -1150,7 +1140,7 @@ export const docActions = {
     if (managed && !s.managedRequirement) throw Error('请升级 Vibe 插件并重新打开 DSH 工作台')
     let form
     if (managed && btn.form?.editor) {
-      if (!window.confirm('将当前标题和正文带入新的 DSH 会话？原表单保留，排期和知识确认不会转入。')) return
+      if (!window.confirm('将当前标题和正文带入新的 DSH 会话？原表单保留，排期不会转入。')) return
       form = collect(btn.form, 'req')
       if (JSON.stringify(form.doc).includes('/uploads/')) throw Error('含附件的表单请先保存，再从需求详情进入 AI 编辑')
     }
@@ -1262,7 +1252,7 @@ export const docActions = {
         '</h1>' +
         (r ? '<p>依据' + forms[r.kind].short + ' ' + tag(r) + '</p>' : '') +
         previewTime(data(f), f.timeSlot) +
-        readDoc(k, content) + (f.readKnowledge?.(true) || '')
+        readDoc(k, content)
       applyReadStyles(area)
     }
     const fold = $('[data-action=fold]', f)

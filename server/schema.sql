@@ -136,10 +136,3 @@ ALTER TABLE system_graphs
   ADD COLUMN local_digest text;
 ALTER TABLE graph_versions ADD COLUMN commits jsonb, ADD COLUMN source_mode text NOT NULL DEFAULT 'local';
 ALTER TABLE graph_jobs ADD COLUMN source_mode text NOT NULL DEFAULT 'local';
-CREATE TABLE knowledge_connections (
-  sid int PRIMARY KEY REFERENCES systems,
-  source text NOT NULL,
-  origin text NOT NULL,
-  email text NOT NULL,
-  password text NOT NULL
-);

@@ -32,7 +32,8 @@ async function history(path) {
 export async function loadAISettings(tab) {
   if (tab === 'dictionary') return api(route('mcp'))
   if (tab === 'access') {
-    const [rows, kb] = await Promise.all([api(route('policies')), api(route('knowledge'))])
+    const rows = await api(route('policies'))
+    const kb = { name: s.system.knowledgeName }
     return { policies: Object.fromEntries(rows.map(r => [r.stage, r])), kb }
   }
   const [req, stages] = await Promise.all(['requirement-runs', 'stage-runs'].map(key => history(route(key))))

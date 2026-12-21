@@ -167,7 +167,7 @@ export const methodActions = {
           (saved.items.length ? saved.items.length + ' 个专业 Skill' : '仅使用内置入口')
         )
       },
-      { cls: 'method-composer', extra: '<span data-note role="status"></span>', focus: '.x' },
+      { customDirty: true, cls: 'method-composer', extra: '<span data-note role="status"></span>', focus: '.x' },
     )
     const list = $('[data-items]', form)
     const choices = $('[data-choices]', form)

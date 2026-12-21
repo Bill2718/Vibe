@@ -134,10 +134,46 @@ export function feedback(error) {
   if (n) n.textContent = error.message
   else notify(error.message)
 }
+export function confirmDiscard(parent, discard, title = '放弃未提交的修改？') {
+  if ($('dialog[open]', parent)) return
+  const prompt = document.createElement('dialog')
+  prompt.setAttribute('aria-label', title)
+  prompt.innerHTML = '<form method="dialog"><header><h2>' + esc(title) + '</h2></header>' +
+    '<footer><button class="soft" autofocus>继续编辑</button>' +
+    '<button class="primary destructive" value="discard">放弃修改</button></footer></form>'
+  parent.append(prompt)
+  prompt.addEventListener('close', () => {
+    prompt.remove()
+    if (prompt.returnValue === 'discard' && parent.open) discard()
+  }, { once: true })
+  prompt.showModal()
+}
+
+// Include unnamed checkboxes, repeated rows and file selections without reading file contents.
+function controlState(form) {
+  return JSON.stringify(all('input, select, textarea', form).map(el => {
+    if (el.type === 'file') return el.files.length
+    if (el.type === 'password') return !!el.value
+    if (el.type === 'checkbox' || el.type === 'radio') return el.checked
+    if (el.type === 'select-multiple') return [...el.selectedOptions].map(option => option.value)
+    return [el.value, el.validity.badInput]
+  }))
+}
+
 export function close(force = false) {
-  if (!force && dlg.dataset.dirty && !confirm('尚未提交，离开将丢失本次编辑。确定离开？')) return false
-  delete dlg.dataset.dirty
   const form = $('form', dlg)
+  if (!force) {
+    if (dlg.dataset.busy || state.locked) return false
+    form?.syncDirty?.()
+    if (dlg.dataset.dirty) {
+      confirmDiscard(dlg, () => {
+        if (form?.isConnected && !dlg.dataset.busy && !state.locked) close(true)
+      })
+      return false
+    }
+  }
+  delete dlg.dataset.dirty
+  delete dlg.dataset.busy
   form?.disposeRequirementAnalysis?.()
   form?.disposeDesignAnalysis?.()
   form?.editor?.destroy()
@@ -156,6 +192,8 @@ window.addEventListener('beforeunload', (e) => {
   }
 })
 export function modal(title, html, label, submit, opts = {}) {
+  // A submit handler can replace its own form before its async work finishes.
+  delete dlg.dataset.busy
   delete dlg.dataset.dirty
   dlg.className = opts.cls || ''
   dlg.innerHTML =
@@ -183,12 +221,20 @@ export function modal(title, html, label, submit, opts = {}) {
     return (c === 'x' ? v : (v & 3) | 8).toString(16)
   })
   for (const el of all('[data-close]', dlg)) el.onclick = () => close()
-  form.oninput = () => {
-    if (submit) dlg.dataset.dirty = '1'
+  if (submit && !opts.customDirty) {
+    const initial = controlState(form)
+    form.syncDirty = () => {
+      if (controlState(form) === initial) delete dlg.dataset.dirty
+      else dlg.dataset.dirty = '1'
+    }
+    form.oninput = form.onchange = form.syncDirty
+  } else if (submit) {
+    // Document editors and Skill compositions also track changes outside native controls.
+    form.oninput = () => { dlg.dataset.dirty = '1' }
   }
   form.onsubmit = async (e) => {
     e.preventDefault()
-    if (!submit || dlg.dataset.busy) return
+    if (!submit || !form.isConnected || dlg.dataset.busy) return
     const btn = $('[type=submit]', form)
     $('.error', form).textContent = ''
     btn.textContent = opts.pending || '提交中…'
@@ -196,7 +242,7 @@ export function modal(title, html, label, submit, opts = {}) {
     form.inert = true
     try {
       const result = await submit(data(form), form)
-      if (result !== false) {
+      if (result !== false && form.isConnected) {
         close(true)
         const message = result === null ? '' : typeof result === 'string' ? result : '已保存'
         try {
@@ -208,10 +254,11 @@ export function modal(title, html, label, submit, opts = {}) {
         }
       }
     } catch (err) {
-      feedback(err)
+      if (form.isConnected || !dlg.open) feedback(err)
+      else notify(err.message)
     } finally {
       form.inert = false
-      delete dlg.dataset.busy
+      if (form.isConnected) delete dlg.dataset.busy
       btn.textContent = label
     }
   }

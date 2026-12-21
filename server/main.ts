@@ -3,7 +3,7 @@ import { installMethods } from './methods.ts'
 import { installTrials, cleanTrials } from './skill-runs.ts'
 import { installRequirements, verifyRequirementStep } from './requirement-runs.ts'
 import { installMcp } from './mcp.ts'
-import { installPolicies } from './policies.ts'
+import { installPolicies, knowledgeDefaults } from './policies.ts'
 import { installStages, verifyStageStep } from './stage-runs.ts'
 import { installSkills, pilot, stagePilot } from './skills.ts'
 import { installDelivery } from './delivery.ts'
@@ -200,6 +200,11 @@ api.get('/me', async (req, res) => {
     (SELECT revision FROM system_changes WHERE sid=s.id) AS revision,
     (SELECT CASE WHEN state='active' THEN revision END FROM knowledge_bindings WHERE sid=s.id
        ORDER BY revision DESC LIMIT 1) AS "knowledgeRevision",
+    (SELECT CASE WHEN state='active' THEN name END FROM knowledge_bindings WHERE sid=s.id
+       ORDER BY revision DESC LIMIT 1) AS "knowledgeName",
+    (SELECT json_object_agg(stage, config->'allowModel') FROM
+      (SELECT DISTINCT ON(stage) stage, config FROM ai_policies WHERE sid=s.id ORDER BY stage,revision DESC) latest
+    ) AS "knowledgeAllowed",
     (SELECT json_object_agg(stage,revision) FROM skill_stage_settings WHERE sid=s.id AND enabled) AS "skillStages",
     COALESCE((SELECT max(revision) FROM ai_policies WHERE sid=s.id AND stage='qa'),0) AS "qaPolicyRevision",
     s.managed_req,s.repo FROM systems s
@@ -208,6 +213,7 @@ api.get('/me', async (req, res) => {
     [user.id],
   )
   for (const system of systems) {
+    system.knowledgeAllowed = { ...knowledgeDefaults, ...system.knowledgeAllowed }
     if(process.env.VIBE_COMPOSITIONS==='1') system.compositionProtocol=1
     if(pilot && system.managed_req) system.requirementSkillProtocol=2
     delete system.managed_req

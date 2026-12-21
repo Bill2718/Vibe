@@ -1,3 +1,4 @@
+import { knowledgePrompt } from './weknora.mjs'
 import {methodActions,methodFields,methodAction,requireMethodsReady,methodGaps} from './skill-runtime.mjs'
 import { mcpFields, queryMcp } from './skill-runtime.mjs'
 import { enterStage,prepareStage } from './skill-runtime.mjs'
@@ -110,24 +111,6 @@ export function validateTestingDraft(t, args) {
     )
     Object.assign(draft, { environment: args.environment, issues: args.issues })
   }
-  if (t.round) {
-    const ids = new Set()
-    ensure(Array.isArray(args.refs) && args.refs.length === cases.length, '请逐条提供本轮引用或空数组')
-    for (const [index, row] of cases.entries()) {
-      const id = /^TC-\d{1,6}\b/.exec(row[0])?.[0]
-      const refs = args.refs[index]
-      ensure(
-        id &&
-          !ids.has(id) &&
-          Array.isArray(refs) &&
-          new Set(refs).size === refs.length &&
-          refs.every((ref) => t.round.hits.some((hit) => hit.ref === ref)),
-        '用例编号或知识引用无效',
-      )
-      ids.add(id)
-    }
-    Object.assign(draft, { round: t.round.id, refs: args.refs })
-  } else ensure(args.refs === undefined, '当前没有知识核对轮次')
   ensure(JSON.stringify(draft).length <= 200000, '报告超过回填限制，请精简证据')
   return draft
 }
@@ -152,7 +135,7 @@ export function registerTesting(ctx, { tasks, authorize, call, verifyDelivery, m
         environment: str,
         issues: str,
         files: { type: 'array', items: str },
-        refs: { type: 'array', items: { type: 'array', items: str } },
+        citations: { type: 'array', items: { type: 'object', required: ['title'], properties: { title: str, document: str, location: str, usage: str } } },
       },
     },
     output: { schema: str, render: (_, output) => [{ type: 'text', text: output }] },
@@ -177,8 +160,7 @@ export function registerTesting(ctx, { tasks, authorize, call, verifyDelivery, m
             system: t.system.name,
             sha: t.sha,
             basis: t.sources,
-            knowledgeRequired: !!t.round,
-            knowledge: t.round?.hits ?? [],
+            knowledge: knowledgePrompt(t.system, 'test'),
           })
         if (args.action === 'verify_delivery') {
           t.checkout = undefined
@@ -214,6 +196,7 @@ export function registerTesting(ctx, { tasks, authorize, call, verifyDelivery, m
         }
         ensure(['plan', 'report'].includes(args.action), '无效测试操作')
         const draft = validateTestingDraft(t, args)
+        const knowledge = t.system?.knowledgeAllowed?.test !== false && t.system?.knowledgeRevision && args.citations?.length ? {revision:t.system.knowledgeRevision,citations:args.citations} : undefined
         if (args.action === 'report') {
           const observations = messagesOf(exec.agent.session).map(utterance).filter(Boolean)
           const unproven = draft.cases.filter(([, , , actual, status, evidence]) =>
@@ -232,7 +215,7 @@ export function registerTesting(ctx, { tasks, authorize, call, verifyDelivery, m
         if(args.action==='report' && methodGaps(t))draft.issues += '\n'+methodGaps(t)
         ensure(JSON.stringify(draft).length <= 200000, '报告超过回填限制，请精简证据')
         const proof=t.stageRun ? await prepareStage(t,call) : undefined
-        t.report = { draft, revision: randomUUID(), ...(proof && {stageProof:proof}) }
+        t.report = { draft, ...(knowledge && {knowledge}), revision: randomUUID(), ...(proof && {stageProof:proof}) }
         return JSON.stringify({
           draft,
           ...(methodGaps(t)&&{专业方法缺口:methodGaps(t)}),

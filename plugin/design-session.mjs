@@ -1,3 +1,4 @@
+import { knowledgePrompt } from './weknora.mjs'
 import { randomUUID } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { template } from '../editor/templates.js'
@@ -244,16 +245,6 @@ export async function designContext(t, args, exec, call, preview, label) {
     if (!t.snapshot) t.snapshot = await investigate(t, { terms: keywords(t.requirement) }, call, exec.signal)
     git = t.snapshot
   }
-  if (t.system.knowledgeRevision && !t.knowledge) {
-    const query = (t.requirementTitle.match(/[\p{Script=Han}]{2,}/gu) || []).join(' ').slice(0, 50)
-    const requestId = randomUUID()
-    const revision = t.system.knowledgeRevision
-    const result = await call(t, prefix(t) + 'knowledge/search', {
-      stage: 'design', parent:t.parent, base:t.base, num:t.num, revision, requestId,
-      query: (query || '业务规则') + ' 设计规范', model:true,
-    })
-    t.knowledge = { ...result, requestId, revision, parent:t.parent }
-  }
   t.loaded = true
   return JSON.stringify({
     ...(t.stageContext ?? {skill}),
@@ -261,7 +252,7 @@ export async function designContext(t, args, exec, call, preview, label) {
     description: t.system.description,
     number: label(t),
     requirement: t.requirement,
-    knowledge: t.knowledge && { status:t.knowledge.status, hits:t.knowledge.hits, prior:t.knowledge.prior },
+    knowledge: knowledgePrompt(t.system, 'design'),
     requirementVersion: t.reqVersion,
     latestRequirementVersion: t.latestVersion,
     previousRequirement: t.previous,

@@ -1,4 +1,4 @@
-import { $, api, data, esc, field, notify, state } from './ui.js'
+import { $, api, confirmDiscard, data, esc, field, notify, state } from './ui.js'
 
 // Only the live tab retains an unfinished editor. Do not serialize its contents.
 export function lockEditor() {
@@ -33,7 +33,7 @@ export function lockEditor() {
     if (reason) notify(reason)
   }
   $('button[type=button]', lock).onclick = () => {
-    if (confirm('放弃未提交的编辑并返回登录页？')) finish(false)
+    confirmDiscard(lock, () => finish(false), '放弃未提交的编辑并返回登录页？')
   }
   const form = $('form', lock)
   form.onsubmit = async (e) => {

@@ -27,7 +27,6 @@ if [[ ${1:-} == managed || ${1:-} == live || ${1:-} == formal ]]; then export VI
 if [[ ${1:-} == live-stages || ${1:-} == dsh || ${1:-} == managed || ${1:-} == live ]]; then
   bash scripts/test-skill-trial.sh "$1"
 elif [[ ${1:-} == legacy-stages || ${1:-} == stages || ${1:-} == knowledge || ${1:-} == guards || ${1:-} == formal ]]; then
-  export VIBE_WEKNORA_FILE="$VIBE_HOME/sources.json"
   export VIBE_PORT=49672 VIBE_WEB_PORT=49672 VIBE_SERVER_URL=http://127.0.0.1:49672
   unset VIBE_ADMIN_PASSWORD
   node server/main.ts &

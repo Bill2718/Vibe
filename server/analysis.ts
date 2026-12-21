@@ -7,7 +7,6 @@ import { inspectRepository } from './evidence.ts'
 
 const string = z.string().max(40000)
 const input = z.object({
-  knowledge: z.strictObject({ ticket: z.uuid(), requestId: z.uuid() }).optional(),
   engine: z.literal('deepseek').optional(),
   num: id.optional(),
   base: z.int().nonnegative(),

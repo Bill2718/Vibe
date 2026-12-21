@@ -7,8 +7,6 @@ import { client, home, origin, password } from '../scripts/local-client.mjs'
 import { loadTesting, validateTestingDraft } from '../plugin/testing-session.mjs'
 import { executeTesting } from '../plugin/testing-execution.mjs'
 import { prepareDelivery } from '../plugin/delivery.mjs'
-import { createServer } from 'node:http'
-import { once } from 'node:events'
 import { db } from '../server/core.ts'
 
 const sample = join(home, 'sample')
@@ -56,60 +54,14 @@ const buyer = await account('req'),
   coder = await account('dev'),
   qa = await account('test')
 assert.ok((await buyer('me')).systems[0].repo)
-const mock = createServer(async (request, response) => {
-  const path = request.url
-  let data
-  if (path.endsWith('/auth/login')) {
-    let body = ''
-    for await (const part of request) body += part
-    const login = JSON.parse(body)
-    assert.deepEqual(login, {email:'fixture@example.invalid',password:'fixture-password'})
-    data = { token: 'fixture-token', refresh_token: 'fixture-refresh', user: { tenant_id: 11 } }
-  } else if (request.headers.authorization !== 'Bearer fixture-token') {
-    return response.writeHead(401).end()
-  } else if (path.endsWith('/knowledge-bases')) {
-    data = [{ id: 'orders', name: '工单知识库', tenant_id: 11 }]
-  } else if (path.startsWith('/api/v1/knowledge/')) {
-    data = { id: 'doc', knowledge_base_id: 'orders', tenant_id: 11, title: '工单规则', enable_status: 'enabled' }
-  } else if (path.startsWith('/api/v1/chunks/')) {
-    data = { id: 'part', knowledge_base_id: 'orders', tenant_id: 11, knowledge_id: 'doc', content: '仅限授权车间', is_enabled: true }
-  } else if (path.endsWith('/hybrid-search')) {
-    data = [{ id: 'part', knowledge_id: 'doc', knowledge_base_id: 'orders', knowledge_title: '工单规则', content: '仅限授权车间' }]
-  } else if (path === '/api/v1/knowledge-bases/orders') {
-    data = { id: 'orders', name: '工单知识库', tenant_id: 11 }
-  } else {
-    return response.writeHead(404).end()
-  }
-  response.setHeader('content-type', 'application/json')
-  response.end(JSON.stringify({ success: true, data, ...(!Array.isArray(data) ? data : {}) }))
-})
-// The optional input must point to an isolated test library with the work-order fixture.
-const live = process.env.VIBE_TEST_CONNECTION_FILE
-  ? JSON.parse(readFileSync(process.env.VIBE_TEST_CONNECTION_FILE, 'utf8')) : null
-if (!live) {
-  mock.listen(0, '127.0.0.1')
-  await once(mock, 'listening')
-}
 try {
-  const credentials = live ? {revision: 0, origin: live.origin, email: live.email, password: live.password} : {revision: 0, origin: 'http://127.0.0.1:' + mock.address().port, email:'fixture@example.invalid', password:'fixture-password'}
-  const kb = live?.kb ?? 'orders'
-  const connection = await admin(root + 'manage/knowledge-connect', credentials)
-  assert.ok(connection.options.some(entry => entry.kb === kb))
-  const knowledge = await admin(root + 'manage/knowledge-save', {...credentials, kb})
+  const knowledge = await admin(root + 'manage/knowledge', {name:'工单知识库',revision:0})
   const revision = knowledge.revision
   assert.equal(revision, 1)
-  const question = await buyer(root + 'knowledge/ask', {revision,query:'工单 车间'})
-  assert.ok(question.hits.some(hit => hit.excerpt.includes('车间') && hit.title))
-  console.log('PASS knowledge question with document evidence')
-  const evidence = async (actor, stage, basis, target, additional = {}) => {
-    const requestId = randomUUID()
-    const result = await actor(root + 'knowledge/search', {revision,requestId,stage,query:'工单 车间',model:true, ...basis})
-    assert.ok(result.hits.some(hit => hit.excerpt.includes('车间') && hit.title))
-    if (!live) assert.equal(result.hits[0].title, '工单规则')
-    console.log('PASS retrieval', stage, result.hits.length)
-    assert.ok(result.ticket)
-    return {requestId, knowledge:{ticket:result.ticket, decisions:result.hits.map(({ref}) => ({ref, target, note:'核对车间权限', ...additional}))}}
-  }
+  const evidence = async (actor, stage, basis, target) => ({
+    requestId: randomUUID(),
+    knowledge: { revision, citations: [{title:'工单规则', document:'doc', location:target, usage:'核对车间权限'}] },
+  })
   const submit = (api, kind, base, content, ancestors = {}) =>
     api(root + 'records', { kind, base, content, ...ancestors })
   const req = await submit(
@@ -294,11 +246,10 @@ try {
 
   for (const record of history) {
     const stored = await admin(root + 'board/records/' + record.id)
-    assert.equal(stored.knowledge.references[0].ref, 'K1')
-    assert.equal(stored.knowledge.references[0].note, '核对车间权限')
+    assert.equal(stored.knowledge.citations[0].title, '工单规则')
+    assert.equal(stored.knowledge.citations[0].usage, '核对车间权限')
   }
   console.log('PASS persisted knowledge references across all seven stage records')
 } finally {
-  if (!live) mock.close()
   await db.end()
 }

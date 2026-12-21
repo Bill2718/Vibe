@@ -61,7 +61,6 @@ async function create(c: Client, s: Owner, input: unknown) {
   await basis(c, s.sid, t)
   const snapshot = await policy(c, s.sid, t.stage)
   const knowledgeRevision = await knowledge(c, s.sid)
-  check(!knowledgeRevision || snapshot.config.allowModel, '本阶段知识仅供人工检索，请使用表单核对', 403)
   if (t.stage === 'devDesign' || t.stage === 'dev')
     check(t.policyProtocol === 2, '请升级 Vibe 插件以使用 DSH 模型配置', 409)
   const snap = await assemble(c, t.stage, item.version, !!t.retest)

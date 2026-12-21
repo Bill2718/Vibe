@@ -126,54 +126,6 @@ macOS 验收命令为 `npm run test:design-session`。需已安装 DeepSeek Harn
 
 `npm run test:development-session` 在隔离的 DSH 配置和临时数据库中使用真实模型，创建合成需求、方案和本机 Git 副本。会产生模型用量，测试结束后保留 .local/development-session-screens 下的截图、合成提交补丁和记录。只运行工作区边界测试可执行 `mkdir -p .local && node tests/development-session-guards.mjs`。
 
-## WeKnora 只读连接（可选）
+## WeKnora 插件（可选）
 
-推荐通过[管理界面](guide/enterprise-knowledge.md)连接。请确保 Vibe 服务端可访问 WeKnora 源站，数据库及备份包含连接密码，须妥善保护。
-
-### 兼容既有预置连接
-
-共享服务启动时可指定环境变量 `VIBE_WEKNORA_FILE`，值为服务端 JSON 文件的绝对路径。缺省时没有旧版预置连接，不需要 WeKnora 即可使用工作台。配置文件放在代码、静态目录和附件目录之外，限运行账号读取（例如 0600），容器以只读文件挂载。不要提交真实密钥。启用变量后重启服务，后续文件内容按请求读取，建议原子替换。
-
-```json
-[
-  {
-    "source": "设备运维制度库",
-    "origin": "https://knowledge.example.com",
-    "tenant": "10001",
-    "kb": "replace-with-knowledge-base-id",
-    "systems": [1],
-    "shared": true,
-    "model": false,
-    "key": "<replace-with-scoped-retrieve-key>"
-  }
-]
-```
-
-- 每个条目指定一个目标库，连接名称全局唯一。地址只填 HTTPS 源站，不能包含路径、尾斜杠或查询串。本机开发可使用 HTTP 的 127.0.0.1 加端口。服务拒绝重定向。系统 ID 使用当前 Vibe 数据库的数值 ID，迁移或重建数据库后须重新核对授权清单。
-- 在 WeKnora 创建仅限该库、仅具 retrieve 权限的密钥。先确认跨库读取被拒绝，再配置到服务。禁止使用全租户密钥。shared 为运维对全员共享范围的声明，Vibe 无法从成功检索推断密钥的实际权限。含个人受限文档的库不要接入。移除配置后应在源端撤销不再使用的密钥。
-- 读取库信息与检索共用 10 秒超时，每个响应最多 1 MiB。核对实例的 /api/v1/knowledge-bases/{id} 和其下 /hybrid-search，要求支持 X-API-Key、返回租户与库 ID、命中片段包含 knowledge_base_id 和 content。连接验证仅发送固定词“知识库连接验证”。远端可能记录该词。
-- 服务启动自动执行 009-knowledge.sql，旧系统没有默认绑定。运维替换目标后需重新绑定。凭据轮换且目标不变时可直接重新验证。配置文件损坏时可停用或解绑已有连接。
-
-### 需求知识参考
-
-执行 010-requirement-knowledge.sql 后，已绑定且启用的系统在提交需求时需要知识核对记录。升级前先保存编辑内容，同步更新服务、网页和 DSH 插件。旧客户端不支持核对，已绑定系统会拒绝缺少依据的提交。
-
-连接的 model 默认 false，仅支持人工查阅。只有确认文档允许发送给工作台及 DSH 用户所选模型后才可设为 true。此开关控制 Vibe 的自动检索外发，不限制人工复制。模型授权与系统全员共享声明相互独立。模型及会话可能保留已收到的片段。授权收回后不要继续使用已有片段的旧会话。
-
-需求检索会发送业务关键词，远端可能记录。历史来源回查还需要单库只读密钥支持 GET /api/v1/knowledge/{document} 和 GET /api/v1/chunks/by-id/{chunk}。服务使用进程内 30 分钟检索凭证，重启后需重新检索，多实例部署需保证同一任务落在同一进程。服务端凭证不持久化查询和片段原文，用户提交的处理意见与正文仍随成果保存。
-
-### 方案知识参考
-
-迁移 011 将 requirement_knowledge 更名为 record_knowledge，保留需求历史并支持方案记录。安排服务和插件同步升级，数据库变更后旧进程不可继续使用旧表名。已启用的知识库会同时约束需求、方案和开发设计提交。model 授权也适用于方案模型调用。Git 代码仍保存在个人副本，在会话开始时确认使用，详见[方案会话](guide/design-session.md)。
-
-### 开发设计知识参考
-
-沿用迁移 011。同步升级服务、网页与桌面插件。使用 AI 开发设计需要连接允许模型参考、开发角色及已关联的本机 Git 副本。手工编写可单独使用知识库。详见[开发设计会话](guide/development-session.md#核对开发设计知识参考)。
-
-### 编码与自测知识参考
-
-沿用迁移 011，启用的绑定也约束开发记录。服务、网页和桌面插件同步升级。模型查阅要求 model=true，自动读写还需要独立的 Git 开发授权。原生会话绑定基线 SHA，手工登记绑定实际提交 SHA。长任务超过检索凭证有效期需重新核对，详见[编码与自测](guide/development-session.md#编码与自测的知识核对)。
-
-### 系统测试和复测知识参考
-
-沿用迁移 011。启用绑定时网页、服务端和 vibe-testing 技能须同步升级，旧客户端缺少知识核对信息将无法登记。人工检索不要求模型授权。助手复制需要 model=true 并核对外发范围，操作详见[测试指南](guide/testing.md#核对知识参考)。
+在使用 Vibe 的 DSH 配置中同时安装 WeKnora 插件，并配置该插件的服务地址及只读凭据。Vibe 服务端无需连接 WeKnora。管理员在 Vibe 中[填写完整库名](guide/enterprise-knowledge.md)。升级前核对[迁移 032 和回滚说明](migrations.md)。

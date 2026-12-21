@@ -4,69 +4,11 @@ import { randomUUID } from 'node:crypto'
 import assert from 'node:assert/strict'
 import { createServer } from 'node:http'
 import { once } from 'node:events'
-import { writeFile } from 'node:fs/promises'
 import { client, password, home, origin } from '../scripts/local-client.mjs'
 import { db } from '../server/core.ts'
 
 import {enableDictionary,checkDictionary,checkToolSource} from './mcp-fixture.mjs'
 const admin = client()
-const key = crypto.randomUUID()
-let calls = 0
-let rule = '仅限授权车间'
-let offline = false
-const mock = createServer(async (req, res) => {
-  calls++
-  assert.equal(req.headers['x-api-key'], key)
-  if (offline) return res.writeHead(503).end()
-  const kb = req.url.split('/')[4]
-  if (kb === 'denied') return res.writeHead(403).end(key)
-  if (kb === 'redirect') return res.writeHead(302, { Location: '/other' }).end()
-  let data = { id: kb, name: '制度' + kb, tenant_id: 11 }
-  if (req.url.startsWith('/api/v1/knowledge/'))
-    data = {
-      id: 'doc',
-      knowledge_base_id: 'A',
-      tenant_id: 11,
-      title: '工单规则',
-      enable_status: 'enabled',
-    }
-  if (req.url.startsWith('/api/v1/chunks/'))
-    data = {
-      id: 'part',
-      knowledge_base_id: 'A',
-      tenant_id: 11,
-      knowledge_id: 'doc',
-      content: rule,
-      is_enabled: true,
-    }
-  if (req.method === 'POST') {
-    assert.ok(req.url.endsWith('/hybrid-search'))
-    let body = ''
-    for await (const part of req) body += part
-    const params = JSON.parse(body)
-    if (params.match_count === 5) {
-      data =
-        params.query_text === '没有命中'
-          ? []
-          : [
-              {
-                id: 'part',
-                knowledge_id: 'doc',
-                knowledge_base_id: kb,
-                knowledge_title: '工单规则',
-                content: rule,
-              },
-            ]
-      return res.end(JSON.stringify({ success: true, data }))
-    }
-    assert.deepEqual(params, { query_text: '知识库连接验证', match_count: 1 })
-    data = kb === 'empty' ? null : [{ knowledge_base_id: kb === 'wrong' ? 'other' : kb, content: '内部正文' }]
-  }
-  res.end(JSON.stringify({ success: true, data }))
-})
-mock.listen(0, '127.0.0.1')
-await once(mock, 'listening')
-
 assert.match(process.env.PGDATABASE, /^vibe_skills_[0-9a-f]{20}$/)
 let bridge
 let lost = false
@@ -224,60 +166,29 @@ try {
   f.say('提交需求')
   await assert.rejects(f.act('submit'), /确认已失效/)
   console.log('PASS edit baseline, unsaved form, failed edit invalidation')
-  await writeFile(
-    process.env.VIBE_WEKNORA_FILE,
-    JSON.stringify([
-      {
-        source: 'A',
-        kb: 'A',
-        key,
-        shared: true,
-        model: true,
-        origin: 'http://127.0.0.1:' + mock.address().port,
-        tenant: '11',
-        systems: [sid],
-      },
-    ]),
-    { mode: 0o600 },
-  )
-  const { preview } = await admin(root + 'manage/knowledge-verify', { source: 'A', revision: 0 })
-  await admin(root + 'manage/knowledge-bind', { source: 'A', revision: 0, preview })
+  await admin(root+'manage/knowledge',{name:'齐套规则知识库',revision:0})
   const k = await open()
-  assert.equal(k.data.knowledgeRequired, true)
+  assert.match(JSON.stringify(k.data), /齐套规则知识库/)
   k.say('齐套规则')
-  const query = () => k.act('knowledge', { keyword: '齐套规则' })
-  const decisions = [{ ref: 'K1', target: '详细需求', note: '适用于授权车间' }]
-  await assert.rejects(k.act('draft', spec), /knowledge/)
-  assert.match(await query(), /授权车间/)
-  await k.act('draft', { ...spec, decisions })
-  k.say('补查')
-  offline = true
-  await assert.rejects(query())
-  offline = false
-  k.say('提交需求')
-  await assert.rejects(k.act('submit'), /确认已失效/)
-  k.say('再查并重新预览')
-  await query()
-  assert.match(await k.act('preview', { decisions }), /适用于授权车间/)
+  await k.act('draft',spec)
   k.say('提交需求')
   assert.match(await k.act('submit'), /MES-0002 .*V1/)
-  const runs = (await db.query('SELECT operation,search_id,result FROM requirement_runs WHERE result IS NOT NULL'))
-    .rows
-  assert.equal(runs.length, 3)
-  const saved = runs.find((r) => r.search_id)
-  assert.notEqual(saved.operation, saved.search_id)
-  const trace = await admin(root + 'board/records/' + saved.result)
-  assert.equal(trace.skillSource.knowledgeRevision, 1)
-  assert.deepEqual(trace.knowledge.references, decisions)
+  const runs = (await db.query('SELECT operation,search_id,result FROM requirement_runs WHERE result IS NOT NULL')).rows
+  assert.equal(runs.length,3)
+  assert.ok(runs.every(r=>!r.search_id))
+  const saved = (await admin(root+'board/requirements/2')).records[0]
+  const trace = await admin(root+'board/records/'+saved.id)
+  assert.equal(trace.skillSource.knowledgeRevision,1)
   const policy = await admin(root + 'policies/req')
-  await admin(root + 'policies/req', { revision: 0, config: { ...policy.config, allowModel: false } })
-  await admin(root + 'requirement-runs', {
-    skill:'vibe-requirement',action:'new',sessionId:crypto.randomUUID(),record:null,base:0,
-  },403)
-  console.log('PASS knowledge recheck, failed re-search, unchanged draft preview, separate search and submit IDs')
+  await admin(root + 'policies/req', { revision: policy.revision, config: { ...policy.config, allowModel: false } })
+  const restricted = await open()
+  restricted.say('人工确认内容')
+  await restricted.act('draft',spec)
+  restricted.say('提交需求')
+  assert.match(await restricted.act('submit'), /MES-0003 .*V1/)
+  console.log('PASS named knowledge binding, optional retrieval and stage authorization')
 } finally {
   bridge?.close()
   proxy.close()
-  mock.close()
   await db.end()
 }

@@ -7,25 +7,20 @@ import { installKnowledgeSessions } from '../plugin/knowledge-session.mjs'
 
 const home = await mkdtemp(join(tmpdir(), 'vibe-knowledge-qa-'))
 let revision = 1, enabled = true, qaPolicyRevision, allowModel = true
-const requests = []
+
 const server = createServer(async (req, res) => {
   const send = (value, status = 200) => res.writeHead(status, {'content-type':'application/json'}).end(JSON.stringify(value))
-  if (req.url === '/vibe/api/me') return send({user:{id:1}, systems:[{id:1,enabled,roles:['test'],name:'MES',knowledgeRevision:revision,qaPolicyRevision}]})
+  if (req.url === '/vibe/api/me') return send({user:{id:1}, systems:[{id:1,enabled,roles:['test'],name:'MES',knowledgeName:"工单知识",knowledgeRevision:revision,qaPolicyRevision}]})
   if (req.url === '/vibe/api/systems/1/policies/qa') return send({stage:'qa',revision:qaPolicyRevision,
     config:{opening:'先核对工单号',guidance:'按工单列出依据',allowModel}})
-  if (req.url === '/vibe/api/systems/1/knowledge/ask') {
-    const chunks = []
-    for await (const chunk of req) chunks.push(chunk)
-    requests.push(JSON.parse(Buffer.concat(chunks)))
-    return send({hits:[{title:'工单流程',content:'工单下达前须确认物料'}]})
-  }
   send({error:'未知接口'},404)
 })
 await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve))
 const origin = 'http://127.0.0.1:' + server.address().port
 const sessions = new Map([['desktop','cookie']])
-let tool, guard
-const bind = installKnowledgeSessions({tools:{register(t){tool=t},guard(g){guard=g}}},()=>origin,home,sessions)
+let guard
+const events = {}
+const bind = installKnowledgeSessions({on(k,fn){events[k]=fn},tools:{guard(g){guard=g}}},()=>origin,home,sessions)
 try {
   let response
   const req = {method:'POST',headers:{'x-vibe-user':'1','x-vibe':'1'},async *[Symbol.asyncIterator](){yield '{"sid":1}'}}
@@ -33,33 +28,47 @@ try {
   await bind(req,res,'cookie')
   assert.ok(response.id)
   const session = {id:response.id,header:{cwd:response.root}}
-  const execute = query=>tool.execute({query},{agent:{session}})
-  assert.ok(guard({name:'shell',agent:{session}}))
-  assert.equal(guard({name:'vibe_knowledge',agent:{session}}),undefined)
-  assert.match(await execute('工单下达'),/工单流程/)
-  assert.match(await execute('物料检查'),/工单流程/)
-  assert.deepEqual(requests,[{query:'工单下达',revision:1},{query:'物料检查',revision:1}])
-  await assert.rejects(tool.execute({query:'工单下达'},{agent:{session:{id:'other'}}}),/重新|打开/)
+  const list = {agent:{session},name:'weknora_list_knowledge_bases',arguments:{name:'工单知识'}}
+  const search = {agent:{session},name:'weknora_search',arguments:{query:'齐套',knowledge_base_ids:['A']}}
+  const read = {agent:{session},name:'weknora_read_document',arguments:{knowledge_id:'doc'}}
+  const pre = (exec=list)=>events['tools/pre-execute'](exec,()=>({kind:'allow'}))
+  const done = (exec,value)=>events['tools/result'](exec,{isError:false,value})
+  assert.match(response.prompt,/工单知识/)
+  for(const name of ['shell','vibe_knowledge','weknora_ask']) assert.ok(guard({...list,name}))
+  assert.ok(guard({...list,arguments:{}}))
+  assert.ok(guard(search))
+  assert.equal(guard(list),undefined)
+  assert.equal((await pre()).kind,'allow')
+  const kb = {id:'A',name:'工单知识'}
+  done(list,{knowledge_bases:[kb,{...kb,id:'B'}]})
+  assert.ok(guard(search))
+  done(list,{knowledge_bases:[kb]})
+  assert.equal(guard(search),undefined)
+  for(const ids of [[],['B'],['A','B']]) assert.ok(guard({...search,arguments:{knowledge_base_ids:ids}}))
+  assert.ok(guard({...search,arguments:{...search.arguments,knowledge_ids:['other']}}))
+  assert.ok(guard(read))
+  done(search,{knowledge_base_ids:['A'],results:[{knowledge_id:'doc'}]})
+  assert.equal(guard(read),undefined)
+  assert.ok(guard({...read,arguments:{knowledge_id:'other'}}))
   revision=2
-  await assert.rejects(execute('工单下达'),/配置已变化/)
+  assert.match((await pre()).reason,/配置已变化/)
   revision=1
   enabled=false
-  await assert.rejects(execute('工单下达'),/访问权限/)
+  assert.match((await pre()).reason,/访问权限/)
   enabled=true
   qaPolicyRevision=3
   await bind(req,res,'cookie')
   assert.match(response.prompt,/先核对工单号/)
+  assert.match(response.prompt,/按工单列出依据/)
   const newer = {id:response.id,header:{cwd:response.root}}
-  const query = () => tool.execute({query:'齐套'}, {agent:{session:newer}})
-  assert.match(await query(),/按工单列出依据/)
-  assert.equal(requests.at(-1).policyRevision,3)
+  assert.ok(guard({...search,agent:{session:newer}}))
   qaPolicyRevision++
-  await assert.rejects(query(),/问答配置已变化/)
+  assert.match((await pre({...list,agent:{session:newer}})).reason,/问答配置已变化/)
   allowModel=false
   await bind(req,res,'cookie')
   assert.match(response.error,/暂停知识问答/)
   sessions.clear()
-  await assert.rejects(execute('工单下达'),/登录已切换/)
+  assert.match((await pre()).reason,/登录已切换/)
   console.log('PASS enterprise knowledge QA session, follow-up retrieval, source, isolation, revision and logout')
 } finally {
   await new Promise(resolve=>server.close(resolve))
