@@ -12,6 +12,7 @@ import {
 } from 'node:fs'
 import { join, resolve, basename, relative, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { writeZip } from './package-zip.mjs'
 import { tmpdir } from 'node:os'
 
 const root = fileURLToPath(new URL('../', import.meta.url))
@@ -61,7 +62,7 @@ try {
   for (const script of ['install-desktop.mjs', 'check-desktop-package.mjs', 'set-server.mjs'])
     copy(join(root, 'scripts', script), join(stage, script))
   writeFileSync(join(stage, 'README.md'), readFileSync(join(root, 'docs/plugin-install.md'), 'utf8').replaceAll('](guide/', '](docs/guide/').replaceAll('](migrations.md)', '](docs/migrations.md)'))
-  copy(join(root, 'scripts/install.command'), join(stage, 'install.command'))
+  writeFileSync(join(stage, 'install.command'), readFileSync(join(root, 'scripts/install.command'), 'utf8').replaceAll('\r\n','\n'), { mode: 0o755 })
   writeFileSync(join(stage, 'set-server.cmd'), '@echo off\r\nchcp 65001 >nul\r\ncall "%~dp0install.cmd" --set-server\r\nif not errorlevel 1 pause\r\n')
   writeFileSync(join(stage, 'install.cmd'), readFileSync(join(root, 'scripts/install.cmd'), 'utf8').replace(/\r?\n/g, '\r\n'))
   writeFileSync(join(stage, 'package.json'), JSON.stringify({ type: 'module', private: true }))
@@ -81,7 +82,10 @@ try {
   run(stage, 'node', 'check-desktop-package.mjs')
   mkdirSync(out, { recursive: true })
   const zip = join(out, name + '.zip')
-  run(scratch, 'zip', '-q', '-r', name + '.zip', name)
+  const entries = new Map([...Object.keys(files), 'manifest.json'].map(rel => [
+    name + '/' + rel, { file: join(stage, rel), mode: rel === 'install.command' ? 0o755 : 0o644 },
+  ]))
+  await writeZip(join(scratch, name + '.zip'), entries)
   copy(join(scratch, name + '.zip'), zip)
   writeFileSync(zip + '.sha256', sum(readFileSync(zip)) + '  ' + basename(zip) + '\n')
   console.log(zip)

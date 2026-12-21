@@ -2,7 +2,7 @@
 
 已有 `Vibe-dist-…-amd64.zip` 和同版 `SHA256SUMS` 时，直接进入[部署手册](one-click.md)。本页适用于需要审查、修改或自行构建源码的团队。
 
-Windows 开发人员可使用[无 Docker 的本机打包方式](windows-dist.md)，复用 offline.11 的 Linux 运行环境。
+Windows 开发人员可使用[无 Docker 的本机打包方式](windows-dist.md)，使用 offline.14 基础包，支持成套生成服务端和 DSH 插件。
 
 ## 1. 获取源码
 
@@ -25,3 +25,19 @@ VIBE_OFFLINE_TAG=team-0.5-001 VIBE_OFFLINE_OUT=output/team-0.5-001 bash scripts/
 ## 3. 转入内网
 
 仅将本次输出的 ZIP 和 SHA256SUMS 一起带入内网，按[校验、配置和部署](one-click.md)执行。构建脚本只在本机生成文件和构建镜像，不登录 Harbor 或访问集群。成品镜像、旧版补丁和发布验收见[维护者说明](../CONTRIBUTING.md#服务端离线发布)。
+
+## Windows Toolkit
+
+维护方在包含新版工具源码的工作区执行以下命令。先取得与 `scripts/windows-pack/base.json` 对应的官方 Dist ZIP，核对发布方的 SHA-256。首次安装项目依赖后即可生成供已有源码团队使用的工具包。
+
+```bash
+npm ci --ignore-scripts
+node tests/windows-pack.mjs
+node scripts/package-windows-toolkit.mjs /path/to/Vibe-dist-v0.5.0-rc.2-offline.14-dist-amd64.zip
+```
+
+将 `output/Vibe-Windows-Toolkit-<基线>/` 下的 ZIP 和 .sha256 一起交接。包内有安装入口、使用手册、打包脚本、工具依赖和 Linux 基础包。开发人员仍需通过 npm 获取应用依赖。GitHub Release 上传是独立操作。
+
+更换基础版本时，用同版源码及完整构建的产物更新基础包清单，核对目标架构、运行时 Node 版本、外层摘要、部署目录指纹、锁文件、编辑器构建命令和已有迁移原始字节摘要。核对 setup.mjs 允许替换的原始脚本摘要。不要只改 ZIP 文件名。此前版本的可执行程序与旧版工具应分开保留。
+
+手动运行 Windows Dist smoke test 工作流，验证解压后的中文路径、依赖变更、命令入口、权限与失败撤销。用 `node tests/windows-pack.mjs <成套交付目录>` 复核文件。维护方另在 Linux AMD64 上运行 `tests/one-click.sh` 和 `tests/offline-nginx.sh`，后者需要从解压目录构建测试镜像并通过 VIBE_IMAGE 指定。Windows 输出中的 linuxRuntimeTest 仅反映打包时的状态。

@@ -40,17 +40,17 @@ Web 和桌面插件按相同角色权限显示需求、方案、开发和测试�
 
 每个系统可绑定多个 HTTP 或 HTTPS 仓库。成员为每个仓库选择本机目录，已有副本直接关联，空目录才下载。详情见[代码仓库配置](docs/git-operations.md)。HTTP 仅限可信内网。
 
-## Windows 一键打包服务端
+## Windows 一键打包服务端和插件
 
-**下方工具仅配套 offline.12 源码。** 自 offline.13 起已变更依赖及部署模板，旧工具会拒绝打包。新版请直接下载下方 Dist，或按[完整构建步骤](docs/build-dist.md)制作。
+开发电脑使用 Windows x64、Node.js 24.12 至 24.x、npm 11 和系统 tar.exe，可访问 npm 源即可。无需 Docker、Jenkins、Helm 或 WSL。
 
-**[下载 Windows 一键打包工具 ZIP](https://github.com/Bill2718/Vibe/releases/download/v0.5.0-rc.2-offline.11/Vibe-Windows-Dist-Toolkit.zip)** · [工具校验文件](https://github.com/Bill2718/Vibe/releases/download/v0.5.0-rc.2-offline.11/Vibe-Windows-Dist-Toolkit.zip.sha256) · [配套源码 ZIP](https://github.com/Bill2718/Vibe/archive/refs/tags/v0.5.0-rc.2-offline.12.zip) · [详细说明](docs/windows-dist.md)
+1. 已收到 offline.14 源码的团队，将配套的 Windows Toolkit 单独解压，双击 `setup.cmd` 选择源码根目录。已有新版脚本也可按[打包手册](docs/windows-dist.md)放入下方同版 Dist。
+2. 修改并保存代码，双击 `build.cmd`，按回车同时生成服务端和 DSH 插件。菜单也支持独立打包服务端、插件、Skills 和环境预检。
+3. 交付 `output/releases/<构建编号>/` 目录中的两个 ZIP、`release.json` 和 `SHA256SUMS`。目标环境仍按下方 Linux 流程部署。
 
-1. 在 Windows 10/11 上安装 Node.js 24 LTS，确认系统有 `tar.exe`，预留至少 1 GB 临时空间。打包无需 Docker、Helm 或 Jenkins。
-2. 将工具 ZIP 解压到已有的 `offline.12` 源码根目录，保留子目录。确认 `build-dist.cmd` 和 `package.json` 在同一层。工具已附带 Linux AMD64 基础包，保留 `.local` 下的 ZIP 原样即可。
-3. 保存改动后双击 `build-dist.cmd`，或在根目录执行 `node scripts/package-windows.mjs`。将 `output/releases/local-时间戳/` 中的服务端 ZIP 和 `SHA256SUMS` 一起交付。
+新增普通 npm 依赖时同步更新锁文件。涉及原生模块、部署模板或运行库的改动需要另行验证。[兼容范围、迁移与排障](docs/windows-dist.md) · [维护方制作工具包](docs/build-dist.md#windows-toolkit)
 
-日常修改 `server` 和 `web` 可离线打包。改动 `editor` 源码后先执行 `npm.cmd ci`。依赖或部署模板变化时需[完整构建](docs/build-dist.md)。工具仅打包服务端，部署仍按下方 Linux 流程执行。
+历史 [offline.11 工具](https://github.com/Bill2718/Vibe/releases/download/v0.5.0-rc.2-offline.11/Vibe-Windows-Dist-Toolkit.zip) 仅兼容 offline.12 源码。
 
 ## 内网离线部署
 

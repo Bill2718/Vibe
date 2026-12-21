@@ -11,6 +11,7 @@
 | 场景 | 操作手册 |
 | --- | --- |
 | 已有 Dist 或准备直接下载 | [下载发布包](https://github.com/Bill2718/Vibe/releases) → [校验、填写配置、部署与升级](one-click.md) |
+| Windows 开发机双击打包 | [安装工具、交付服务端和插件](windows-dist.md) |
 | 下载源码后自己打包 | [构建 Dist](build-dist.md) → [同一套部署流程](one-click.md) |
 | 核对配置、手工执行 Helm 或排障 | [配置模板](../deploy/offline/vibe.env.example) · [手动部署](dist-deployment.md) · [生产 YAML](../deploy/examples/vibe-dist-prod.example.yaml) |
 | 维护版本和可选交付物 | [发布验收与补丁](../CONTRIBUTING.md#服务端离线发布) · [导入成品镜像](offline-nginx.md) |

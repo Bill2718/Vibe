@@ -6,7 +6,7 @@ permissions:
 jobs:
   dist:
     runs-on: windows-2022
-    timeout-minutes: 12
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -15,43 +15,64 @@ jobs:
         with:
           node-version: '24.14.1'
           package-manager-cache: false
-      - name: Prepare offline.11 runtime and local source edits
+      - name: Prepare the baseline and a clean source ZIP
         shell: pwsh
         run: |
-          $base = 'Vibe-dist-v0.5.0-rc.2-offline.11-dist-amd64.zip'
-          New-Item -ItemType Directory -Force .local
-          curl.exe -fsSL --retry 3 "https://github.com/Bill2718/Vibe/releases/download/v0.5.0-rc.2-offline.11/$base" -o ".local/$base"
-          if ($LASTEXITCODE) { throw 'Download failed' }
+          $meta = Get-Content scripts/windows-pack/base.json -Raw | ConvertFrom-Json
+          $tag = $meta.id
+          $base = "Vibe-dist-$tag-dist-amd64.zip"
+          curl.exe -fsSL --retry 3 "https://github.com/Bill2718/Vibe/releases/download/$tag/$base" -o "$env:RUNNER_TEMP/$base"
+          if ($LASTEXITCODE -or (Get-FileHash "$env:RUNNER_TEMP/$base").Hash -ne $meta.sha256) { throw 'Invalid base' }
+          npm.cmd ci --ignore-scripts --no-audit
+          if ($LASTEXITCODE) { throw 'npm ci failed' }
+          node scripts/package-windows-toolkit.mjs "$env:RUNNER_TEMP/$base"
+          if ($LASTEXITCODE) { throw 'Toolkit build failed' }
+          $kit = "Vibe-Windows-Toolkit-$tag"
+          Expand-Archive "output/$kit/$kit.zip" "$env:RUNNER_TEMP/toolkit"
+          git archive --format zip --output "$env:RUNNER_TEMP/source.zip" HEAD
+          $work = "$env:RUNNER_TEMP/内网 测试"
+          Expand-Archive "$env:RUNNER_TEMP/source.zip" $work
+          node "$env:RUNNER_TEMP/toolkit/$kit/setup.mjs" $work
+          if ($LASTEXITCODE) { throw 'Toolkit install failed' }
+          Set-Location $work
+          node "$env:GITHUB_WORKSPACE/tests/windows-pack.mjs"
+          if ($LASTEXITCODE) { throw 'Unit checks failed' }
           Add-Content web/app.js '// windows-dist-smoke'
           Add-Content server/main.ts '// windows-dist-smoke'
-          tar.exe --version
-      - name: Run developer entry point
+          npm.cmd install --save-exact --package-lock-only --ignore-scripts --no-audit is-odd@3.0.1
+          if ($LASTEXITCODE) { throw 'Fixture installation failed' }
+          "WIN_PACK_WORK=$work" >> $env:GITHUB_ENV
+      - name: Run actual CMD entries
         shell: cmd
-        run: call build-dist.cmd --ci
-      - name: Check ZIP, migration integrity, application edits and Linux executable mode
+        run: |
+          cd /d "%WIN_PACK_WORK%"
+          call build.cmd check --ci || exit /b 1
+          call build.cmd all --ci || exit /b 1
+          call build.cmd skills --ci || exit /b 1
+          call build-dist.cmd --ci || exit /b 1
+      - name: Inspect outputs and plugin failure rollback
         shell: pwsh
         run: |
-          python -c "import sys; print(sys.version)"
+          Set-Location $env:WIN_PACK_WORK
+          $all = Get-ChildItem output/releases -Directory | Where-Object { (Get-Content "$_/release.json" -Raw | ConvertFrom-Json).mode -eq 'all' }
+          node "$env:GITHUB_WORKSPACE/tests/windows-pack.mjs" $all.FullName
+          if ($LASTEXITCODE) { throw 'Package verification failed' }
           @'
-          import hashlib, pathlib, tarfile, zipfile
-          root = pathlib.Path('.')
-          package, = root.glob('output/releases/*/*.zip')
-          assert hashlib.sha256(package.read_bytes()).hexdigest() == (package.parent / 'SHA256SUMS').read_text().split()[0]
-          with zipfile.ZipFile(package) as z:
-              for line in z.read('SHA256SUMS').decode().splitlines():
-                  digest, name = line.split('  ')
-                  assert hashlib.sha256(z.read(name)).hexdigest() == digest, name
-              with tarfile.open(fileobj=z.open('dist.tar.gz'), mode='r|gz') as archive:
-                  checked = set()
-                  for item in archive:
-                      if item.name == 'dist/runtime/node':
-                          assert item.mode & 0o111
-                      elif item.name in ('dist/web/app.js', 'dist/server/main.ts'):
-                          assert b'windows-dist-smoke' in archive.extractfile(item).read()
-                      elif item.name.endswith('/021-retire-local-graphs.sql'):
-                          assert archive.extractfile(item).read() == (root / item.name[5:]).read_bytes().replace(b'\r\n', b'\n')
-                      else:
-                          continue
-                      checked.add(item.name)
-                  assert len(checked) == 4, checked
+          import pathlib, tarfile, zipfile
+          for package in pathlib.Path('output/releases').glob('*/Vibe-dist-*.zip'):
+              with zipfile.ZipFile(package) as z, tarfile.open(fileobj=z.open('dist.tar.gz'),mode='r|gz') as tar:
+                  wanted = {'dist/runtime/node','dist/node_modules/.bin/esbuild','dist/node_modules/@esbuild/linux-x64/bin/esbuild','dist/node_modules/is-odd/package.json','dist/server/main.ts','dist/web/app.js'}
+                  for item in tar:
+                      assert '@esbuild/win32' not in item.name
+                      if item.name not in wanted: continue
+                      wanted.remove(item.name)
+                      if item.name.endswith(('.js','.ts')): assert b'windows-dist-smoke' in tar.extractfile(item).read()
+                      elif '/.bin/' in item.name: assert item.issym()
+                      elif not item.name.endswith('.json'): assert item.mode & 0o111
+                  assert not wanted, wanted
           '@ | python -
+          if ($LASTEXITCODE) { throw 'Dist verification failed' }
+          Add-Content plugin/host.mjs 'throw Error("plugin smoke failure")'
+          cmd.exe /c "build.cmd all --ci"
+          if ($LASTEXITCODE -ne 50 -or @(Get-ChildItem output/releases -Directory).Count -ne 3) { throw 'Partial release detected' }
+          exit 0

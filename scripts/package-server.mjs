@@ -30,7 +30,7 @@ try {
   const files = []
   for (const file of new Set(names)) {
     if (
-      !/^(?:(?:deploy|server|web|skills|editor|plugin|tests|scripts|docs)\/|(?:\.dockerignore|\.gitignore|package(?:-lock)?\.json|tsconfig\.json|README(?:\.en)?\.md|CONTRIBUTING\.md|SECURITY\.md)$)/.test(
+      !/^(?:(?:deploy|server|web|skills|editor|plugin|tests|scripts|docs)\/|(?:build(?:-dist)?\.cmd|\.gitattributes|\.dockerignore|\.gitignore|package(?:-lock)?\.json|tsconfig\.json|README(?:\.en)?\.md|CONTRIBUTING\.md|SECURITY\.md)$)/.test(
         file,
       )
     )

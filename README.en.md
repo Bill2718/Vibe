@@ -33,17 +33,15 @@ Use [Skills administration](docs/guide/skills.md) to view, download or upload on
 
 This release uses a single [WeKnora connection per system](docs/guide/enterprise-knowledge.md) for Q&A, requirements, design, development and testing. Enter the server URL, username or email, and password, test the connection and select an existing library. Maintain documents directly in WeKnora. Reopen existing DSH sessions after upgrading both components.
 
-## Windows packaging for offline.12 only
+## Windows packaging for the server and DSH plugin
 
-The legacy offline.11 base is incompatible with offline.13. For offline.14 use the Linux AMD64 server ZIP above or the [full build](docs/build-dist.md).
+Use Windows x64, Node.js 24.12 through 24.x, npm 11, the built-in tar.exe and an accessible npm registry. The developer PC needs no Docker, Jenkins, Helm or WSL.
 
-**[Windows one-click Dist toolkit](https://github.com/Bill2718/Vibe/releases/download/v0.5.0-rc.2-offline.11/Vibe-Windows-Dist-Toolkit.zip)** · [Toolkit SHA-256](https://github.com/Bill2718/Vibe/releases/download/v0.5.0-rc.2-offline.11/Vibe-Windows-Dist-Toolkit.zip.sha256) · [Matching source ZIP](https://github.com/Bill2718/Vibe/archive/refs/tags/v0.5.0-rc.2-offline.12.zip)
+1. For existing offline.14 sources, extract the matching Windows Toolkit separately and run `setup.cmd`. If your checkout already includes the new scripts, place the original offline.14 Dist ZIP under `.local/windows-pack/v0.5.0-rc.2-offline.14/`.
+2. Double-click `build.cmd` and press Enter for both packages. The menu also supports the server, plugin, Skills and a preflight check separately.
+3. Deliver both ZIPs, `SHA256SUMS` and `release.json` from the same `output/releases/<build-id>/` directory. Verify runtime behavior on Linux AMD64 before rollout.
 
-1. Install Node.js 24 LTS on Windows 10/11 with the built-in `tar.exe` and at least 1 GB of free space. Packaging requires no Docker, Helm or Jenkins.
-2. Extract the toolkit into your existing `offline.12` source directory. Keep `build-dist.cmd` beside `package.json` and the bundled Linux AMD64 ZIP intact inside `.local`.
-3. Save your changes and double-click `build-dist.cmd` or run `node scripts/package-windows.mjs`. Deliver the server ZIP and `SHA256SUMS` from `output/releases/local-<timestamp>/` together.
-
-Changes under `server` and `web` can be packaged offline. Run `npm.cmd ci` first after editing `editor`. Dependency or deployment template changes require a [full build](docs/build-dist.md). This toolkit packages the server only. Deployment still runs on Linux.
+Keep the npm lockfile in sync. New native dependencies, deployment templates and runtime changes require further validation. See the [Windows guide](docs/windows-dist.md) and [toolkit assembly](docs/build-dist.md#windows-toolkit). The legacy offline.11 toolkit only works with offline.12 sources.
 
 ## Quick start
 

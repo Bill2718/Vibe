@@ -1,0 +1,11 @@
+{
+  "name": "vibe-windows-pack",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "tar-stream": "3.1.7",
+    "yazl": "3.3.1",
+    "yauzl": "3.4.0"
+  }
+}
