@@ -6,11 +6,13 @@ import { join } from 'node:path'
 import { installKnowledgeSessions } from '../plugin/knowledge-session.mjs'
 
 const home = await mkdtemp(join(tmpdir(), 'vibe-knowledge-qa-'))
-let revision = 1, enabled = true
+let revision = 1, enabled = true, qaPolicyRevision, allowModel = true
 const requests = []
 const server = createServer(async (req, res) => {
   const send = (value, status = 200) => res.writeHead(status, {'content-type':'application/json'}).end(JSON.stringify(value))
-  if (req.url === '/vibe/api/me') return send({user:{id:1}, systems:[{id:1,enabled,roles:['test'],name:'MES',knowledgeRevision:revision}]})
+  if (req.url === '/vibe/api/me') return send({user:{id:1}, systems:[{id:1,enabled,roles:['test'],name:'MES',knowledgeRevision:revision,qaPolicyRevision}]})
+  if (req.url === '/vibe/api/systems/1/policies/qa') return send({stage:'qa',revision:qaPolicyRevision,
+    config:{opening:'先核对工单号',guidance:'按工单列出依据',allowModel}})
   if (req.url === '/vibe/api/systems/1/knowledge/ask') {
     const chunks = []
     for await (const chunk of req) chunks.push(chunk)
@@ -44,6 +46,18 @@ try {
   enabled=false
   await assert.rejects(execute('工单下达'),/访问权限/)
   enabled=true
+  qaPolicyRevision=3
+  await bind(req,res,'cookie')
+  assert.match(response.prompt,/先核对工单号/)
+  const newer = {id:response.id,header:{cwd:response.root}}
+  const query = () => tool.execute({query:'齐套'}, {agent:{session:newer}})
+  assert.match(await query(),/按工单列出依据/)
+  assert.equal(requests.at(-1).policyRevision,3)
+  qaPolicyRevision++
+  await assert.rejects(query(),/问答配置已变化/)
+  allowModel=false
+  await bind(req,res,'cookie')
+  assert.match(response.error,/暂停知识问答/)
   sessions.clear()
   await assert.rejects(execute('工单下达'),/登录已切换/)
   console.log('PASS enterprise knowledge QA session, follow-up retrieval, source, isolation, revision and logout')

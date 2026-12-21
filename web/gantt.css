@@ -36,6 +36,11 @@
     padding: 0 19px;
     flex-wrap: nowrap;
   }
+  .g-query,
+  .g-date {
+    display: contents;
+  }
+  .g-swipe { display: none }
   .search {
     width: clamp(155px, 15vw, 270px);
   }
@@ -448,7 +453,7 @@
 }
 dialog.g-drawer {
   inset: 0 0 0 auto;
-  width: 412px;
+  width: min(412px, 100vw);
   height: 100%;
   margin: 0;
   border-radius: 0;
@@ -559,4 +564,81 @@ dialog.g-drawer {
     --g-tools: 54px;
     --g-foot: 42px;
   }
+}
+@media (max-width: 960px) {
+  #listing:has(.gantt) .context .frame { height: auto }
+  .gantt {
+    --row: 38px;
+    .g-tools, .g-foot { height: auto; flex-wrap: wrap; padding-block: 10px; gap: 9px }
+    .g-query, .g-date { display: flex; align-items: center; flex-wrap: wrap; gap: 7px }
+    .g-query { flex: 1 1 100% }
+    .g-query .search { flex: 1 1 170px }
+    .g-date { flex: 1 }
+    #g-today, #g-init { margin-left: 0 }
+    #g-range { min-width: 0; font-size: 13px }
+    #g-clear, #g-collapse, #g-init, .g-foot label { min-height: 30px }
+    #g-init { white-space: normal; text-align: left }
+    .g-scroll { max-height: max(288px, 54dvh); overscroll-behavior-x: contain }
+    .g-scroll:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px }
+    .g-axis, #g-body { min-width: calc(var(--name) + var(--stage) + var(--ruler-min) + var(--delta)) }
+    .g-scroll:has(#g-body > .empty) .g-axis { display: none }
+    #g-body:has(> .empty) { min-width: 0 }
+    #g-body > .empty { padding: 54px 12px }
+  }
+}
+@media (max-width: 850px) {
+  .gantt {
+    --stage: 96px;
+    --delta: 92px;
+    --stacked-name: 82px;
+    .g-axis, #g-body { min-width: calc(var(--stage) + var(--ruler-min) + var(--delta)) }
+    .g-axis {
+      height: 92px;
+      grid-template-columns: var(--stage) minmax(0, 1fr) var(--delta);
+      grid-template-rows: 36px 56px;
+    }
+    .g-axis > div:not(.g-ruler) { padding-inline: 10px }
+    .g-axis > div:first-child, .g-name {
+      grid-column: 1 / -1;
+      position: sticky;
+      left: 0;
+      width: min(100%, calc(100vw - 2 * var(--wide) - 2px));
+      border: 0;
+      border-bottom: 1px solid var(--line);
+    }
+    .g-group { grid-template-columns: minmax(0,1fr) }
+    .g-swipe { display: inline; font-weight: 400; color: #516d68 }
+    .g-name { height: var(--stacked-name); line-height: 1.3; overflow: hidden }
+    .g-progress { margin-top: 4px }
+    .g-scroll { scroll-padding-top: 92px }
+    .g-step, .g-axis > div:nth-child(2) {
+      position: sticky;
+      left: 0;
+      z-index: 1;
+      background: #f6f9f8;
+      border-right: 1px solid var(--line);
+    }
+  }
+}
+@media (max-width: 680px) {
+  .gantt {
+    .g-date { flex-basis: 100%; gap: 4px }
+    #g-range { flex: 1 }
+    .g-tools .view-switch { flex: 1 }
+    .g-tools .view-switch button { flex: 1; min-height: 30px }
+    .g-legend { padding-right: 0; border: 0; gap: 10px; flex-wrap: wrap }
+    .g-foot { gap: 5px 14px }
+    #g-count { margin-left: auto }
+  }
+}
+@media (max-width: 520px) {
+  .gantt {
+    .g-query .search { flex-basis: 100% }
+    .g-query select { flex: 1; max-width: none }
+    #g-range { white-space: normal }
+    .g-legend { width: 100%; justify-content: space-between }
+    .g-legend span { gap: 4px }
+    .g-legend span:before { width: 13px }
+  }
+  dialog.g-drawer dl { grid-template-columns: 58px minmax(0, 1fr) auto; gap: 12px 6px }
 }

@@ -1,4 +1,4 @@
-import { desktopNode } from './desktop-node.mjs'
+import { ancestorPackageBoundary, desktopNode } from './desktop-node.mjs'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import { join, dirname } from 'node:path'
@@ -122,13 +122,15 @@ export async function test(t, signal) {
     root +
     ')(deny file-read-data (subpath ' +
     JSON.stringify(join(t.cwd, '.git')) +
-    '))'
+    '))' +
+    ancestorPackageBoundary(t.cwd)
   const args = [
     '--permission',
     '--allow-fs-read=' + t.cwd,
     '--test',
     '--test-isolation=none',
     '--test-reporter=tap',
+    '--',
     ...files,
   ]
   const command = 'node --test --test-isolation=none ' + files.join(' ')
@@ -152,7 +154,7 @@ export async function test(t, signal) {
     fingerprint: before.fingerprint,
   }))
   const artifact = packet(t.cwd, t.plan, results)
-  return { results, artifact, command, observed }
+  return { results, artifact, command, observed, changed: before.changed }
 }
 export async function seal(t) {
   const { results, review } = t.tested

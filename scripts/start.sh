@@ -1,5 +1,8 @@
 #!/bin/bash
 source "$(dirname "$0")/env.sh"
+# The desktop and browser entries both import the generated editor module.
+# A clean checkout may reuse dependencies without running npm's prepare hook.
+npm run build:editor
 start_db
 run_service(){
   local label="$1" url="$2"
@@ -9,12 +12,7 @@ run_service(){
   else
     node scripts/service.mjs "$label" "$@"
   fi
-  for try in {1..100}; do
-    if ! kill -0 "$(cat "$VIBE_HOME/$label.pid")" 2>/dev/null; then tail "$VIBE_HOME/$label.log"; exit 1; fi
-    if curl -sf --max-time 1 "$url" | grep -q 'ok.:true'; then return; fi
-    sleep 0.15
-  done
-  tail "$VIBE_HOME/$label.log"; exit 1
+  wait_for_vibe_service "$label" "$url"
 }
 if [ ! -e "$DSH_HOME/profiles/web/node_modules/@vibe/workbench" ]; then
   dsh plugin --profile web add "link:$PWD/plugin"

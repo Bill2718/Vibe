@@ -146,8 +146,7 @@ export function settings() {
             (a.enabled
                 ? '请打开 DSH 桌面插件，使用本机 Git 凭据下载或同步代码。'
                 : '启用系统后可下载代码。') +
-            '</p>' + (a.enabled ? '<div class="tools">' + button('下载代码','localDownload','','soft') +
-              button('同步代码','localSync','','soft') + '</div>' : '')) +
+            '</p>' + (a.enabled ? '<div class="tools">' + button('查看 DSH 操作步骤', 'gitGuide', '', 'soft') + '</div>' : '')) +
         '</section>'
       : empty(
           '尚未绑定仓库',
@@ -363,7 +362,7 @@ export const settingsActions = {
       id ? '配置角色' : '添加成员',
       '<label>成员<select name="uid">' +
         list.map((p) => option(p.id, p.name + ' · ' + p.username)).join('') +
-        '</select></label><fieldset><legend>系统角色（可多选）</legend>' +
+        '</select></label><fieldset class="role-options"><legend>系统角色（可多选）</legend>' +
         Object.entries(roles)
           .map(
             ([r, name]) =>
@@ -436,6 +435,7 @@ export const settingsActions = {
   localStatus: () => localCopy('status'),
   localDownload: () => localCopy('download'),
   localSync: () => localCopy('sync'),
+  gitGuide: () => desktopGuide('下载代码或同步代码', '系统管理 › 代码仓库'),
   copyLocalPath: async () => {
     const path = $('#local-copy')?.localPath
     if (path) {

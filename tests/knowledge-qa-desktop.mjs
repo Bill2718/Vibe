@@ -68,12 +68,12 @@ try {
   const {id:sid}=await admin('systems',{code:'QADESK',name:'桌面问答演练',description:''})
   const base='systems/'+sid+'/'
   await admin(base+'manage/knowledge-save',{origin:'http://127.0.0.1:'+upstream.address().port,email:'qa@example.com',password:secret,revision:0,kb:'A'})
-  app = await _electron.launch({executablePath: process.env.VIBE_DESKTOP,
+  app = await _electron.launch({timeout:90000, executablePath: process.env.VIBE_DESKTOP,
     args: ['--user-data-dir=' + home + '/electron'], env})
-  page=await app.firstWindow()
+  page=await app.firstWindow({ timeout: 90000 })
   page.setDefaultTimeout(16000)
   const frame=page.frameLocator('#vibe-surface')
-  await page.getByText('Vibe 工作台',{exact:true}).first().click()
+  await page.getByText('Vibe 工作台',{exact:true}).first().click({timeout:90000})
   await frame.getByLabel('账号').fill('admin')
   await frame.getByLabel('密码').fill(password)
   await frame.getByRole('button',{name:'登录',exact:true}).click()

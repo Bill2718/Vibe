@@ -11,6 +11,8 @@ const key = crypto.randomUUID()
 let calls = 0
 let rule = '仅限授权车间'
 let offline = false
+let duringSearch
+let requestedLimit
 const mock = createServer(async (req, res) => {
   calls++
   assert.equal(req.headers['x-api-key'], key)
@@ -41,6 +43,13 @@ const mock = createServer(async (req, res) => {
     let body = ''
     for await (const part of req) body += part
     const params = JSON.parse(body)
+    if (params.query_text === '限额验证') {
+      requestedLimit = params.match_count
+      await duringSearch?.()
+      const data = Array.from({length:6},(_,i) => ({id:'part'+i,knowledge_id:'doc',knowledge_base_id:kb,
+        content:'测试内容'.repeat(200)}))
+      return res.end(JSON.stringify({success:true,data}))
+    }
     if (params.match_count === 5) {
       data =
         params.query_text === '没有命中'
@@ -318,8 +327,13 @@ try {
     'PASS testing role, SHA, four-stage references, missing/duplicate TC, changed source and replay',
   )
   await configure('A', true)
-  const { verifyRetest } = await import('./testing-knowledge.mjs')
-  await verifyRetest(delivered.id, task.sha, rule, () => configure())
+  if (process.argv.includes('--api-only')) {
+    console.log('API-only run, browser retest excluded')
+    await configure()
+  } else {
+    const { verifyRetest } = await import('./testing-knowledge.mjs')
+    await verifyRetest(delivered.id, task.sha, rule, () => configure())
+  }
   const history = root + 'board/records/' + saved.id
   const source = records + '/' + saved.id + '/knowledge/K1'
   const trace = await member(history)
@@ -351,6 +365,44 @@ try {
   await bind('A', 2, (await verify('A', 2)).preview)
   await bind('B', 3, (await verify('B', 3)).preview)
   assert.equal((await admin(root + 'knowledge')).name, '制度B')
+  await configure('A',true)
+  const path = root+'policies/req'
+  const cfg = (await admin(path)).config
+  const limited = { ...cfg,hits:2,chars:70 }
+  const info = { ...input,requestId:crypto.randomUUID(),revision:4,query:'限额验证',model:true }
+  duringSearch = () => admin(path,{revision:0,config:limited})
+  await admin(lookup,info,409)
+  duringSearch = undefined
+  const limitedHits = await admin(lookup,info)
+  assert.equal(requestedLimit,2)
+  assert.equal(limitedHits.hits.length,2)
+  assert(limitedHits.hits.every(h => h.excerpt.length===70))
+  const ask = root+'knowledge/ask'
+  const question = {revision:4,query:info.query}
+  assert.equal((await admin(ask,question)).hits.length,5)
+  const qaPath = root+'policies/qa'
+  const qcfg = (await admin(qaPath)).config
+  await admin(qaPath,{revision:0,config:{...qcfg,hits:1}})
+  await admin(ask,question,409)
+  assert.equal((await admin(ask,{...question,policyRevision:1})).hits.length,1)
+  await admin(qaPath,{revision:1,config:{...qcfg,allowModel:false}})
+  await admin(ask,{...question,policyRevision:2},403)
+  await admin(path,{revision:1,config:{...limited,allowModel:false}})
+  const beforeDenied = calls
+  await admin(lookup,info,403)
+  assert.equal(calls,beforeDenied)
+  const manual = await member(lookup,{...info,model:false})
+  const candidate = { ...req,requestId:info.requestId,knowledge:{ticket:manual.ticket,
+    decisions:manual.hits.map(({ref})=>({ref,target:'详细需求',note:'核实'}))} }
+  await admin(path,{revision:2,config:limited})
+  await member(records,candidate,409)
+  const fresh = await member(lookup,{...info,model:false})
+  candidate.knowledge.ticket=fresh.ticket
+  const done = await member(records,candidate)
+  await admin(path,{revision:3,config:null})
+  assert.deepEqual(await member(records,candidate),done)
+  assert.equal((await member(root+'board/records/'+done.id)).knowledge.policyRevision,3)
+  console.log('PASS per-entry knowledge limits, in-flight revoke, manual-only, stale ticket, QA revision and replay')
   await writeFile(process.env.VIBE_WEKNORA_FILE, 'invalid')
   await admin(manage + 'unbind', { revision: 4 })
   assert.equal((await admin(root + 'knowledge')).state, 'unbound')

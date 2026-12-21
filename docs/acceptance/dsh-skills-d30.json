@@ -1,0 +1,42 @@
+{
+    "host": "DSH Web 0.2.2-rc.5",
+    "scope": "Vibe built-in synthetic dictionary",
+    "events": [
+        {
+            "alias": "bom_dict",
+            "stage": "req",
+            "state": "success",
+            "revision": 1,
+            "elapsedMs": 101
+        },
+        {
+            "alias": null,
+            "stage": "req",
+            "state": "denied",
+            "revision": null,
+            "elapsedMs": 100
+        }
+    ],
+    "loaded": true,
+    "scoped": true,
+    "sha256": "b318fc6fe9546ebcde873f5d4ded041fbbbe09047b3425ac3df838117c2adec0",
+    "records": 0,
+    "wmsGrants": 0,
+    "modelLabel": "DeepSeek-V4.1-Flash High",
+    "skillVersion": 6,
+    "currentGrants": [
+        {
+            "alias": "bom_dict",
+            "stages": [
+                "req"
+            ],
+            "enabled": false,
+            "provider": "vibe",
+            "revision": 2,
+            "dictionary": "VB-IN-7329"
+        }
+    ],
+    "grantsAtStart": {
+        "1": 1
+    }
+}

@@ -1,0 +1,18 @@
+format: 1
+stage: dev
+tool: vibe_dev
+actions:
+  investigate:
+    - references/source-check.md
+  plan:
+    - references/development-plan.md
+    - references/plan-format.md
+  implement:
+    - references/implementation.md
+  test:
+    - references/unit-test.md
+  review:
+    - references/code-review.md
+  deliver:
+    - references/delivery.md
+template: assets/templates/result.yaml

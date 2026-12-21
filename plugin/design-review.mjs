@@ -44,6 +44,7 @@ export function designSession(draft, sourceFacts = [], basisText = '') {
   let pending = []
   let edits = []
   const design = () => lines.join('\n')
+  const editableLines = () => lines.flatMap((line, i) => editable(line) ? [i + 1] : [])
   const numbered = () => lines.map((line, i) => (i + 1) + ': ' + line.replaceAll('\n', '\n    ')).join('\n')
   const payload = basis => ({ basis, artifact: numbered(), ...(pending.length ? { pending, edits } : {}) })
 
@@ -86,7 +87,8 @@ export function designSession(draft, sourceFacts = [], basisText = '') {
         notes.push(issue)
         continue
       }
-      check(targets.length > 0 && targets.length <= 8, '无可修改位置')
+      check(targets.length > 0, '无可修改位置，请指定可编辑的正文行，不能只标记标题、空行或围栏')
+      check(targets.length <= 8, '单项问题超过 8 个修改位置，请按根因分组并标明各自的正文行')
       check(!pending.length || edits.some(edit => targets.includes(edit.line)), '新增问题未指向本轮改动')
       open.push(issue)
     }
@@ -129,5 +131,5 @@ export function designSession(draft, sourceFacts = [], basisText = '') {
     for (const row of delta) lines[row.line - 1] = row.after
     return true
   }
-  return { design, payload, revisionInput, review, revise }
+  return { design, payload, editableLines, revisionInput, review, revise }
 }

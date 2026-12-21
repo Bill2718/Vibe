@@ -1,0 +1,38 @@
+[
+    {
+        "code": "MES",
+        "version": 6,
+        "sha256": "4ceb237b0a7678e499c69948e4bbbfce567daef71579a0698f5c409546838de3",
+        "loaded": true,
+        "result": 1,
+        "num": 1,
+        "business_version": 1,
+        "title": "\u5de5\u5355\u9f50\u5957\u68c0\u67e5",
+        "receipt": true,
+        "same_body_as_v1": true
+    },
+    {
+        "code": "MES",
+        "version": 6,
+        "sha256": "a2531859308084f9870de95bdd40c1454018ef1180b765f37a6d91820c2142fa",
+        "loaded": true,
+        "result": 2,
+        "num": 1,
+        "business_version": 2,
+        "title": "\u5de5\u5355\u5f00\u5de5\u524d\u9f50\u5957\u68c0\u67e5",
+        "receipt": true,
+        "same_body_as_v1": true
+    },
+    {
+        "code": "WMS",
+        "version": 1,
+        "sha256": "24fa1a7eef17b7a76ca4aa610e6ded9d6856f9d4e64eb31f039574cba554badd",
+        "loaded": true,
+        "result": null,
+        "num": null,
+        "business_version": null,
+        "title": null,
+        "receipt": null,
+        "same_body_as_v1": null
+    }
+]

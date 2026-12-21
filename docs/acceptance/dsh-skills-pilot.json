@@ -1,0 +1,771 @@
+{
+  "run": "run-46d25948",
+  "host": "macOS DSH desktop 0.2.2-rc.5",
+  "pid": 20760,
+  "started": "2026-12-19T13:29:45.050Z",
+  "ended": "2026-12-19T13:29:50.164Z",
+  "preset": "standard",
+  "sameWorkspace": true,
+  "model": "local-assertion",
+  "originalPlugin": "@vibe/workbench 0.5.0-rc.2",
+  "temporaryPlugin": "@vibe/skill-probe 0.0.1",
+  "catalog": [
+    {
+      "name": "vibe-design",
+      "provider": "vibe-workbench"
+    },
+    {
+      "name": "vibe-detailed-design",
+      "provider": "vibe-probe-detail"
+    },
+    {
+      "name": "vibe-development",
+      "provider": "vibe-workbench"
+    },
+    {
+      "name": "vibe-requirement",
+      "provider": "vibe-workbench"
+    },
+    {
+      "name": "vibe-testing",
+      "provider": "vibe-workbench"
+    }
+  ],
+  "bindings": [
+    {
+      "session": "A",
+      "system": "MES",
+      "skill": "vibe-requirement",
+      "version": 1,
+      "tag": "MES-v1-requirement-d01a61fe",
+      "sha256": "2ffdef99118f433b625b55ff052a5173d205cc8d53d2ba1653260898756bb87f",
+      "body": "Vibe 合成验证。先问按工单还是订单检查齐套。 只返回校验标签。标签为 VBS[MES-v1-requirement-d01a61fe]。",
+      "boundAt": "2026-12-19T13:29:49.578Z"
+    },
+    {
+      "session": "B",
+      "system": "WMS",
+      "skill": "vibe-requirement",
+      "version": 1,
+      "tag": "WMS-v1-requirement-1f884240",
+      "sha256": "259ea48ef64ea4b0b1decf535a250f1e2e617636b0235cf6aba180049f3ab791",
+      "body": "Vibe 合成验证。先核对库位范围和库存冻结状态。 只返回校验标签。标签为 VBS[WMS-v1-requirement-1f884240]。",
+      "boundAt": "2026-12-19T13:29:49.589Z"
+    },
+    {
+      "session": "C",
+      "system": "MES",
+      "skill": "vibe-design",
+      "version": 1,
+      "tag": "MES-v1-design-4e05a17f",
+      "sha256": "46fb7e3c4f684c9e6ae055fd36d7d1fbc16f246ef2f72a5f2dbbba0645ab226e",
+      "body": "Vibe 合成验证。先问按工单还是订单检查齐套。 只返回校验标签。标签为 VBS[MES-v1-design-4e05a17f]。",
+      "boundAt": "2026-12-19T13:29:49.710Z"
+    },
+    {
+      "session": "D",
+      "system": "MES",
+      "skill": "vibe-detailed-design",
+      "version": 1,
+      "tag": "MES-v1-detailed-design-75e37059",
+      "sha256": "ea53815b9ebfa4b817aeaf5cf7cae30c7b875aa1764b737618ebf6f64d15cb26",
+      "body": "Vibe 合成验证。先问按工单还是订单检查齐套。 只返回校验标签。标签为 VBS[MES-v1-detailed-design-75e37059]。",
+      "boundAt": "2026-12-19T13:29:49.753Z"
+    },
+    {
+      "session": "E",
+      "system": "MES",
+      "skill": "vibe-development",
+      "version": 1,
+      "tag": "MES-v1-development-da71e12f",
+      "sha256": "daebcda86e7cf78901264e7ae28cb8db5dcc696d9a73bbe5d2b15fdced4089ef",
+      "body": "Vibe 合成验证。先问按工单还是订单检查齐套。 只返回校验标签。标签为 VBS[MES-v1-development-da71e12f]。",
+      "boundAt": "2026-12-19T13:29:49.801Z"
+    },
+    {
+      "session": "F",
+      "system": "MES",
+      "skill": "vibe-testing",
+      "version": 1,
+      "tag": "MES-v1-testing-8e7182cb",
+      "sha256": "9829e72ddd8bb361bcac753c5ffdaa04e7f74eb18caa633944b1eda521c17713",
+      "body": "Vibe 合成验证。先问按工单还是订单检查齐套。 只返回校验标签。标签为 VBS[MES-v1-testing-8e7182cb]。",
+      "boundAt": "2026-12-19T13:29:49.844Z"
+    },
+    {
+      "session": "G",
+      "system": "MES",
+      "skill": "vibe-requirement",
+      "version": 2,
+      "tag": "MES-v2-requirement-3c66353b",
+      "sha256": "5343367a4778b60fcb83f162eecc4261308885e641f3e388177f1f4c6f598d96",
+      "body": "Vibe 合成验证。先确认工厂和工单，再判断替代料规则。 只返回校验标签。标签为 VBS[MES-v2-requirement-3c66353b]。",
+      "boundAt": "2026-12-19T13:29:49.884Z"
+    },
+    {
+      "session": "H",
+      "system": "WMS",
+      "skill": "vibe-requirement",
+      "version": 1,
+      "tag": "WMS-v1-requirement-1f884240",
+      "sha256": "259ea48ef64ea4b0b1decf535a250f1e2e617636b0235cf6aba180049f3ab791",
+      "body": "Vibe 合成验证。先核对库位范围和库存冻结状态。 只返回校验标签。标签为 VBS[WMS-v1-requirement-1f884240]。",
+      "boundAt": "2026-12-19T13:29:49.890Z"
+    },
+    {
+      "session": "I",
+      "system": "MES",
+      "skill": "vibe-requirement",
+      "version": 3,
+      "tag": "MES-v3-requirement-731ea1aa",
+      "sha256": "d1ed1de659d98ff588cd81c71214195738275b0236c1ecf3cabaa5c1115fc7f8",
+      "body": "Vibe 合成验证。先确认生产线和冻结库存，再分析工单。 只返回校验标签。标签为 VBS[MES-v3-requirement-731ea1aa]。",
+      "boundAt": "2026-12-19T13:29:50.037Z"
+    }
+  ],
+  "turns": [
+    {
+      "publishedMES": 1,
+      "session": "A",
+      "time": "2026-12-19T13:29:49.666Z",
+      "request": "f4cd7aee",
+      "allTags": [
+        "MES-v1-requirement-d01a61fe"
+      ],
+      "currentInvocationTags": [
+        "MES-v1-requirement-d01a61fe"
+      ],
+      "source": "skill-invocation"
+    },
+    {
+      "publishedMES": 1,
+      "session": "B",
+      "time": "2026-12-19T13:29:49.672Z",
+      "request": "da253940",
+      "allTags": [
+        "WMS-v1-requirement-1f884240"
+      ],
+      "currentInvocationTags": [
+        "WMS-v1-requirement-1f884240"
+      ],
+      "source": "skill-invocation"
+    },
+    {
+      "publishedMES": 1,
+      "session": "C",
+      "time": "2026-12-19T13:29:49.744Z",
+      "request": "8f26d0be",
+      "allTags": [
+        "MES-v1-design-4e05a17f"
+      ],
+      "currentInvocationTags": [
+        "MES-v1-design-4e05a17f"
+      ],
+      "source": "skill-invocation"
+    },
+    {
+      "publishedMES": 1,
+      "session": "D",
+      "time": "2026-12-19T13:29:49.793Z",
+      "request": "daee7176",
+      "allTags": [
+        "MES-v1-detailed-design-75e37059"
+      ],
+      "currentInvocationTags": [
+        "MES-v1-detailed-design-75e37059"
+      ],
+      "source": "skill-invocation"
+    },
+    {
+      "publishedMES": 1,
+      "session": "E",
+      "time": "2026-12-19T13:29:49.836Z",
+      "request": "2dc5dc0a",
+      "allTags": [
+        "MES-v1-development-da71e12f"
+      ],
+      "currentInvocationTags": [
+        "MES-v1-development-da71e12f"
+      ],
+      "source": "skill-invocation"
+    },
+    {
+      "publishedMES": 1,
+      "session": "F",
+      "time": "2026-12-19T13:29:49.877Z",
+      "request": "82f5f780",
+      "allTags": [
+        "MES-v1-testing-8e7182cb"
+      ],
+      "currentInvocationTags": [
+        "MES-v1-testing-8e7182cb"
+      ],
+      "source": "skill-invocation"
+    },
+    {
+      "publishedMES": 2,
+      "session": "A",
+      "time": "2026-12-19T13:29:49.930Z",
+      "request": "b873bc63",
+      "allTags": [
+        "MES-v1-requirement-d01a61fe"
+      ],
+      "currentInvocationTags": [
+        "MES-v1-requirement-d01a61fe"
+      ],
+      "source": "skill-invocation"
+    },
+    {
+      "publishedMES": 2,
+      "session": "B",
+      "time": "2026-12-19T13:29:49.931Z",
+      "request": "d7212312",
+      "allTags": [
+        "WMS-v1-requirement-1f884240"
+      ],
+      "currentInvocationTags": [
+        "WMS-v1-requirement-1f884240"
+      ],
+      "source": "skill-invocation"
+    },
+    {
+      "publishedMES": 2,
+      "session": "G",
+      "time": "2026-12-19T13:29:49.975Z",
+      "request": "212284b7",
+      "allTags": [
+        "MES-v2-requirement-3c66353b"
+      ],
+      "currentInvocationTags": [
+        "MES-v2-requirement-3c66353b"
+      ],
+      "source": "skill-invocation"
+    },
+    {
+      "publishedMES": 2,
+      "session": "H",
+      "time": "2026-12-19T13:29:49.991Z",
+      "request": "ada6dd4d",
+      "allTags": [
+        "WMS-v1-requirement-1f884240"
+      ],
+      "currentInvocationTags": [
+        "WMS-v1-requirement-1f884240"
+      ],
+      "source": "skill-invocation"
+    },
+    {
+      "publishedMES": 3,
+      "session": "G",
+      "time": "2026-12-19T13:29:50.078Z",
+      "request": "6652fd3d",
+      "allTags": [
+        "MES-v2-requirement-3c66353b"
+      ],
+      "currentInvocationTags": [
+        "MES-v2-requirement-3c66353b"
+      ],
+      "source": "skill-invocation"
+    },
+    {
+      "publishedMES": 3,
+      "session": "B",
+      "time": "2026-12-19T13:29:50.090Z",
+      "request": "fdfdcd25",
+      "allTags": [
+        "WMS-v1-requirement-1f884240"
+      ],
+      "currentInvocationTags": [
+        "WMS-v1-requirement-1f884240"
+      ],
+      "source": "skill-invocation"
+    },
+    {
+      "publishedMES": 3,
+      "session": "A",
+      "time": "2026-12-19T13:29:50.097Z",
+      "request": "f2875d43",
+      "allTags": [
+        "MES-v1-requirement-d01a61fe"
+      ],
+      "currentInvocationTags": [
+        "MES-v1-requirement-d01a61fe"
+      ],
+      "source": "skill-invocation"
+    },
+    {
+      "publishedMES": 3,
+      "session": "I",
+      "time": "2026-12-19T13:29:50.127Z",
+      "request": "62dcdc9b",
+      "allTags": [
+        "MES-v3-requirement-731ea1aa"
+      ],
+      "currentInvocationTags": [
+        "MES-v3-requirement-731ea1aa"
+      ],
+      "source": "skill-invocation"
+    }
+  ],
+  "parallelReads": [
+    {
+      "publishedMES": 1,
+      "round": 1,
+      "time": "2026-12-19T13:29:49.675Z",
+      "sessionsToTags": {
+        "A": "MES-v1-requirement-d01a61fe",
+        "B": "WMS-v1-requirement-1f884240"
+      }
+    },
+    {
+      "publishedMES": 1,
+      "round": 2,
+      "time": "2026-12-19T13:29:49.680Z",
+      "sessionsToTags": {
+        "A": "MES-v1-requirement-d01a61fe",
+        "B": "WMS-v1-requirement-1f884240"
+      }
+    },
+    {
+      "publishedMES": 1,
+      "round": 3,
+      "time": "2026-12-19T13:29:49.684Z",
+      "sessionsToTags": {
+        "A": "MES-v1-requirement-d01a61fe",
+        "B": "WMS-v1-requirement-1f884240"
+      }
+    },
+    {
+      "publishedMES": 1,
+      "round": 4,
+      "time": "2026-12-19T13:29:49.688Z",
+      "sessionsToTags": {
+        "A": "MES-v1-requirement-d01a61fe",
+        "B": "WMS-v1-requirement-1f884240"
+      }
+    },
+    {
+      "publishedMES": 1,
+      "round": 5,
+      "time": "2026-12-19T13:29:49.689Z",
+      "sessionsToTags": {
+        "A": "MES-v1-requirement-d01a61fe",
+        "B": "WMS-v1-requirement-1f884240"
+      }
+    },
+    {
+      "publishedMES": 1,
+      "round": 6,
+      "time": "2026-12-19T13:29:49.693Z",
+      "sessionsToTags": {
+        "A": "MES-v1-requirement-d01a61fe",
+        "B": "WMS-v1-requirement-1f884240"
+      }
+    },
+    {
+      "publishedMES": 1,
+      "round": 7,
+      "time": "2026-12-19T13:29:49.697Z",
+      "sessionsToTags": {
+        "A": "MES-v1-requirement-d01a61fe",
+        "B": "WMS-v1-requirement-1f884240"
+      }
+    },
+    {
+      "publishedMES": 1,
+      "round": 8,
+      "time": "2026-12-19T13:29:49.698Z",
+      "sessionsToTags": {
+        "A": "MES-v1-requirement-d01a61fe",
+        "B": "WMS-v1-requirement-1f884240"
+      }
+    },
+    {
+      "publishedMES": 1,
+      "round": 9,
+      "time": "2026-12-19T13:29:49.698Z",
+      "sessionsToTags": {
+        "A": "MES-v1-requirement-d01a61fe",
+        "B": "WMS-v1-requirement-1f884240"
+      }
+    },
+    {
+      "publishedMES": 1,
+      "round": 10,
+      "time": "2026-12-19T13:29:49.699Z",
+      "sessionsToTags": {
+        "A": "MES-v1-requirement-d01a61fe",
+        "B": "WMS-v1-requirement-1f884240"
+      }
+    },
+    {
+      "publishedMES": 1,
+      "round": 11,
+      "time": "2026-12-19T13:29:49.699Z",
+      "sessionsToTags": {
+        "A": "MES-v1-requirement-d01a61fe",
+        "B": "WMS-v1-requirement-1f884240"
+      }
+    },
+    {
+      "publishedMES": 1,
+      "round": 12,
+      "time": "2026-12-19T13:29:49.700Z",
+      "sessionsToTags": {
+        "A": "MES-v1-requirement-d01a61fe",
+        "B": "WMS-v1-requirement-1f884240"
+      }
+    },
+    {
+      "publishedMES": 1,
+      "round": 13,
+      "time": "2026-12-19T13:29:49.700Z",
+      "sessionsToTags": {
+        "A": "MES-v1-requirement-d01a61fe",
+        "B": "WMS-v1-requirement-1f884240"
+      }
+    },
+    {
+      "publishedMES": 1,
+      "round": 14,
+      "time": "2026-12-19T13:29:49.701Z",
+      "sessionsToTags": {
+        "A": "MES-v1-requirement-d01a61fe",
+        "B": "WMS-v1-requirement-1f884240"
+      }
+    },
+    {
+      "publishedMES": 1,
+      "round": 15,
+      "time": "2026-12-19T13:29:49.701Z",
+      "sessionsToTags": {
+        "A": "MES-v1-requirement-d01a61fe",
+        "B": "WMS-v1-requirement-1f884240"
+      }
+    },
+    {
+      "publishedMES": 1,
+      "round": 16,
+      "time": "2026-12-19T13:29:49.702Z",
+      "sessionsToTags": {
+        "A": "MES-v1-requirement-d01a61fe",
+        "B": "WMS-v1-requirement-1f884240"
+      }
+    },
+    {
+      "publishedMES": 1,
+      "round": 17,
+      "time": "2026-12-19T13:29:49.703Z",
+      "sessionsToTags": {
+        "A": "MES-v1-requirement-d01a61fe",
+        "B": "WMS-v1-requirement-1f884240"
+      }
+    },
+    {
+      "publishedMES": 1,
+      "round": 18,
+      "time": "2026-12-19T13:29:49.704Z",
+      "sessionsToTags": {
+        "A": "MES-v1-requirement-d01a61fe",
+        "B": "WMS-v1-requirement-1f884240"
+      }
+    },
+    {
+      "publishedMES": 1,
+      "round": 19,
+      "time": "2026-12-19T13:29:49.706Z",
+      "sessionsToTags": {
+        "A": "MES-v1-requirement-d01a61fe",
+        "B": "WMS-v1-requirement-1f884240"
+      }
+    },
+    {
+      "publishedMES": 1,
+      "round": 20,
+      "time": "2026-12-19T13:29:49.707Z",
+      "sessionsToTags": {
+        "A": "MES-v1-requirement-d01a61fe",
+        "B": "WMS-v1-requirement-1f884240"
+      }
+    },
+    {
+      "publishedMES": 2,
+      "round": 1,
+      "time": "2026-12-19T13:29:50.004Z",
+      "sessionsToTags": {
+        "A": "MES-v1-requirement-d01a61fe",
+        "B": "WMS-v1-requirement-1f884240",
+        "G": "MES-v2-requirement-3c66353b",
+        "H": "WMS-v1-requirement-1f884240"
+      }
+    },
+    {
+      "publishedMES": 2,
+      "round": 2,
+      "time": "2026-12-19T13:29:50.009Z",
+      "sessionsToTags": {
+        "A": "MES-v1-requirement-d01a61fe",
+        "B": "WMS-v1-requirement-1f884240",
+        "G": "MES-v2-requirement-3c66353b",
+        "H": "WMS-v1-requirement-1f884240"
+      }
+    },
+    {
+      "publishedMES": 2,
+      "round": 3,
+      "time": "2026-12-19T13:29:50.013Z",
+      "sessionsToTags": {
+        "A": "MES-v1-requirement-d01a61fe",
+        "B": "WMS-v1-requirement-1f884240",
+        "G": "MES-v2-requirement-3c66353b",
+        "H": "WMS-v1-requirement-1f884240"
+      }
+    },
+    {
+      "publishedMES": 2,
+      "round": 4,
+      "time": "2026-12-19T13:29:50.018Z",
+      "sessionsToTags": {
+        "A": "MES-v1-requirement-d01a61fe",
+        "B": "WMS-v1-requirement-1f884240",
+        "G": "MES-v2-requirement-3c66353b",
+        "H": "WMS-v1-requirement-1f884240"
+      }
+    },
+    {
+      "publishedMES": 2,
+      "round": 5,
+      "time": "2026-12-19T13:29:50.019Z",
+      "sessionsToTags": {
+        "A": "MES-v1-requirement-d01a61fe",
+        "B": "WMS-v1-requirement-1f884240",
+        "G": "MES-v2-requirement-3c66353b",
+        "H": "WMS-v1-requirement-1f884240"
+      }
+    },
+    {
+      "publishedMES": 2,
+      "round": 6,
+      "time": "2026-12-19T13:29:50.023Z",
+      "sessionsToTags": {
+        "A": "MES-v1-requirement-d01a61fe",
+        "B": "WMS-v1-requirement-1f884240",
+        "G": "MES-v2-requirement-3c66353b",
+        "H": "WMS-v1-requirement-1f884240"
+      }
+    },
+    {
+      "publishedMES": 2,
+      "round": 7,
+      "time": "2026-12-19T13:29:50.028Z",
+      "sessionsToTags": {
+        "A": "MES-v1-requirement-d01a61fe",
+        "B": "WMS-v1-requirement-1f884240",
+        "G": "MES-v2-requirement-3c66353b",
+        "H": "WMS-v1-requirement-1f884240"
+      }
+    },
+    {
+      "publishedMES": 2,
+      "round": 8,
+      "time": "2026-12-19T13:29:50.029Z",
+      "sessionsToTags": {
+        "A": "MES-v1-requirement-d01a61fe",
+        "B": "WMS-v1-requirement-1f884240",
+        "G": "MES-v2-requirement-3c66353b",
+        "H": "WMS-v1-requirement-1f884240"
+      }
+    },
+    {
+      "publishedMES": 2,
+      "round": 9,
+      "time": "2026-12-19T13:29:50.030Z",
+      "sessionsToTags": {
+        "A": "MES-v1-requirement-d01a61fe",
+        "B": "WMS-v1-requirement-1f884240",
+        "G": "MES-v2-requirement-3c66353b",
+        "H": "WMS-v1-requirement-1f884240"
+      }
+    },
+    {
+      "publishedMES": 2,
+      "round": 10,
+      "time": "2026-12-19T13:29:50.031Z",
+      "sessionsToTags": {
+        "A": "MES-v1-requirement-d01a61fe",
+        "B": "WMS-v1-requirement-1f884240",
+        "G": "MES-v2-requirement-3c66353b",
+        "H": "WMS-v1-requirement-1f884240"
+      }
+    },
+    {
+      "publishedMES": 2,
+      "round": 11,
+      "time": "2026-12-19T13:29:50.031Z",
+      "sessionsToTags": {
+        "A": "MES-v1-requirement-d01a61fe",
+        "B": "WMS-v1-requirement-1f884240",
+        "G": "MES-v2-requirement-3c66353b",
+        "H": "WMS-v1-requirement-1f884240"
+      }
+    },
+    {
+      "publishedMES": 2,
+      "round": 12,
+      "time": "2026-12-19T13:29:50.031Z",
+      "sessionsToTags": {
+        "A": "MES-v1-requirement-d01a61fe",
+        "B": "WMS-v1-requirement-1f884240",
+        "G": "MES-v2-requirement-3c66353b",
+        "H": "WMS-v1-requirement-1f884240"
+      }
+    },
+    {
+      "publishedMES": 2,
+      "round": 13,
+      "time": "2026-12-19T13:29:50.032Z",
+      "sessionsToTags": {
+        "A": "MES-v1-requirement-d01a61fe",
+        "B": "WMS-v1-requirement-1f884240",
+        "G": "MES-v2-requirement-3c66353b",
+        "H": "WMS-v1-requirement-1f884240"
+      }
+    },
+    {
+      "publishedMES": 2,
+      "round": 14,
+      "time": "2026-12-19T13:29:50.032Z",
+      "sessionsToTags": {
+        "A": "MES-v1-requirement-d01a61fe",
+        "B": "WMS-v1-requirement-1f884240",
+        "G": "MES-v2-requirement-3c66353b",
+        "H": "WMS-v1-requirement-1f884240"
+      }
+    },
+    {
+      "publishedMES": 2,
+      "round": 15,
+      "time": "2026-12-19T13:29:50.033Z",
+      "sessionsToTags": {
+        "A": "MES-v1-requirement-d01a61fe",
+        "B": "WMS-v1-requirement-1f884240",
+        "G": "MES-v2-requirement-3c66353b",
+        "H": "WMS-v1-requirement-1f884240"
+      }
+    },
+    {
+      "publishedMES": 2,
+      "round": 16,
+      "time": "2026-12-19T13:29:50.033Z",
+      "sessionsToTags": {
+        "A": "MES-v1-requirement-d01a61fe",
+        "B": "WMS-v1-requirement-1f884240",
+        "G": "MES-v2-requirement-3c66353b",
+        "H": "WMS-v1-requirement-1f884240"
+      }
+    },
+    {
+      "publishedMES": 2,
+      "round": 17,
+      "time": "2026-12-19T13:29:50.033Z",
+      "sessionsToTags": {
+        "A": "MES-v1-requirement-d01a61fe",
+        "B": "WMS-v1-requirement-1f884240",
+        "G": "MES-v2-requirement-3c66353b",
+        "H": "WMS-v1-requirement-1f884240"
+      }
+    },
+    {
+      "publishedMES": 2,
+      "round": 18,
+      "time": "2026-12-19T13:29:50.034Z",
+      "sessionsToTags": {
+        "A": "MES-v1-requirement-d01a61fe",
+        "B": "WMS-v1-requirement-1f884240",
+        "G": "MES-v2-requirement-3c66353b",
+        "H": "WMS-v1-requirement-1f884240"
+      }
+    },
+    {
+      "publishedMES": 2,
+      "round": 19,
+      "time": "2026-12-19T13:29:50.035Z",
+      "sessionsToTags": {
+        "A": "MES-v1-requirement-d01a61fe",
+        "B": "WMS-v1-requirement-1f884240",
+        "G": "MES-v2-requirement-3c66353b",
+        "H": "WMS-v1-requirement-1f884240"
+      }
+    },
+    {
+      "publishedMES": 2,
+      "round": 20,
+      "time": "2026-12-19T13:29:50.035Z",
+      "sessionsToTags": {
+        "A": "MES-v1-requirement-d01a61fe",
+        "B": "WMS-v1-requirement-1f884240",
+        "G": "MES-v2-requirement-3c66353b",
+        "H": "WMS-v1-requirement-1f884240"
+      }
+    }
+  ],
+  "localHTTP": {
+    "resolve": 9,
+    "pinned": 147,
+    "publish": 2
+  },
+  "publications": [
+    {
+      "time": "2026-12-19T13:29:49.879Z",
+      "run": "run-46d25948",
+      "op": "publish",
+      "a": "MES",
+      "b": "2",
+      "MES": 2,
+      "WMS": 1
+    },
+    {
+      "time": "2026-12-19T13:29:50.035Z",
+      "run": "run-46d25948",
+      "op": "publish",
+      "a": "MES",
+      "b": "3",
+      "MES": 3,
+      "WMS": 1
+    }
+  ],
+  "controls": [
+    {
+      "time": "2026-12-19T13:29:50.139Z",
+      "pid": 20760,
+      "run": "run-46d25948",
+      "event": "revoke-pass"
+    },
+    {
+      "time": "2026-12-19T13:29:50.154Z",
+      "pid": 20760,
+      "run": "run-46d25948",
+      "event": "origin-check-pass"
+    },
+    {
+      "time": "2026-12-19T13:29:50.156Z",
+      "pid": 20760,
+      "run": "run-46d25948",
+      "event": "PASS",
+      "sessions": 9,
+      "turns": 14
+    },
+    {
+      "time": "2026-12-19T13:29:50.164Z",
+      "pid": 20760,
+      "run": "run-46d25948",
+      "event": "end"
+    }
+  ],
+  "cleanup": {
+    "originalFilesCompared": 11,
+    "originalFilesIdentical": true,
+    "originalPluginLinkIdentical": true,
+    "temporaryPluginLinkRemoved": true
+  }
+}

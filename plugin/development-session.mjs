@@ -1,3 +1,5 @@
+import { mcpFields, queryMcp } from './skill-runtime.mjs'
+import { enterStage,prepareStage,stageCall } from './skill-runtime.mjs'
 import { readFileSync } from 'node:fs'
 import { randomUUID } from 'node:crypto'
 import { template } from '../editor/templates.js'
@@ -179,9 +181,10 @@ export function registerDev(ctx, { tasks, authorize, call, commit, home, message
       required: ['action'],
       additionalProperties: false,
       properties: {
+          ...mcpFields,
         action: {
           type: 'string',
-          enum: ['context', 'design', 'save', 'plan', 'read', 'edit', 'test', 'submit'],
+          enum: ['context', 'mcp', 'design', 'save', 'plan', 'read', 'edit', 'test', 'submit'],
         },
         files: {
           type: 'array',
@@ -206,8 +209,16 @@ export function registerDev(ctx, { tasks, authorize, call, commit, home, message
         const { action } = args
         await authorize(t)
         checkDesignProvider(t, exec)
+        if(t.split) {
+          const allowedActions=t.coding?['context','plan','read','edit','test','submit']:['context','design','save']
+          check(action==='mcp' || allowedActions.includes(action),t.coding?'请另开详细设计会话修订设计':'请从工作台另开编码与自测会话')
+          if(t.stageSaved)return t.stageSaved
+          if(t.pending)check(action===(t.coding?'submit':'save'),'请重试原提交')
+        }
+        await enterStage(ctx,exec,t,call,action==='context' && !args.path)
+        if (action === 'mcp') return await queryMcp(t,args,call)
         const signal = AbortSignal.any([exec.signal, AbortSignal.timeout(570000)])
-        const model = (args) => runDevelopment(ctx.llm, args, signal)
+        const model = (args) => runDevelopment(ctx.llm, {...args,modelPolicy:t.modelPolicy,stageRules:t.stageRules,checkRun:t.stageRun?()=>stageCall(t,call,'check'):undefined}, signal)
         if (!t.source) {
           const terms = unique([
             t.title.slice(0, 20),
@@ -290,7 +301,9 @@ export function registerDev(ctx, { tasks, authorize, call, commit, home, message
                 ? 'design 自动检索、复核需求和方案引用。展示每条 K 编号、标题、位置和处理意见。'
                 : '未配置'),
             版本: t.base,
-            技能: skill,
+            技能: t.stageContext?.skill ?? skill,
+            mcp:t.stageContext?.mcp,
+            skillSource:t.stageContext?.skillSource,
             说明:
               '本会话仅调用 vibe_dev，内部已集成设计、计划和独立评审。' +
               (t.coding && t.ready
@@ -310,6 +323,7 @@ export function registerDev(ctx, { tasks, authorize, call, commit, home, message
             developmentSession: kind === 'devDesign' ? t.proposalTrace : t.trace,
           }
           check(t.draft.kind === kind, '请先完成待提交操作')
+          if(t.stageRun && !t.draft.stageProof) t.draft.stageProof=await prepareStage(t,call,t.draft)
           t.pending = true
           const result = await commit(t)
           if (result.error) {
@@ -330,6 +344,7 @@ export function registerDev(ctx, { tasks, authorize, call, commit, home, message
           check(/^提交开发设计[。！!]*$/.test(user), '请本人单独回复“提交开发设计”')
           if (!t.proposal && t.ready) return '已提交开发设计 V' + t.base
           check(t.proposal && n > t.proposedAt, '需要先展示评审通过的设计')
+          if(t.stageRun) check(t.pending || n===t.proposedAt+1,'请重新评审并确认设计')
           const row = await save('devDesign', t.parent, t.base, developmentDocument(t.proposal))
           t.record = row.id
           t.base = row.version
@@ -338,6 +353,7 @@ export function registerDev(ctx, { tasks, authorize, call, commit, home, message
           t.codeKB = null
           t.document = t.proposal
           t.proposal = null
+          if(t.split) return t.stageSaved=t.number+' 已提交开发设计 V'+t.base+'。请从工作台另开编码与自测会话。'
           return (
             t.number +
             ' 已提交开发设计 V' +
@@ -349,6 +365,7 @@ export function registerDev(ctx, { tasks, authorize, call, commit, home, message
           check(/^提交代码并登记开发[。！!]*$/.test(user), '请本人单独回复“提交代码并登记开发”')
           if (t.receipt) return t.receipt
           check(t.tested && n > t.testTurn, '请先通过自测和独立评审并查看差异')
+          if(t.stageRun) check(t.pending || t.local || n===t.testTurn+1,'请重新自测并确认差异')
           if (!t.local) {
             await verifyCode()
             check(!t.codeKB || t.codeReview?.knowledge.ticket === t.codeKB.ticket, '请重新核对本轮编码知识')
@@ -369,6 +386,7 @@ export function registerDev(ctx, { tasks, authorize, call, commit, home, message
             t.local.sha +
             '，未推送。独立副本 ' +
             t.cwd
+          if(t.stageRun)t.stageSaved=t.receipt
           return t.receipt
         }
         check(!t.pending && !t.local, '请重试原提交或打开新会话')
@@ -560,6 +578,7 @@ export function registerDev(ctx, { tasks, authorize, call, commit, home, message
           basis: t.confirmed,
           artifact: result.artifact,
           finalFiles,
+          changedFiles: result.changed,
           previousReview: t.previousReview,
           ...(t.codeKB && { knowledge: t.codeKB.evidence, verify: verifyCode }),
         })
@@ -577,22 +596,25 @@ export function registerDev(ctx, { tasks, authorize, call, commit, home, message
         t.tested = { ...result, review }
         t.testTurn = n
         t.report = {
-          changes:
-            t.plan.steps.map((s) => s.id + ' ' + s.change).join('\n') + '\n' + t.plan.scope.files.join('、'),
+          changes: [
+            'Git 核验的变更文件　' + result.changed.join('、'),
+            ...t.plan.steps.map((s) => s.id + ' ' + s.change),
+          ].join('\n'),
           self: result.command + '\n' + result.observed,
           notes: [
             '独立审查通过。基线 ' + t.copy.sha + '。',
             ...(t.scopeNote ? ['本轮范围 ' + t.scopeNote] : []),
-            ...review.reviews[0].advisories,
+            ...review.reviews[0].advisories.map((note) => '模型评审建议（待核对）　' + note),
           ].join('\n'),
         }
+        const { staged, tracked, added } = JSON.parse(result.artifact)
         return JSON.stringify({
           ...t.report,
           知识核对: review.decisions?.map((d) => ({
             ...d,
             title: t.codeKB.evidence.本轮.find((h) => h.ref === d.ref).title,
           })),
-          差异: JSON.parse(result.artifact).tracked + JSON.parse(result.artifact).added,
+          差异: staged + tracked + added,
           提示: '展示实测、变更、逐条知识核对和未测范围，等待本人单独回复“提交代码并登记开发”。',
         })
       } finally {

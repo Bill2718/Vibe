@@ -11,4 +11,7 @@ for name in web api; do
     rm "$file"
   fi
 done
-if pg_ctl -D "$pgdir" status >/dev/null 2>&1; then pg_ctl -D "$pgdir" -w stop; fi
+if pg_ctl -D "$pgdir" status >/dev/null 2>&1; then
+  pg_ctl -D "$pgdir" -w stop
+  if vibe_private_socket "$PGHOST"; then rmdir "$PGHOST"; fi
+fi

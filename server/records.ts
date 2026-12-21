@@ -1,5 +1,9 @@
+import { policy } from './policies.ts'
+import { ownedRun, proof, verifySubmission } from './requirement-runs.ts'
 import { current } from './knowledge.ts'
 import { prepareReview, reviewSchema } from './record-knowledge.ts'
+import {stagePilot} from './skills.ts'
+import {checkStageRecord,stageProof as stageSchema} from './stage-runs.ts'
 import { fingerprint, receipt } from './receipts.ts'
 import { z } from 'zod'
 import { analysisEnabled, authorize, transaction, check, id, text } from './core.ts'
@@ -163,12 +167,36 @@ function checkTestLinks(content: Record<string, unknown>, review: z.infer<typeof
   check([...links].every(id => seen.has(id)), '关联的测试项已删除或编号不匹配，请重新核对', 400)
 }
 
-export async function record(sid: number, uid: number, input: unknown, token: string) {
-  const e = envelope.parse(input)
+export async function record(sid: number, uid: number, input: unknown, token: string, runId?:string) {
+  const {managed,stageProof,...request}=z.object({managed:proof.optional(),stageProof:stageSchema.optional()}).passthrough().parse(input)
+  check(runId===managed?.runId,'请通过对应的需求运行提交',400)
+  const owner={sid,uid,login:token}
+  const e = envelope.parse(request)
+  if(stageProof)check(!managed && e.kind!=='req' && e.requestId,'阶段凭据不符',400)
+  if(managed) check(e.kind==='req' && e.requestId,'仅支持需求提交',400)
   const kind = e.kind
   const stage = kind === 'devDesign' ? 'dev' : kind
   const key = e.requestId
-  const hash = key ? fingerprint(e) : undefined
+  const hash = key ? fingerprint(stageProof?{stageProof,request}:managed?{managed,request}:e) : undefined
+  if(stageProof && key){
+    const prior=await transaction(async c=>{
+      await authorize(c,uid,sid,stage,true)
+      const saved=await receipt(c,sid,uid,key,hash)
+      await checkStageRecord(c,owner,stageProof,request,saved?.id)
+      return saved
+    })
+    if(prior)return prior
+  }
+  if(managed && key){
+    const prior=await transaction(async c=>{
+      const sys=await authorize(c,uid,sid,'req',true)
+      const run=await ownedRun(c,owner,managed.runId,managed.sessionId)
+      const saved=await receipt(c,sid,uid,key,hash)
+      if(!saved) await verifySubmission(c,owner,sys,run,managed,request)
+      return saved
+    })
+    if(prior) return prior
+  }
   const files: AttachmentRef[] = []
   const content: Record<string, unknown> =
     kind === 'devDesign' || (kind !== 'dev' && 'doc' in e.content)
@@ -176,7 +204,7 @@ export async function record(sid: number, uid: number, input: unknown, token: st
       : forms[kind].parse(e.content)
   let knowledge: Awaited<ReturnType<typeof prepareReview>> | undefined
   if (e.knowledge) {
-    if (key) {
+    if (key && !managed && !stageProof) {
       const saved = await transaction(async c => {
         await authorize(c, uid, sid, stage)
         return receipt(c, sid, uid, key, hash)
@@ -186,9 +214,9 @@ export async function record(sid: number, uid: number, input: unknown, token: st
     if (kind === 'test') checkTestLinks(content, e.knowledge)
     const sha = kind === 'dev' ? e.developmentSession?.sha ?? String(content.sha) : undefined
     knowledge = await prepareReview(
-      { sid, uid, stage: kind, parent: e.parent, num: e.num, base: e.base, requestId: key, sha },
+      { sid, uid, stage: kind, parent: e.parent, num: e.num, base: e.base, requestId: managed?.searchId ?? key, sha, runId },
       e.knowledge,
-      kind === 'dev' && !!e.developmentSession,
+      !!managed || (kind === 'dev' && !!e.developmentSession),
     )
   }
   return transaction(async (c) => {
@@ -198,6 +226,18 @@ export async function record(sid: number, uid: number, input: unknown, token: st
       const saved = await receipt(c, sid, uid, key, hash)
       if (saved) return saved
     }
+    if (stagePilot && !stageProof && (e.designSession || e.developmentSession)) {
+      const { rowCount } = await c.query(
+        'SELECT 1 FROM skill_stage_settings WHERE sid=$1 AND stage=$2 AND enabled', [sid, kind])
+      check(!rowCount, '本阶段已启用 Skill，请升级插件并重开会话', 409)
+    }
+    if(stageProof) await checkStageRecord(c,owner,stageProof,request)
+    if (managed){
+      const run=await ownedRun(c,owner,managed.runId,managed.sessionId)
+      await verifySubmission(c,owner,system,run,managed,request)
+    }
+    if (knowledge) check(knowledge.policyRevision === (await policy(c, sid, kind)).revision,
+      '知识策略已变化，请重新检索', 409)
     const binding = await current(c, sid)
     check(binding.state === 'active' ? knowledge?.revision === binding.revision : !knowledge,
       '请先核对当前系统的知识参考，配置变更后需重新打开编辑器', 409)
@@ -339,6 +379,8 @@ export async function record(sid: number, uid: number, input: unknown, token: st
       VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING id,num,version`,
       [sid, num, kind, e.base + 1, e.parent || null, uid, content],
     )
+    if(stageProof) await c.query('UPDATE stage_runs SET result=$2 WHERE id=$1',[stageProof.runId,row.id])
+    if (managed) await c.query('UPDATE requirement_runs SET result=$2 WHERE id=$1',[managed.runId,row.id])
     if (knowledge) await c.query(
       'INSERT INTO record_knowledge(record,sid,revision,review) VALUES($1,$2,$3,$4)',
       [row.id, sid, knowledge.revision, knowledge])

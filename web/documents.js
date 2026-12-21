@@ -1,3 +1,4 @@
+import { policySummary } from './policies.js'
 import { mountDelivery } from './delivery.js'
 import { mountKnowledge, knowledgeSummary, wireKnowledge } from './record-knowledge.js'
 import { mountTesting } from './testing.js'
@@ -21,7 +22,7 @@ import {
   dlg,
   table,
   date,
-  feedback, desktopGuide,
+  feedback, desktopGuide, openDsh,
 } from './ui.js'
 import {
   current,
@@ -450,6 +451,11 @@ function paper(r) {
  ${k === 'dev' ? '<div data-delivery></div>' : ''}
  ${r.parent ? '<div class="basis-chain">依据　' + chain(record(r.parent)) + '</div>' : ''}
  ${readDoc(k, c)}${knowledgeSummary(r.knowledge,k)}
+ ${!r.skillSource ? '<p class="muted">未关联 Skill 运行</p>' :
+  `<details class="req-knowledge"><summary>${esc(forms[k].name)}${k==='test'?'（采纳来源）':''} · Skill #${r.skillSource.version} · ${esc(r.skillSource.sha256.slice(0,12))}</summary>
+  <p>运行号 ${esc(r.skillSource.runId)} · 运行修订 ${r.skillSource.revision} · 知识版本 ${r.skillSource.knowledgeRevision ?? '未绑定'}<br>
+  ${policySummary(r.skillSource.policy)}<br>
+  ${r.skillSource.tools?.length?'只读工具查询　'+r.skillSource.tools.map(t=>esc(t.alias)+' R'+t.revision+'（'+(t.state==='empty'?'未命中':'已返回')+'）').join('、')+'<br>':''}正文摘要 ${esc(r.skillSource.sha256)}<br>包摘要 ${esc(r.skillSource.digest)}<br>引用文件 ${r.skillSource.files.map(f=>esc(f.path)).join('、')}</p></details>`}
  ${k === 'devDesign' && c.developmentSession?.references ? '<div class="git-trace"><strong>开发设计 Git 依据</strong>' +
     developmentEvidence(c.developmentSession) + '</div>' : ''}
  ${k === 'design' && can('admin') && s.analysisEnabled ? '<div class="git-trace"></div>' : ''}</article>`
@@ -541,12 +547,13 @@ function comparison(r, base, list) {
     tag,
   )
   const name = esc(r.content.title || upstream(r, 'req').content.title)
+  const versionLabels = ['对比版本　' + tag(base), (list[0] === r ? '当前版本　' : '查看版本　') + tag(r)]
   return `<div class="page frame"><div class="between readhead"><h1>${name}</h1><div class="tools"><small>${count ? '变更 ' + count + ' 项' : '两版内容一致'}</small>
  ${count ? '<label class="tick"><input type="checkbox" id="only">只看变化</label>' : ''}</div></div>
  <div class="compare">
  <div class="version between old"><label>对比版本<select aria-label="对比版本" id="compare">${options}</select></label><small>${caption(base)}</small></div>
- <div class="version between new"><b>${list[0] === r ? '当前版本' : '查看版本'}　${tag(r)}</b><small>${caption(r)}</small></div>
- ${fields.map(({ name, type, a, b, changed }, i) => [a, b].map((v, j) => `<div class="${j ? 'new' : 'old'} ${changed ? 'changed' : 'same'}">${diffBody(i, name, type, v)}</div>`).join('')).join('')}
+ <div class="version between new"><b>${versionLabels[1]}</b><small>${caption(r)}</small></div>
+ ${fields.map(({ name, type, a, b, changed }, i) => [a, b].map((v, j) => `<div class="${j ? 'new' : 'old'} ${changed ? 'changed' : 'same'}"><small class="diff-label">${versionLabels[j]}</small>${diffBody(i, name, type, v)}</div>`).join('')).join('')}
  </div></div>`
 }
 async function loadHistory(num) {
@@ -899,6 +906,7 @@ async function edit(key, preferredParent) {
       const payload = {
         kind: k,
         requestId: f.requestId,
+        ...(k==='test' && f.stageProof ? {stageProof:f.stageProof}:{}),
         num: num || undefined,
         base,
         parent: v.parent,
@@ -1000,9 +1008,33 @@ async function edit(key, preferredParent) {
       }
   }
   mountKnowledge(f, num || undefined, () => base, k)
+  // The form is interactive while its reference documents load.
+  if (k === 'dev') {
+    const selector = $('[name=repository]', f)
+    f.bindingId = selector?.value || s.system.repo.bindingId
+    if (selector) selector.onchange = () => {
+      f.bindingId = selector.value
+      f.localCommits = []
+      $('[name=sha]', f).value = ''
+      f.resetKnowledge?.()
+      if (s.localGit) {
+        $('[name=keyword]', f).value = ''
+        lookup(f).catch(feedback)
+      }
+    }
+    if (s.localGit) {
+      $('[name=keyword]', f).onkeydown = (e) => {
+        if (e.key === 'Enter') {
+          e.preventDefault()
+          lookup(f).catch(feedback)
+        }
+      }
+      lookup(f).catch(feedback)
+    }
+  }
   if (source) {
     const el = $('select[name=parent]', f)
-    const blank = k === 'test' && s.analysisEnabled ? f.editor.read().blocks : null
+    const blank = k === 'test' && (s.analysisEnabled || s.system.skillStages?.test) ? f.editor.read().blocks : null
     const update = async () => {
       const item = record(el.value),
         req = upstream(item, 'req')
@@ -1066,29 +1098,6 @@ async function edit(key, preferredParent) {
     }
     await update()
   }
-  if (k === 'dev') {
-    f.bindingId = s.system.repo.bindingId
-    const selector = $('[name=repository]', f)
-    if (selector) selector.onchange = () => {
-      f.bindingId = selector.value
-      f.localCommits = []
-      $('[name=sha]', f).value = ''
-      f.resetKnowledge?.()
-      if (s.localGit) {
-        $('[name=keyword]', f).value = ''
-        lookup(f).catch(feedback)
-      }
-    }
-  }
-  if (k === 'dev' && s.localGit) {
-    $('[name=keyword]', f).onkeydown = (e) => {
-      if (e.key === 'Enter') {
-        e.preventDefault()
-        lookup(f).catch(feedback)
-      }
-    }
-    lookup(f).catch(feedback)
-  }
 }
 async function lookup(f) {
   const sel = $('[name=sha]', f)
@@ -1133,23 +1142,23 @@ export const docActions = {
     if (Number(id) && !row) throw Error('请刷新后再编辑')
     if (!(design?.development ? s.nativeDevelopment : s.nativeSessions))
       return desktopGuide(btn.textContent, design?.development ? '代码开发' : design ? '方案设计' : '需求管理', design?.num || row?.num)
+    const stages=s.system.skillStages
+    if (design && (design.development ? stages?.dev || stages?.devDesign : stages?.design) && !s.stageSessions)
+      throw Error('请升级 Vibe 插件并重新打开 DSH 工作台')
+    const managed = !design && s.system.requirementSkillProtocol === 2
+    if (managed && !s.managedRequirement) throw Error('请升级 Vibe 插件并重新打开 DSH 工作台')
+    let form
+    if (managed && btn.form?.editor) {
+      if (!window.confirm('将当前标题和正文带入新的 DSH 会话？原表单保留，排期和知识确认不会转入。')) return
+      form = collect(btn.form, 'req')
+      if (JSON.stringify(form.doc).includes('/uploads/')) throw Error('含附件的表单请先保存，再从需求详情进入 AI 编辑')
+    }
     opening = btn.disabled = true
     const original = btn.textContent
     btn.textContent = design ? '正在检查授权和个人副本…' : '正在打开 DSH…'
-    const task = {sid:s.system.id, num:row?.num, record:row?.id,...design,...(design ? {prepareCopy:true} : {})}
+    const task = {sid:s.system.id, form, num:row?.num, record:row?.id,...design,...(design ? {prepareCopy:true} : {})}
     try {
-      const {root,id:session,prompt} = await api(design?.development?'development-session':design?'design-session':'requirement-session',task)
-      const rpc = (action, payload) => new Promise((resolve,reject) => {
-        const channel = new MessageChannel()
-        const timer = setTimeout(() => { channel.port1.close(); reject(Error('DSH 未响应，请检查插件版本')) },30000)
-        channel.port1.onmessage = ({data}) => {
-          clearTimeout(timer)
-          channel.port1.close()
-          data.error ? reject(Error(data.error)) : resolve(data)
-        }
-        parent.postMessage({type:'vibe-requirement',action,...payload},location.origin,[channel.port2])
-      })
-      await rpc('open',{root,id:session,prompt})
+      await openDsh(design?.development?'development-session':design?'design-session':managed?'requirement-managed':'requirement-session',task)
     } finally {
       opening = btn.disabled = false
       btn.textContent = original

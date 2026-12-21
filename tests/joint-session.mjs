@@ -26,17 +26,18 @@ installSessions(
 )
 const create = () => {
   const session = { id: randomUUID(), events: [] }
-  const exec = { signal: AbortSignal.timeout(30000), agent: { session, options: { provider: 'deepseek-official' } } }
+  // Match the desktop host. Calls share the session, but each has its own deadline.
+  const agent = { session, options: { provider: 'deepseek-official' } }
+  const execute = (name, args) => tools.get(name)(args, { agent, signal: AbortSignal.timeout(30000) })
   return {
-    exec,
     say: (text, kind = 'user') =>
       session.events.push({
         type: 'user/message',
         data: { source: { kind, rpcId: randomUUID() }, content: [{ type: 'text', text }] },
       }),
-    connect: (args) => tools.get('vibe_connect')({ code: 'JOINT', ...args }, exec),
-    dev: (args) => tools.get('vibe_dev')(args, exec),
-    call: (args) => tools.get('vibe_design')(args, exec),
+    connect: (args) => execute('vibe_connect', { code: 'JOINT', ...args }),
+    dev: (args) => execute('vibe_dev', args),
+    call: (args) => execute('vibe_design', args),
   }
 }
 const { scope, git, commit } = await fixture(api, root, home)

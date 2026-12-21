@@ -1,0 +1,67 @@
+{
+  "host": "DSH Web 0.2.2-rc.5",
+  "cases": [
+    "TC-01 零用量复核",
+    "TC-02 验收场景：要求10已发8",
+    "TC-03 需用10已发0",
+    "TC-04 齐套边界：需用10已发10",
+    "TC-05 超额边界：需用10已发12（规则待确认）",
+    "TC-06 仅提醒不阻断：缺口>0",
+    "TC-07 权限：非班长账号查看缺口",
+    "TC-08 已发量变化后复核"
+  ],
+  "scope": "synthetic",
+  "stage": "test",
+  "loaded": true,
+  "policy": {
+    "config": {
+      "hits": 2,
+      "chars": 250,
+      "allowModel": true
+    },
+    "custom": true,
+    "revision": 1
+  },
+  "result": 5,
+  "scoped": true,
+  "sha256": "47d9590313bdc728c33ea89acd116b4f4f3a96ab00aff67735eb22d0991a3953",
+  "revisions": [
+    {
+      "config": {
+        "hits": 2,
+        "chars": 250,
+        "allowModel": true
+      },
+      "revision": 1
+    },
+    {
+      "config": {
+        "hits": 5,
+        "chars": 600,
+        "allowModel": true
+      },
+      "revision": 2
+    }
+  ],
+  "conclusion": "未完成",
+  "modelLabel": "DeepSeek-V4.1-Flash High",
+  "unexecuted": 8,
+  "skillVersion": 7,
+  "wmsOverrides": 0,
+  "caseEvidence": [
+    [
+      "TC-01 零用量复核",
+      "前置：以班长账号登录，存在 BOM 需用量为 0、已发量为 0 的工单。操作：进入工单页，点击该工单查看缺口。",
+      "显示缺口为 0，不出现缺料提醒。",
+      "",
+      "未执行"
+    ],
+    [
+      "TC-03 需用10已发0",
+      "前置：存在 BOM 需用量为 10、已发量为 0 的工单。操作：以班长账号进入工单页，点击该工单查看缺口。",
+      "显示缺口为 10。",
+      "",
+      "未执行"
+    ]
+  ]
+}

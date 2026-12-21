@@ -90,6 +90,7 @@ function ruler(axis) {
   root.innerHTML = `<div>${upper}</div><div>${labels}</div>`
   for (const el of all('[data-size]', root)) el.style.flexGrow = el.dataset.size
   const table = $('.g-scroll')
+  table.style.setProperty('--ruler-min', ticks.length * (step === 1 ? 22 : 62) + 'px')
   table.style.setProperty('--cell', 100 / axis.count + '%')
   table.style.setProperty('--tick', (100 * step) / axis.count + '%')
   table.style.setProperty('--now', ((axis.todayIndex + 0.5) * 100) / axis.count + '%')
@@ -196,6 +197,7 @@ function inspect(g, item, selected) {
 
 function toolbar(init) {
   return `<div class="tools g-tools">
+    <div class="g-query">
     <div class="search"><input type="search" aria-label="搜索需求" placeholder="搜索编号或名称"></div>
     <select aria-label="选择阶段" id="g-stage">${option('', '全部阶段') + stages.map((k) => option(k, titles[k])).join('')}</select>
     <select aria-label="时间状态" id="g-state">${
@@ -205,12 +207,14 @@ function toolbar(init) {
         .join('')
     }</select>
     <button class="link" id="g-clear" hidden>清除筛选</button>
+    </div><div class="g-date">
     <button class="soft" id="g-today">今天</button>
     <button id="g-prev" aria-label="向前一周"></button><b id="g-range"></b><button id="g-next" aria-label="向后一周"></button>
+    </div>
     <div class="view-switch"><button data-scale="day">日</button><button data-scale="week">周</button><button data-scale="fit">全程</button></div>
   </div>
-  <div class="g-scroll">
-    <div class="g-axis"><div>需求名称<button class="link" id="g-collapse"></button></div>
+  <div class="g-scroll" tabindex="0" role="region" aria-label="需求阶段甘特图">
+    <div class="g-axis"><div>需求名称<small class="g-swipe">左右滚动查看日期</small><button class="link" id="g-collapse"></button></div>
        <div>阶段</div><div class="g-ruler"></div><div>当前偏差</div></div>
     <div id="g-body"></div>
   </div>
@@ -254,17 +258,24 @@ export function ganttBoard() {
   let offsets = []
   let currentAxis
   let drawn = ''
-  let rowHeight
+  let rowHeight, titleHeight, axisHeight
   const virtualLimit = 25
 
-  function measureRow() {
+  function measureRows() {
     const meter = document.createElement('div')
     meter.className = 'g-row'
     meter.style.cssText = 'position:absolute;visibility:hidden;pointer-events:none'
     body.append(meter)
     const height = meter.getBoundingClientRect().height
     meter.remove()
-    return height
+    const style = getComputedStyle(scroll)
+    const title = parseFloat(style.getPropertyValue('--stacked-name')) || 0
+    const axis = parseFloat(style.scrollPaddingTop)
+    const changed = height !== rowHeight || title !== titleHeight || axis !== axisHeight
+    rowHeight = height
+    titleHeight = title
+    axisHeight = axis
+    return changed
   }
 
   function paint(restoreFocus = false) {
@@ -274,7 +285,7 @@ export function ganttBoard() {
     let end = filtered.length
     if (virtual) {
       const top = scroll.scrollTop
-      const bottom = top + Math.max(0, scroll.clientHeight - 56)
+      const bottom = top + Math.max(0, scroll.clientHeight - axisHeight)
       // Find the first group intersecting the scroll position.
       let low = 0
       let high = filtered.length
@@ -319,15 +330,11 @@ export function ganttBoard() {
   scroll.addEventListener('scroll', () => paint(true), { passive: true })
   const observer = new ResizeObserver(() => {
     if (!body.isConnected) return observer.disconnect()
-    const height = measureRow()
-    if (rowHeight !== height) {
-      rowHeight = height
-      render()
-    }
+    if (measureRows()) render(true)
   })
   observer.observe(scroll)
 
-  function render() {
+  function render(center = false) {
     tip.hidden = true
     const q = search.value.trim().toLowerCase()
     currentAxis = scale(bounds, now, mode, offset)
@@ -353,10 +360,10 @@ export function ganttBoard() {
       if (items.length > 1) visible.push(g.num)
       return [{ row, items, isFolded: items.length > 1 && folded.has(g.num) }]
     })
-    rowHeight ||= measureRow()
+    if (!rowHeight) measureRows()
     offsets = [0]
     for (const { items, isFolded } of filtered)
-      offsets.push(offsets.at(-1) + (isFolded || items.length === 1 ? 64 : items.length * rowHeight) + 1)
+      offsets.push(offsets.at(-1) + titleHeight + (isFolded || items.length === 1 ? 64 : items.length * rowHeight) + 1)
     const n = filtered.length
     drawn = ''
     paint(true)
@@ -368,6 +375,11 @@ export function ganttBoard() {
     collapse.hidden = !visible.length
     collapse.textContent = visible.some((num) => folded.has(num)) ? '全部展开' : '全部收起'
     $('#g-count').textContent = `${n} 条需求　·　${count} 个阶段`
+    if (n && center === true && scroll.scrollWidth > scroll.clientWidth) {
+      const ruler = $('.g-ruler', scroll)
+      const width = scroll.clientWidth - ruler.previousElementSibling.offsetWidth
+      scroll.scrollLeft = Math.max(0, (currentAxis.todayIndex + 0.5) / currentAxis.count * ruler.clientWidth - width / 2)
+    }
   }
   function reset(key) {
     s.sharedQuery = s.sharedStage = search.value = stage.value = filter.value = ''
@@ -387,12 +399,12 @@ export function ganttBoard() {
         scroll.scrollTop = 0
         render()
       }
-  history.onchange = render
+  history.onchange = () => render()
   for (const el of all('[data-scale]'))
     el.onclick = () => {
       mode = el.dataset.scale
       offset = 0
-      render()
+      render(true)
     }
   $('#g-prev').onclick = () => {
     offset--
@@ -405,7 +417,7 @@ export function ganttBoard() {
   $('#g-today').onclick = () => {
     if (mode === 'fit') mode = 'day'
     offset = 0
-    render()
+    render(true)
   }
   collapse.onclick = () => {
     const open = visible.some((num) => folded.has(num))
@@ -459,5 +471,5 @@ export function ganttBoard() {
       'px'
   }
   body.onpointerleave = scroll.onscroll = () => (tip.hidden = true)
-  render()
+  render(true)
 }

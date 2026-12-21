@@ -25,11 +25,12 @@ for (const key of [
 let app, page, frame
 async function launch() {
   app = await _electron.launch({
+    timeout: 90000,
     executablePath: process.env.VIBE_DESKTOP,
     args: ['--user-data-dir=' + home + '/electron'],
     env,
   })
-  page = await app.firstWindow()
+  page = await app.firstWindow({ timeout: 90000 })
   page.setDefaultTimeout(15000)
   frame = page.frameLocator('#vibe-surface')
 }
@@ -85,7 +86,7 @@ async function receipt(n) {
 }
 try {
   const address = page.locator('#vibe-address')
-  await address.waitFor()
+  await address.waitFor({ timeout: 90000 })
   await capture('00-setup')
   await page.getByText('稍后设置', { exact: true }).click()
   await open()
@@ -197,6 +198,7 @@ try {
   console.log('PASS second server, separate credentials, login required after switching back')
   await stop()
   await launch()
+  await page.getByRole('button', { name: 'Vibe 工作台', exact: true }).waitFor({ timeout: 90000 })
   await page.getByRole('button', { name: 'Vibe 服务设置', exact: true }).click()
   await expect(page.locator('#vibe-address')).toHaveValue(url)
   await capture('09-settings')

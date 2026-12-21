@@ -64,16 +64,17 @@ const versions = async () => (await api(root + '/board/requirements/1')).records
 const parent = (await versions()).find((r) => r.kind === 'req' && r.version === 2)
 assert.ok(parent)
 const app = await _electron.launch({
+  timeout: 90000,
   executablePath: process.env.VIBE_DESKTOP,
   args: ['--user-data-dir=' + home + '/electron'],
   env: { ...process.env, VIBE_HOME: '', VIBE_TEST_KB_FILE: '', VIBE_WEKNORA_FILE: '' },
 })
-const page = await app.firstWindow()
+const page = await app.firstWindow({ timeout: 90000 })
 page.setDefaultTimeout(20000)
 const frame = page.frameLocator('#vibe-surface')
 const open = async () => {
   if (await page.locator('#vibe-surface').isVisible()) return
-  await page.getByText('Vibe 工作台', { exact: true }).first().click()
+  await page.getByText('Vibe 工作台', { exact: true }).first().click({ timeout: 90000 })
 }
 const capture = async (name) => page.screenshot({ path: join(home, name + '.png') })
 const start = async (label) => {

@@ -59,7 +59,7 @@ export function mountDesignAnalysis(form, { num, getBase }) {
   const basis = () => ({ num, parent: Number(parent.value), base: getBase() })
   panel.innerHTML = `
     <h2>方案设计助手</h2>
-    <p class="analysis-help">桌面 DSH · DeepSeek V4 Flash 将收到所选需求、方案文字、讨论内容、授权文件名和相关源码片段。</p>
+    <p class="analysis-help">同机 DSH · DeepSeek V4 Flash 将收到所选需求、方案文字、讨论内容及本轮选用的知识参考。请先核对正文中的敏感信息。</p>
     <p class="analysis-help">系统仓库　${state.system.repos?.length > 1 ? state.system.repos.length + " 个仓库" : esc([state.system.repo?.branch || state.system.branch, state.system.sha?.slice(0, 10)].filter(Boolean).join(' · ') || '尚未绑定 Git')}</p>
     <div class="analysis-history"></div>
     <label>补充约束或回答问题<textarea rows="3" maxlength="8000" placeholder="例如，沿用现有筛选控件"></textarea></label>
@@ -78,11 +78,15 @@ export function mountDesignAnalysis(form, { num, getBase }) {
       <button type="button" class="soft analysis-clear-ticket" hidden>移除分析依据</button>
     </div>`
   const get = (selector) => $(selector, panel)
-  if (state.system.repo?.bindingId) {
-    const choice = get('.analysis-without-git')
+  const choice = get('.analysis-without-git')
+  if (!state.system.repo || state.system.repo.bindingId) {
     choice.checked = true
     choice.disabled = true
-    choice.parentElement.append('。查阅个人 Git 副本请从桌面 AI 方案会话进入。')
+    choice.parentElement.append(state.system.repo
+      ? '。查阅个人 Git 副本请从桌面 AI 方案会话进入。'
+      : '。当前系统尚未绑定仓库。')
+  } else {
+    choice.parentElement.append('。查阅 Git 时还会发送已授权的文件名和相关代码片段。')
   }
   const input = $('textarea', panel)
   const scope = get('.analysis-scope')
@@ -174,7 +178,7 @@ export function mountDesignAnalysis(form, { num, getBase }) {
     controller = call
     busy(true)
     clear()
-    status.textContent = '正在分析所选需求和本地 Git…'
+    status.textContent = choice.checked ? '正在分析所选需求和参考资料，本轮不查 Git…' : '正在分析所选需求和本地 Git…'
     const prompt =
       input.value.trim() ||
       { create: '按所选版本生成方案', revise: '修订选定段落', review: '检查验收覆盖及设计遗漏' }[mode]
@@ -190,7 +194,7 @@ export function mountDesignAnalysis(form, { num, getBase }) {
           messages: [...messages, prompt].slice(-12),
           targets: targetInput(targets),
           scope: allowed.map(({ id }) => id),
-          withoutGit: get('.analysis-without-git').checked,
+          withoutGit: choice.checked,
         },
         { signal: call.signal },
       )

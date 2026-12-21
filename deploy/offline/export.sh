@@ -2,7 +2,7 @@
 # Runs inside the online build image, without network access.
 set -eu
 mkdir -p /dist/runtime /dist/licenses
-cp -R /app/server /app/web /app/package.json /app/package-lock.json /app/node_modules /dist/
+cp -R /app/server /app/skills /app/web /app/package.json /app/package-lock.json /app/node_modules /dist/
 cp /usr/local/bin/node /dist/runtime/
 cp -L /lib64/ld-linux-x86-64.so.2 /dist/runtime/
 for lib in libdl.so.2 libstdc++.so.6 libm.so.6 libgcc_s.so.1 libpthread.so.0 libc.so.6; do

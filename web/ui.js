@@ -14,6 +14,7 @@ export const menus = {
   design: '方案设计',
   dev: '代码开发',
   test: '系统测试',
+  skills: 'Skills 管理',
 }
 export const roles = {
   admin: '系统管理员',
@@ -41,7 +42,7 @@ export const button = (label, action, id = '', cls = 'link') =>
   '" data-id="' +
   esc(id) +
   '"' +
-  (['tab', 'mine'].includes(action) ? ' aria-pressed="' + cls.includes('selected') + '"' : '') +
+  (['tab', 'mine', 'skillScope'].includes(action) ? ' aria-pressed="' + cls.includes('selected') + '"' : '') +
   '>' +
   esc(label) +
   '</button>'
@@ -115,6 +116,12 @@ async function request(path, body, signal) {
   if (path === 'me') {
     result.nativeDevelopment = window.parent !== window && res.headers.get('x-vibe-development') === '1'
     result.nativeSessions = window.parent !== window && res.headers.get('x-vibe-sessions') === '1'
+    result.mcpSessions = result.nativeSessions && res.headers.get('x-vibe-mcp') === '1'
+    result.policySessions = result.nativeSessions && res.headers.get('x-vibe-policies') === '1'
+    result.stageSessions = result.nativeSessions && res.headers.get('x-vibe-stages') === '1'
+    result.managedRequirement = result.nativeSessions && res.headers.get('x-vibe-requirement') === '2'
+    result.skillTrial = result.nativeSessions && res.headers.get('x-vibe-skill-trial') === '1'
+    result.trialModel = decodeURIComponent(res.headers.get('x-vibe-trial-model') || '')
     result.desktopSession = res.headers.get('x-vibe-desktop-session')
     if (['ready', 'missing'].includes(result.desktopSession))
       result.localGit = result.desktopSession === 'ready'
@@ -233,4 +240,27 @@ export function desktopGuide(action, section, number) {
   guide.addEventListener('close', () => guide.remove(), { once: true })
   document.body.append(guide)
   guide.showModal()
+}
+
+export async function openDsh(path, task) {
+  const { root, id, prompt } = await api(path, task)
+  try {
+    await new Promise((resolve, reject) => {
+      const channel = new MessageChannel()
+      const timer = setTimeout(() => {
+        channel.port1.close()
+        reject(Error('DSH 未响应，请检查插件版本'))
+      }, 30000)
+      channel.port1.onmessage = ({ data }) => {
+        clearTimeout(timer)
+        channel.port1.close()
+        data.error ? reject(Error(data.error)) : resolve(data)
+      }
+      parent.postMessage({ type: 'vibe-requirement', action: 'open', root, id, prompt }, location.origin, [channel.port2])
+    })
+  } catch (error) {
+    if (state.stageSessions || path === 'requirement-managed' || path === 'requirement-session' || path === 'requirement-trial')
+      await api('requirement-session/cancel', { sid: task.sid, id }).catch(() => {})
+    throw error
+  }
 }

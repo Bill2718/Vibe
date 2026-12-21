@@ -24,25 +24,23 @@ const enabled = (name) => (process.env[name] === undefined ? desktop : process.e
 const analysis = enabled('VIBE_ANALYSIS')
 const native = enabled('VIBE_SESSIONS')
 export const inject = [
-  ...new Set([
-    ...(native ? (desktop ? ['tools', 'llm'] : ['tools']) : []),
-    ...(analysis
-      ? desktop
-        ? ['webServer', 'skills', 'llm', 'tools']
-        : ['webServer', 'skills']
-      : ['webServer']),
-  ]),
+  'webServer',
+  ...(native || analysis ? ['skills'] : []),
+  ...(native || (desktop && analysis) ? ['tools'] : []),
+  ...(desktop && (native || analysis) ? ['llm'] : []),
 ]
 
 export async function apply(ctx) {
   const home = join(process.env.VIBE_HOME || process.cwd(), '.vibe')
-  if (analysis) {
-    const { installRequirement } = await import('./requirement.mjs')
-    if (desktop) {
-      const { installDevelopment } = await import('./development.mjs')
-      installDevelopment(ctx)
-    }
-    installRequirement(ctx, desktop && join(process.cwd(), '.vibe'))
+  if (native || analysis) {
+    const { installSkills } = await import('./skill-provider.mjs')
+    installSkills(ctx)
+  }
+  if (analysis && desktop) {
+    const { installDevelopment } = await import('./development.mjs')
+    const { installAnalysisBridge } = await import('./requirement.mjs')
+    installDevelopment(ctx)
+    installAnalysisBridge(ctx, join(process.cwd(), '.vibe'))
   }
   // Desktop forwards its own session cookie. Keep the corresponding Vibe
   // session in memory and forward it only to the administrator-configured origin.
@@ -104,6 +102,9 @@ export async function apply(ctx) {
           bind &&
           [
             '/vibe/api/requirement-session',
+            '/vibe/api/requirement-trial',
+            '/vibe/api/requirement-managed',
+            '/vibe/api/requirement-session/cancel',
             '/vibe/api/design-session',
             '/vibe/api/development-session',
             '/vibe/api/testing-session',
@@ -165,7 +166,16 @@ export async function apply(ctx) {
             // Report the local handler's decision even if a gateway strips the upstream request header.
             if (desktop && req.url === '/vibe/api/me')
               reply.headers['x-vibe-desktop-session'] = key && session ? 'ready' : 'missing'
-            if (bind && req.url === '/vibe/api/me') reply.headers['x-vibe-sessions'] = '1'
+            if (bind && req.url === '/vibe/api/me') {
+              reply.headers['x-vibe-sessions'] = '1'
+              reply.headers['x-vibe-skill-trial'] = '1'
+              reply.headers['x-vibe-requirement'] = '2'
+              reply.headers['x-vibe-stages'] = '1'
+              reply.headers['x-vibe-policies'] = '1'
+              reply.headers['x-vibe-mcp'] = '1'
+              const model = ctx.get?.('agentDefaultModel')?.currentSelection?.()
+              if (model?.model) reply.headers['x-vibe-trial-model'] = encodeURIComponent(model.provider + ' / ' + model.model)
+            }
             if (bind && desktop && req.url === '/vibe/api/me') reply.headers['x-vibe-development'] = '1'
             res.writeHead(reply.statusCode, reply.headers)
             reply.on('error', () => res.destroy())

@@ -4,6 +4,7 @@
 | --- | --- |
 | vibe-requirement | 需求澄清、需求文档、验收标准 |
 | vibe-design | 结合需求版本和授权代码编写五章方案 |
+| vibe-detailed-design | 详细设计入口，当前仅指引使用原开发设计流程 |
 | vibe-development | 开发设计、独立评审、编码计划、自测与交付 |
 | vibe-testing | 根据开发记录准备测试项、执行测试和整理报告 |
 
@@ -11,7 +12,7 @@
 
 ## 在 DSH 中使用
 
-从 [GitHub Releases](https://github.com/Bill2718/Vibe/releases/latest) 下载 Vibe-Plugin 桌面包，四个 Skills 随插件自动注册，无需另行复制。管理员在用户的桌面配置中安装一次。新电脑请先从图标启动一次桌面 DSH，看到「新会话」和工作区后完全退出。进入解压后的固定目录执行以下命令。使用 Vibe-DSH 完整源码包时，先在根目录运行 `npm ci --include=dev`。
+从 [GitHub Releases](https://github.com/Bill2718/Vibe/releases/latest) 下载 Vibe-Plugin 桌面包，本目录的候选插件注册五个 Skill 入口（旧发行版为四个），无需另行复制。管理员在用户的桌面配置中安装一次。新电脑请先从图标启动一次桌面 DSH，看到「新会话」和工作区后完全退出。进入解压后的固定目录执行以下命令。使用 Vibe-DSH 完整源码包时，先在根目录运行 `npm ci --include=dev`。
 
 ```sh
 dsh plugin --profile desktop add "link:$PWD/plugin"

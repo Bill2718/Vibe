@@ -23,6 +23,36 @@ assert.throws(
   /未唯一/,
 )
 console.log('PASS rich text, attachment and failed patch preservation')
+const repeated = makeDraft(original, { action: 'edit', cases: [
+  { scene: '场景 B', expected: '结果' },
+  { scene: '场景 C', expected: '结果' },
+] })
+const table = doc => doc.doc.blocks.find(block => block.type === 'table')
+const pick = (doc, i, col) => table(doc).content.rows[i].cells[col].content[0]
+const focused = { row: 2, column: 'expected', from: '结果', to: '只显示 D01' }
+pick(repeated, 2, 1).styles.bold = true
+const edit = (changes, doc = repeated) => makeDraft(doc, { action: 'edit', changes })
+assert.throws(() => edit([{ from: '结果', to: '只显示 D01' }]), /未唯一/)
+const changed = edit([focused, { row: 2, column: 'scene', from: '场景 B', to: '运行中' }])
+assert.equal(pick(changed, 2, 0).text, '运行中')
+assert.equal(pick(changed, 2, 1).text, focused.to)
+assert.equal(pick(changed, 2, 1).styles.bold, true)
+assert.equal(pick(repeated, 2, 1).text, '结果')
+for (const i of [0, 1, 3]) assert.deepEqual(table(changed).content.rows[i], table(repeated).content.rows[i])
+for (const item of [{ row: 0 }, { row: 4 }, { row: 1.5 }, { column: 'other' },
+  { column: undefined }, { row: undefined }, { from: '完整正文' }]) {
+  assert.throws(() => edit([{ ...focused, ...item }]), /验收|未唯一/)
+}
+const complex = structuredClone(repeated)
+table(complex).content.rows[1].cells[1].props.rowspan = 2
+assert.throws(() => edit([focused], complex), /复杂表格/)
+const duplicate = structuredClone(repeated)
+duplicate.doc.blocks.push(structuredClone(table(duplicate)))
+assert.throws(() => edit([focused], duplicate), /验收表无法唯一/)
+assert.throws(() => edit([focused, { ...focused, from:'已过期' }]), /未唯一/)
+assert.equal(pick(repeated, 2, 1).text, '结果')
+assert.deepEqual(changed.doc.blocks.at(-1), original.doc.blocks.at(-1))
+console.log('PASS repeated acceptance text, scoped cell, atomic rejection and rich style preservation')
 
 const api = client()
 await api('login', { username: 'admin', password })

@@ -1,0 +1,187 @@
+{
+  "date": "2026-12-19",
+  "host": "DSH Web 0.2.2-rc.5 macOS",
+  "archive": "Vibe-Plugin-0.5.0-rc.2.enterprise.2-universal.zip",
+  "sha256": "79a02f9f63125d97204df48334d52226a5328c6568f1cd3bf46d9ff578af1206",
+  "adapter": "vibe-button-test/context-check",
+  "trigger": "AI 新建需求",
+  "service": [
+    {
+      "event": "ready",
+      "port": 49475
+    },
+    {
+      "event": "resolve",
+      "runId": "2490e0b5-6fce-4790-9fef-c9bd35de9967",
+      "version": "1.0.1",
+      "sid": 1,
+      "uid": 1,
+      "sessionId": "session-ba5d437f-3647-4d81-aa0a-89dba38571cc",
+      "skill": "vibe-requirement",
+      "action": "new",
+      "base": 0,
+      "record": null,
+      "sha256": "38a6eb3cfcf064273cb598211c2a9967d8a1d38db04d3a2238f945f2ebb70992",
+      "code": "MES",
+      "tag": "VB3-MES-ea760ca3"
+    },
+    {
+      "event": "resolve",
+      "runId": "54d60ec6-25b0-4e35-b4f1-84bb56c615c5",
+      "version": "1.0.2",
+      "sid": 2,
+      "uid": 1,
+      "sessionId": "session-0b9080fb-5e17-4c4c-bcb0-18ad00cead6a",
+      "skill": "vibe-requirement",
+      "action": "new",
+      "base": 0,
+      "record": null,
+      "sha256": "025e722aae9f561276c7749b3c71b372fa238d4f29a0b1fc15d241a165b20ef8",
+      "code": "WMS",
+      "tag": "VB3-WMS-21d4656d"
+    },
+    {
+      "event": "read",
+      "runId": "2490e0b5-6fce-4790-9fef-c9bd35de9967",
+      "sessionId": "session-ba5d437f-3647-4d81-aa0a-89dba38571cc",
+      "sha256": "38a6eb3cfcf064273cb598211c2a9967d8a1d38db04d3a2238f945f2ebb70992"
+    },
+    {
+      "event": "read",
+      "runId": "54d60ec6-25b0-4e35-b4f1-84bb56c615c5",
+      "sessionId": "session-0b9080fb-5e17-4c4c-bcb0-18ad00cead6a",
+      "sha256": "025e722aae9f561276c7749b3c71b372fa238d4f29a0b1fc15d241a165b20ef8"
+    },
+    {
+      "event": "overlap",
+      "systems": [
+        1,
+        2
+      ]
+    }
+  ],
+  "model": [
+    {
+      "event": "before-context",
+      "pid": 33033,
+      "code": "MES",
+      "tags": [],
+      "entries": [
+        [
+          "vibe-design",
+          "vibe-workbench"
+        ],
+        [
+          "vibe-detailed-design",
+          "vibe-workbench"
+        ],
+        [
+          "vibe-development",
+          "vibe-workbench"
+        ],
+        [
+          "vibe-requirement",
+          "vibe-workbench"
+        ],
+        [
+          "vibe-testing",
+          "vibe-workbench"
+        ]
+      ],
+      "verified": [
+        "vibe-design",
+        "vibe-detailed-design",
+        "vibe-development",
+        "vibe-requirement",
+        "vibe-testing"
+      ],
+      "complete": true
+    },
+    {
+      "event": "before-context",
+      "pid": 33033,
+      "code": "WMS",
+      "tags": [],
+      "entries": [
+        [
+          "vibe-design",
+          "vibe-workbench"
+        ],
+        [
+          "vibe-detailed-design",
+          "vibe-workbench"
+        ],
+        [
+          "vibe-development",
+          "vibe-workbench"
+        ],
+        [
+          "vibe-requirement",
+          "vibe-workbench"
+        ],
+        [
+          "vibe-testing",
+          "vibe-workbench"
+        ]
+      ],
+      "verified": [
+        "vibe-design",
+        "vibe-detailed-design",
+        "vibe-development",
+        "vibe-requirement",
+        "vibe-testing"
+      ],
+      "complete": true
+    },
+    {
+      "event": "after-context",
+      "pid": 33033,
+      "code": "WMS",
+      "tags": [
+        "VB3-WMS-21d4656d"
+      ],
+      "ok": true,
+      "kind": "tool",
+      "role": "tool",
+      "provider": "vibe-workbench",
+      "source": "vibe-run-c8d4db8e-cf8a-4e6e-a297-676ff290b6e6",
+      "runId": "54d60ec6-25b0-4e35-b4f1-84bb56c615c5",
+      "version": "1.0.2",
+      "sha256": "025e722aae9f561276c7749b3c71b372fa238d4f29a0b1fc15d241a165b20ef8",
+      "steps": [
+        "system-prompt",
+        "user",
+        "runtime-context",
+        "skill-catalog",
+        "time-context",
+        "model",
+        "tool"
+      ]
+    },
+    {
+      "event": "after-context",
+      "pid": 33033,
+      "code": "MES",
+      "tags": [
+        "VB3-MES-ea760ca3"
+      ],
+      "ok": true,
+      "kind": "tool",
+      "role": "tool",
+      "provider": "vibe-workbench",
+      "source": "vibe-run-7cb2d6a3-2a46-4f3b-bee4-44b2945c0c03",
+      "runId": "2490e0b5-6fce-4790-9fef-c9bd35de9967",
+      "version": "1.0.1",
+      "sha256": "38a6eb3cfcf064273cb598211c2a9967d8a1d38db04d3a2238f945f2ebb70992",
+      "steps": [
+        "system-prompt",
+        "user",
+        "runtime-context",
+        "skill-catalog",
+        "time-context",
+        "model",
+        "tool"
+      ]
+    }
+  ]
+}

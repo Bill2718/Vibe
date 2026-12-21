@@ -38,12 +38,20 @@ function request(path, data, host='vibe.example.com') {
     req.end(data && JSON.stringify(data))
   })
 }
-for(let i=0;i<60;i++){
-  const health=await request('/vibe/api/health').catch(()=>null)
-  if(health?.status===200 && JSON.parse(health.body).ok) break
-  if(i===59) throw Error('health check failed')
+// The AMD64 image may be running under emulation. Use a bounded readiness
+// check and log the real cold start, without printing response bodies.
+const started=Date.now()
+let last='not connected'
+while(true){
+  try {
+    const health=await request('/vibe/api/health')
+    last='HTTP '+health.status
+    if(health.status===200 && JSON.parse(health.body).ok) break
+  } catch (error) { last=error.code || error.name }
+  if(Date.now()-started>=180000) throw Error('health check failed after 180s: '+last)
   await sleep(1000)
 }
+console.log('API ready after '+(Date.now()-started)+' ms of probes')
 const page=await request('/vibe/')
 assert.equal(page.status,200)
 assert.match(page.headers.server,/nginx/)

@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Readable } from 'node:stream'
 import { connection, serviceUrl } from '../plugin/connection.mjs'
+import { installAnalysisBridge } from '../plugin/requirement.mjs'
 
 assert.equal(serviceUrl(' https://VIBE.example.org:443/vibe/ ').origin, 'https://vibe.example.org')
 assert.equal(serviceUrl('http://vibe.example.org/vibe/').origin, 'http://vibe.example.org')
@@ -24,6 +25,23 @@ for (const bad of [
 ])
   assert.throws(() => serviceUrl(bad))
 const home = realpathSync(mkdtempSync(join(tmpdir(), 'vibe-connection-')))
+if (process.platform !== 'win32') {
+  let dispose
+  const warn = console.warn
+  const messages = []
+  try {
+    console.warn = (...args) => messages.push(args.join(' '))
+    installAnalysisBridge({ effect: fn => { dispose = fn() } }, join(home, 'x'.repeat(128)))
+    await new Promise(resolve => setImmediate(resolve))
+    assert.equal(messages.length, 1)
+    assert.match(messages[0], /同机方案助手/)
+    assert.ok(!messages[0].includes(home))
+  } finally {
+    console.warn = warn
+    dispose?.()
+  }
+  console.log('PASS oversized optional local socket does not terminate the workbench')
+}
 const cwd = process.cwd()
 let protocol = 4, valid = false,
   changes = 0
@@ -84,7 +102,7 @@ try {
   const inject = async (name) => (await import('../plugin/host.mjs?' + name)).inject.sort()
   assert.deepEqual(await inject('default'), ['llm', 'skills', 'tools', 'webServer'])
   process.env.VIBE_ANALYSIS = '0'
-  assert.deepEqual(await inject('sessions'), ['llm', 'tools', 'webServer'])
+  assert.deepEqual(await inject('sessions'), ['llm', 'skills', 'tools', 'webServer'])
   process.env.VIBE_SESSIONS = '0'
   assert.deepEqual(await inject('off'), ['webServer'])
   console.log(

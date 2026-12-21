@@ -14,7 +14,8 @@
 | [plugin/](plugin/) | 重启对应宿主与服务 | 侧栏进入、同源转发、返回 DSH |
 | [scripts/](scripts/) | 用独立目录和端口复验 | 首次初始化、再次启动和停止 |
 
-`npm ci` 自动执行 `prepare` 构建编辑器。不要直接修改生成的 `web/editor.bundle.*` 或 `web/editor-chunks/`。项目用 npm 安装应用依赖，DSH profile 的插件链接由 pnpm 管理。不要在项目根目录生成第二份包管理器锁文件。
+`npm ci` 自动执行 `prepare` 构建编辑器。
+从源码运行 `npm start` 或 `npm run start:web` 时也会重新构建，复用已有依赖的干净目录无需手工生成文件。不要直接修改生成的 `web/editor.bundle.*` 或 `web/editor-chunks/`。项目用 npm 安装应用依赖，DSH profile 的插件链接由 pnpm 管理。不要在项目根目录生成第二份包管理器锁文件。
 
 ## 测试
 
@@ -26,6 +27,8 @@ npm test
 ```
 
 `npm run check` 运行 TypeScript 和 JavaScript 语法检查。`npm test` 构建编辑器、运行独立测试，然后由 [test.sh](scripts/test.sh) 在临时实例启动 DSH 和 PostgreSQL。需要本机 Google Chrome、空闲的 4680 和 4681 端口，以及足够空间完成 100 MB 文件往返。
+
+`npm run test:analysis` 和 `npm run test:all` 都会执行知识库检查，默认端口为 4797。并行验证时可给其中一组指定独立端口，例如 `VIBE_KNOWLEDGE_PORT=49552 npm run test:analysis`。双入口测试会验证同一端口不能在两个数据目录间混用，长路径测试会验证本机 PostgreSQL 的私有通信目录、重启回读与停止清理。
 
 完整管理回归运行 `npm run test:all`，包括[双入口](tests/entry.mjs)、[恢复](scripts/test-restore.sh)、[并发提交与异常恢复](tests/recovery.mjs)、[千条查询](tests/queries.mjs)和[仓库任务](tests/git-tasks.mjs)。另需 pg_dump、pg_restore 和端口 4895、4910、4911、4831。
 
@@ -66,6 +69,8 @@ node tests/gantt.mjs
 - 发布前和草稿回下载校验后分别核对 main 提交。遇到新提交或校验失败即停止，可能留下未公开草稿。排查后从 main 重新运行，已有草稿占用的序号自动跳过。不会覆盖旧版本，也不会替换稳定版 Latest。
 
 在本地用 `node tests/release-plan.mjs` 检查打包范围，用 `bash tests/release-publish.sh` 模拟发布失败和成功路径。两者都不会访问 GitHub。
+
+在安装依赖的 Git 工作区执行 `npm run package:server` 可生成供研发人员使用的源码 ZIP。执行 `node tests/source-package.mjs` 比对默认产物与当前工作区的文件内容、中文路径、执行权限和摘要。使用自定义输出目录时可将 ZIP 路径作为参数传入。源码包不包含已安装的依赖，解压后执行 `npm ci`。
 
 ## 服务端离线发布
 

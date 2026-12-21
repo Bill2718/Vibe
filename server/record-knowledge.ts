@@ -1,3 +1,5 @@
+import { policy } from './policies.ts'
+import { checkSearch } from './requirement-runs.ts'
 import { randomUUID } from 'node:crypto'
 import type { Router } from 'express'
 import type { PoolClient } from 'pg'
@@ -8,6 +10,8 @@ import { fingerprint } from './receipts.ts'
 
 const sha = z.string().regex(/^[a-f0-9]{40}(?:[a-f0-9]{24})?$/)
 const search = z.strictObject({
+  runId: z.uuid().optional(),
+  sessionId:z.string().max(128).optional(),
   stage: z.enum(['req', 'design', 'devDesign', 'dev', 'test']).default('req'),
   parent: id.optional(),
   sha: sha.optional(),
@@ -66,6 +70,7 @@ const targets = {
   design: ['业务设计', '技术设计', '界面说明', '实施任务', '测试建议'],
 }
 type Basis = {
+  runId?: string
   stage?: keyof typeof targets
   parent?: number
   sha?: string
@@ -79,6 +84,7 @@ type Entry = Basis &
   z.infer<typeof search> & {
     expires: number
     status: 'found' | 'empty' | 'failed'
+    policyRevision: number
     signature: string
   }
 // Keep only short queries and fingerprints until the task expires.
@@ -139,8 +145,10 @@ async function binding(c: PoolClient, b: Basis, revision: number) {
 }
 
 async function run(e: Basis & z.infer<typeof search>) {
-  const { row, upstream, requirement, development, coding } = await transaction(async (c) => {
+  const { row, upstream, requirement, development, coding, snapshot } = await transaction(async (c) => {
     const row = await binding(c, e, e.revision)
+    const snapshot = await policy(c, e.sid, e.stage)
+    if ('policyRevision' in e) check(e.policyRevision === snapshot.revision, '知识策略已变化，请重新检索', 409)
     const read = async (record: number) =>
       (
         await c.query('SELECT revision,review FROM record_knowledge WHERE sid=$1 AND record=$2', [
@@ -187,17 +195,20 @@ async function run(e: Basis & z.infer<typeof search>) {
       check(req, '方案缺少对应需求', 409)
       requirement = await read(req.id)
     }
-    return { row, upstream, requirement, development, coding }
+    return { row, upstream, requirement, development, coding, snapshot }
   })
   let hits: Awaited<ReturnType<typeof retrieve>> = []
   let failed = false
   try {
-    hits = await retrieve(e.sid, row, e.query, e.model)
+    hits = await retrieve(e.sid, row, e.query, e.model, snapshot.config)
   } catch (error) {
     if (!(error instanceof Problem) || error.status < 500 || e.model) throw error
     failed = true
   }
-  await transaction((c) => binding(c, e, e.revision))
+  await transaction(async c => {
+    await binding(c, e, e.revision)
+    check((await policy(c, e.sid, e.stage)).revision === snapshot.revision, '知识策略已变化，请重新检索', 409)
+  })
   const status = failed ? ('failed' as const) : hits.length ? ('found' as const) : ('empty' as const)
   // A parent reference is evidence of a past decision, not proof of a fresh match.
   const compare = (
@@ -243,6 +254,7 @@ async function run(e: Basis & z.infer<typeof search>) {
     requirementPrior,
     developmentPrior,
     codingPrior,
+    policyRevision: snapshot.revision,
     signature: fingerprint([status, hits, prior, requirementPrior, developmentPrior, codingPrior]),
   }
 }
@@ -288,12 +300,16 @@ export function installRecordKnowledge(api: Router) {
   })
   api.post('/systems/:sid/knowledge/search', async (req, res) => {
     const e = { ...search.parse(req.body), sid: id.parse(req.params.sid), uid: res.locals.user.id }
+    if (e.runId || e.sessionId!==undefined) {
+      check(e.runId && e.sessionId && e.stage==='req' && e.model,'需求运行参数无效',400)
+      await checkSearch({sid:e.sid,uid:e.uid,login:res.locals.token},e.runId,e.sessionId,e.requestId,e.num,e.base)
+    }
     check(entries.size < 5000, '检索任务过多，请稍后重试', 429)
     check(e.stage === 'dev' || e.stage === 'test' || !e.sha, '仅开发登记和系统测试需要 Git 提交', 400)
     check(e.stage !== 'req' || !e.parent, '需求检索无需上游版本', 400)
-    const { status, hits, signature, prior, requirementPrior, developmentPrior, codingPrior } = await run(e)
+    const { status, hits, signature, policyRevision, prior, requirementPrior, developmentPrior, codingPrior } = await run(e)
     const ticket = randomUUID()
-    entries.set(ticket, { ...e, status, signature, expires: Date.now() + 30 * 60000 })
+    entries.set(ticket, { ...e, status, signature, policyRevision, expires: Date.now() + 30 * 60000 })
     res.set('Cache-Control', 'no-store').json({
       ticket,
       prior,
@@ -319,6 +335,7 @@ export async function reread(b: Basis, ticket: string, model = false) {
       (e.sha === b.sha || (b.stage === 'test' && !model && !b.sha)) &&
       e.num === b.num &&
       e.base === b.base &&
+      e.runId === b.runId &&
       e.requestId === b.requestId &&
       (!model || e.model),
     '知识参考已过期或不属于本次任务，请重新检索',
@@ -342,7 +359,7 @@ export async function prepareReview(b: Basis, review: z.infer<typeof reviewSchem
     '关联位置不属于当前阶段',
     400,
   )
-  const { hits, status, revision, prior, requirementPrior, developmentPrior, codingPrior } = await reread(
+  const { hits, status, revision, policyRevision, prior, requirementPrior, developmentPrior, codingPrior } = await reread(
     b,
     review.ticket,
     model,
@@ -356,6 +373,7 @@ export async function prepareReview(b: Basis, review: z.infer<typeof reviewSchem
   check(hits.length || review.reason, '请说明未命中或检索失败时继续提交的原因', 400)
   return {
     revision,
+    policyRevision,
     prior,
     requirementPrior,
     developmentPrior,

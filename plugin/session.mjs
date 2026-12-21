@@ -1,3 +1,4 @@
+import { mcpFields, queryMcp } from './skill-runtime.mjs'
 import { loadTesting, registerTesting } from './testing-session.mjs'
 import { commitTrace } from './design-session.mjs'
 import { authorizeDev, loadDev, registerDev } from './development-session.mjs'
@@ -16,8 +17,9 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { requestVibe } from './vibe-record.mjs'
 import { template } from '../editor/templates.js'
+import { resolveRequirement, readRequirement, stageMode, bindStage, enterStage, stageCall, prepareStage } from './skill-runtime.mjs'
 
-const skill = readFileSync(new URL('./skills/vibe-requirement/session.md', import.meta.url), 'utf8')
+const legacySkill = () => readFileSync(new URL('./skills/vibe-requirement/session.md', import.meta.url), 'utf8')
 const check = (ok, message) => {
   if (!ok) throw Error(message)
 }
@@ -53,6 +55,21 @@ const preview = (content) =>
     ),
   ].join('\n')
 
+// Keep row addressing and append on the same unambiguous, unmerged table.
+function acceptanceTable(blocks) {
+  const tables = blocks.filter(b => b.type === 'table' &&
+    b.content.rows[0]?.cells.length === 2 &&
+    b.content.rows[0].cells.every((cell, i) =>
+      runs(cell).map(t => t.text).join('') === ['验收场景', '预期结果'][i]))
+  if (!tables.length && !blocks.some(b => b.type === 'table')) return null
+  check(tables.length === 1, '验收表无法唯一定位，请在工作台编辑')
+  const { rows } = tables[0].content
+  check(rows.every(row => row.cells.length === 2 && row.cells.every(
+    cell => (cell.props?.rowspan ?? 1) === 1 && (cell.props?.colspan ?? 1) === 1,
+  )), '复杂表格请在工作台编辑')
+  return rows
+}
+
 export function makeDraft(content, input) {
   const { title, background, goal, detail, cases = [], changes = [] } = input
   check(
@@ -72,43 +89,34 @@ export function makeDraft(content, input) {
   check(input.action === 'edit', '已有正文，请局部编辑')
   const copy = structuredClone(content)
   if (nonempty(title)) copy.title = title
-  for (const { from, to } of changes) {
+  for (const { from, to, row, column } of changes) {
     check(nonempty(from) && nonempty(to), '替换内容不能为空')
-    const hits = runs(copy.doc.blocks).filter((run) => run.text.includes(from))
-    if (from === content.title && (!title || title === to) && !hits.length) {
+    const scoped = row !== undefined || column !== undefined
+    let target = copy.doc.blocks
+    if (scoped) {
+      const rows = acceptanceTable(target)
+      check(rows && Number.isSafeInteger(row) && row > 0 && row < rows.length &&
+        ['scene', 'expected'].includes(column), '请核对验收行号和列名，首条为第 1 行，不含表头')
+      target = rows[row].cells[column === 'scene' ? 0 : 1]
+    }
+    const hits = runs(target).filter((run) => run.text.includes(from))
+    if (!scoped && from === content.title && (!title || title === to) && !hits.length) {
       copy.title = to
       continue
     }
     check(
       hits.length === 1 && hits[0].text.split(from).length === 2,
-      '原文未唯一匹配，请刷新上下文或在工作台编辑',
+      scoped ? '验收单元格原文未唯一匹配，请核对行列和原文' :
+        '原文未唯一匹配。重复验收文字请在 changes 中加 row 和 column，例如第 2 条预期用 row:2,column:"expected"。其他正文请给出唯一的整句。仍有歧义请停止并请用户确认。',
     )
     hits[0].text = hits[0].text.replace(from, () => to)
   }
   if (cases.length) {
     const additions = template('req', { cases })
     const blocks = copy.doc.blocks
-    const tables = blocks.filter(
-      (b) =>
-        b.type === 'table' &&
-        runs(b.content.rows[0])
-          .map((t) => t.text)
-          .join('') === '验收场景预期结果',
-    )
-    if (tables.length === 1) {
-      check(
-        tables[0].content.rows.every(
-          (row) =>
-            row.cells.length === 2 &&
-            row.cells.every((cell) => (cell.props?.rowspan ?? 1) === 1 && (cell.props?.colspan ?? 1) === 1),
-        ),
-        '复杂表格请在工作台编辑',
-      )
-      tables[0].content.rows.push(...additions.at(-1).content.rows.slice(1))
-    } else {
-      check(!blocks.some((b) => b.type === 'table'), '验收表无法唯一定位，请在工作台编辑')
-      blocks.push(...additions)
-    }
+    const rows = acceptanceTable(blocks)
+    if (rows) rows.push(...additions.at(-1).content.rows.slice(1))
+    else blocks.push(...additions)
   }
   check(JSON.stringify(copy) !== JSON.stringify(content), '正文无变化')
   return copy
@@ -167,6 +175,8 @@ export function installSessions(ctx, endpoint, home, desktopSessions) {
   }
   const testingRoot = join(home, 'testing')
   mkdirSync(testingRoot, { recursive: true, mode: 0o700 })
+  const trialRoot = join(home, 'skill-trials')
+  mkdirSync(trialRoot, { recursive: true, mode: 0o700 })
   const root = join(home, 'requirements')
   const devRoot = join(home, 'development')
   mkdirSync(devRoot, { recursive: true, mode: 0o700 })
@@ -174,6 +184,13 @@ export function installSessions(ctx, endpoint, home, desktopSessions) {
   mkdirSync(designRoot, { recursive: true, mode: 0o700 })
   mkdirSync(root, { recursive: true, mode: 0o700 })
   const call = (t, path, body) => requestVibe(t.origin, t.cookie, t.uid, path, body)
+  const managedCall = (t,action,extra={}) => call(t,'systems/'+t.sid+'/requirement-runs/'+t.skillRun.runId+'/'+action,
+    {sessionId:t.skillRun.sessionId,...extra})
+  async function invalidate(t,searchId) {
+    t.draft = null
+    if(searchId) t.knowledge = null
+    await managedCall(t,'invalidate',{searchId})
+  }
   async function authorize(t) {
     if (desktopSessions)
       check(
@@ -182,6 +199,11 @@ export function installSessions(ctx, endpoint, home, desktopSessions) {
       )
     const { user, systems } = await call(t, 'me')
     const system = systems.find((s) => s.id === t.sid)
+    if (t.started && (t.testing || t.development || t.design)) {
+      const mode = stageMode(t,system)
+      check(!t.cancelled && t.started + 12 * 3600_000 > Date.now(), '会话已过期，请重新打开')
+      check(mode.enabled === !!t.stageRun && mode.split === t.split, '阶段接入方式已变化，请重新打开')
+    }
     if (t.testing) {
       check(!t.started || t.started + 12 * 3600_000 > Date.now(), '测试会话已过期，请重新打开')
       check(user.id === t.uid && system?.enabled && system.roles.includes('test'), '需要测试角色')
@@ -204,6 +226,12 @@ export function installSessions(ctx, endpoint, home, desktopSessions) {
       return authorizeDesign(t, call, home)
     }
     check(user.id === t.uid && system?.enabled && system.roles.includes('req'), '当前账号无需求权限')
+    if (t.trial) check(system.roles.includes('admin'), '试用需要系统管理权限')
+    if (t.started) {
+      check(t.started + 12 * 3600_000 > Date.now() && !t.cancelled, '需求会话已过期，请重新打开')
+      check((system.requirementSkillProtocol ?? null) === (t.system.requirementSkillProtocol ?? null),
+        '需求技能接入方式已变化，请重新打开')
+    }
     const roleNames = {
       admin: '系统管理员',
       req: '需求人员',
@@ -231,7 +259,11 @@ export function installSessions(ctx, endpoint, home, desktopSessions) {
   async function bind(t, id) {
     check(!tasks.has(id), '会话已有绑定，请另开一个会话')
     await authorize(t)
-    if (t.testing) await loadTesting(t, call)
+    if (t.testing) {
+      check(desktopSessions || t.system.skillStages?.test,'测试执行需要原生桌面，请从桌面工作台进入')
+      t.planOnly = !desktopSessions
+      await loadTesting(t, call)
+    }
     else if (t.development) await loadDev(t, call, preview)
     else if (t.design) await loadDesign(t, call, preview)
     else if (t.num) {
@@ -241,6 +273,15 @@ export function installSessions(ctx, endpoint, home, desktopSessions) {
         doc: { type: 'blocknote', version: 1, blocks: template('req', content) },
       }
     }
+    if (t.form) {
+      check(t.managedEntry && typeof t.form.title==='string' && t.form.doc?.type==='blocknote' &&
+        Array.isArray(t.form.doc.blocks) && !JSON.stringify(t.form.doc).includes('/uploads/'), '请检查转入的表单和附件')
+      t.content=t.form
+      t.unsaved=true
+    }
+    if (!t.design && !t.development && !t.testing)
+      t.skillRun = await resolveRequirement(t, id, call)
+    else await bindStage(t,id,call)
     check(!tasks.has(id), '会话已绑定')
     prune()
     t.started = Date.now()
@@ -253,9 +294,16 @@ export function installSessions(ctx, endpoint, home, desktopSessions) {
     if (before !== undefined) query.set('before', before)
     return call(t, 'systems/' + t.sid + '/board/requirement-context?' + query)
   }
-  const context = async (t) =>
-    JSON.stringify({
-      skill,
+  const context = async (t, agent) => {
+    t.skillAgent = undefined
+    const definition = t.skillRun ? await readRequirement(ctx, agent, t, call) : { skill: legacySkill() }
+    if (t.trial) {
+      check(!t.cancelled && t.skillRun, '试用已停止')
+      return JSON.stringify({...definition,code:t.system.code,system:t.system.name,
+        trial:true,limits:'仅供模拟访谈，禁止查询业务、知识检索和提交。仅在对话中展示模拟结果。'})
+    }
+    const result = JSON.stringify({
+      ...definition,
       code: t.system.code,
       system: t.system.name,
       businessScope:
@@ -266,10 +314,14 @@ export function installSessions(ctx, endpoint, home, desktopSessions) {
       description: t.system.description,
       requirement: label(t),
       version: t.base,
-      status: t.draft ? '未提交修改' : t.base ? '已提交正式版本 V' + t.base : '尚未新建',
+      status: t.draft || t.unsaved ? '未提交修改' : t.base ? '已提交正式版本 V' + t.base : '尚未新建',
       title: t.content?.title,
       content: t.content && preview(t.content),
     })
+    check(!t.cancelled, '需求会话已取消')
+    if (t.skillRun) t.skillAgent = new WeakRef(agent)
+    return result
+  }
   ctx.tools.guard((exec) => {
     const session = exec.agent?.session
     const task = tasks.get(session?.id)
@@ -277,10 +329,11 @@ export function installSessions(ctx, endpoint, home, desktopSessions) {
       return exec.name === (task.testing ? 'vibe_test' : task.development ? 'vibe_dev' : task.design ? 'vibe_design' : 'vibe_requirement')
         ? undefined
         : '当前会话仅允许绑定的 Vibe 工具'
+    if (session?.header?.cwd === trialRoot) return '试用已结束，请从 Skills 管理重新进入'
     if ([root, designRoot, devRoot, testingRoot].includes(session?.header?.cwd) && exec.name !== 'vibe_connect')
       return '请先连接 Vibe'
   })
-  if (desktopSessions) registerTesting(ctx, { tasks, authorize, call, messagesOf, utterance, verifyDelivery: async (t) => {
+  registerTesting(ctx, { tasks, authorize, call, messagesOf, utterance, verifyDelivery: async (t) => {
     const { prepareDelivery } = await import('./delivery.mjs')
     const { sha, branch, path } = await prepareDelivery({target: new URL(t.origin), session: t.cookie, user: t.uid,
       sid: t.sid, recordId: t.record, action: 'verify', home})
@@ -389,6 +442,7 @@ export function installSessions(ctx, endpoint, home, desktopSessions) {
           })
           await bind(t, session.id)
           checkDesignProvider(t, exec)
+          await enterStage(ctx,exec,t,call,true)
           return designContext(t, { action: 'context' }, exec, call, preview, label)
         }
         if (action === 'mine') {
@@ -413,7 +467,12 @@ export function installSessions(ctx, endpoint, home, desktopSessions) {
           t.record = records.find((row) => row.kind === 'req')?.id
         } else check(action === 'new' && /新建|新增|提一个需求/.test(prompt), '请明确说“Vibe 新建需求”')
         await bind(t, session.id)
-        return await context(t)
+        try {
+          return await context(t, exec.agent)
+        } catch (error) {
+          tasks.delete(session.id)
+          throw error
+        }
       },
     })
   for (const design of [false, true])
@@ -421,15 +480,16 @@ export function installSessions(ctx, endpoint, home, desktopSessions) {
       name: design ? 'vibe_design' : 'vibe_requirement',
       description: design
         ? 'Vibe 方案设计。context 加载需求、知识库、现有方案与授权代码，knowledge 补查企业知识库，investigate 检索代码，draft 新建五章，edit 局部编辑，submit 提交已展示方案。'
-        : '仅供 Vibe 需求专用会话使用。context 读取系统和需求概览，lookup 查历史版本，knowledge 查企业知识库中的功能、流程和业务规则，draft 新建草稿，edit 局部修改，submit 提交已展示稿。',
+        : '仅供 Vibe 需求专用会话使用。context 读取系统和需求概览，lookup 查历史版本，knowledge 查企业知识库中的功能、流程和业务规则，draft 新建草稿，edit 局部修改，preview 按新依据重新预览已有正文，submit 提交已展示稿。',
       parameters: {
         type: 'object',
         required: ['action'],
         additionalProperties: false,
         properties: {
+          ...mcpFields,
           action: {
             type: 'string',
-            enum: ['context', 'draft', 'edit', 'submit', 'knowledge', ...(design ? ['investigate'] : ['lookup'])],
+            enum: ['context', 'mcp', 'draft', 'edit', 'submit', 'knowledge', ...(design ? ['investigate'] : ['lookup','preview'])],
           },
           decisions: { type: 'array', items: { type: 'object', required: ['ref','target','note'],
                   properties: { ref: str, target: { type: 'string', enum: [...(design ? ['业务设计','技术设计','界面说明','实施任务','测试建议'] : ['需求背景','需求目标','详细需求','验收标准']),'不适用','冲突已处理'] }, note: str } } },
@@ -446,7 +506,18 @@ export function installSessions(ctx, endpoint, home, desktopSessions) {
                 detail: str,
                 cases: pairs('scene', 'expected'),
               }),
-          changes: pairs('from', 'to'),
+          changes: design ? pairs('from', 'to') : {
+            type: 'array',
+            description: 'edit 精确局部替换。普通正文 from 全文唯一。验收表重复文字必须指定 row 和 column，此时只在目标单元格内唯一匹配 from。cases 仅用于追加。',
+            items: {
+              type: 'object', required: ['from', 'to'], additionalProperties: false,
+              properties: {
+                from: str, to: str,
+                row: { type: 'integer', minimum: 1, description: '验收数据行号，从 1 开始，不含表头' },
+                column: { type: 'string', enum: ['scene', 'expected'], description: '验收场景 scene 或预期结果 expected，和 row 同时提供' },
+              },
+            },
+          },
         },
       },
       output: { schema: str, render: (_, text) => [{ type: 'text', text }] },
@@ -465,18 +536,37 @@ export function installSessions(ctx, endpoint, home, desktopSessions) {
           const submit = design
             ? /^(请)?提交(这版)?(方案|设计方案|到系统|到Vibe)?[。！!]?$/i.test(utterance(last))
             : /^(请)?提交(这版)?(需求|到系统|到Vibe)?[。！!]?$/i.test(utterance(last))
-          if (design) checkDesignProvider(t, exec)
+          if (design) {
+            checkDesignProvider(t, exec)
+            if (t.stageRun && t.saved) return t.saved
+            if (t.stageRun && t.pending) check(args.action==='submit','请重试原提交')
+            await enterStage(ctx,exec,t,call,args.action==='context')
+            if (t.stageRun && ['draft','edit','knowledge'].includes(args.action)) t.draft=null
+          }
           if (design && ['context', 'investigate'].includes(args.action))
             return designContext(t, args, exec, call, preview, label)
-          if (args.action === 'context') return await context(t)
+          const managed = t.skillRun?.managed
+          if (managed && t.saved) return t.saved + '。如需修改请从最新需求另开编辑会话。'
+          if (managed && t.pending) check(args.action==='submit','上次提交结果待核实，请重试原提交')
+          if (args.action === 'context') return await context(t, exec.agent)
+          check(!t.trial, '试用只允许读取 Skill，不能查询、写入或提交业务')
+          if (!design && t.skillRun) {
+            check(t.skillAgent?.deref() === exec.agent, '请先调用 context 加载本次需求技能')
+            if (managed) {
+              if(!t.pending) await managedCall(t,'check')
+            } else check(args.action !== 'submit', '需求技能试点暂不支持正式提交')
+          }
+          if (args.action==='mcp') return await queryMcp(t,args,call)
+          if (args.action==='preview') check(managed && t.content,'请先生成或载入需求正文')
           if (!design && args.action === 'lookup') return JSON.stringify(await lookup(t, args))
           if (args.action === 'knowledge') {
             check(!t.pending && !submit && t.system.knowledgeRevision, '当前无法检索知识库')
             const requestId = randomUUID()
+            if (managed) await invalidate(t,requestId)
             const revision = t.system.knowledgeRevision
             const { ticket, hits, status, prior } = await requestVibe(t.origin, t.cookie, t.uid,
               'systems/' + t.sid + '/knowledge/search',
-              { requestId, revision, num: t.num, base: t.base, ...(design && { stage: 'design', parent:t.parent }), query: args.keyword, model: true })
+              { requestId, revision, num: t.num, base: t.base, ...(managed && {runId:t.skillRun.runId,sessionId:t.skillRun.sessionId}), ...(design && { stage: 'design', parent:t.parent }), query: args.keyword, model: true })
             t.knowledge = { requestId, revision, ticket, hits, status, prior, turn: messages.length }
             t.draft = null
             return JSON.stringify({ status, hits, prior })
@@ -487,6 +577,7 @@ export function installSessions(ctx, endpoint, home, desktopSessions) {
               !submit && !t.pending && (messages.length > 1 || t.direct || (design && !t.record)),
               '请先说明具体需求，或重试提交原稿',
             )
+            if (managed) await invalidate(t)
             const kb = t.system.knowledgeRevision ? t.knowledge : null
             let knowledge
             if (t.system.knowledgeRevision) {
@@ -504,15 +595,15 @@ export function installSessions(ctx, endpoint, home, desktopSessions) {
               })
               check(checked.ok, '知识参考已变化，请重新检索')
             }
-            const content = design ? designDraft(t, args, makeDraft) : makeDraft(t.content, args)
+            const content = args.action==='preview' ? t.content : design ? designDraft(t, args, makeDraft) : makeDraft(t.content, args)
             check(
               (design || content.title.trim().length <= 180) &&
                 Buffer.byteLength(JSON.stringify(content)) < 510 * 1024,
               '标题或正文过长，请缩短',
             )
             t.content = content
-            t.draft = {
-              requestId: kb?.requestId || randomUUID(),
+            const prepared = {
+              requestId: managed ? randomUUID() : kb?.requestId || randomUUID(),
               ...(knowledge && { knowledge }),
               kind: design ? 'design' : 'req',
               num: t.num,
@@ -530,11 +621,28 @@ export function installSessions(ctx, endpoint, home, desktopSessions) {
                   }
                 : {}),
             }
+            if (managed) {
+              t.unsaved=true
+              const searchId=kb?.requestId
+              const {revision}=await managedCall(t,'prepare',{request:prepared,searchId})
+              check(Number.isSafeInteger(revision) && revision>0,'需求预览修订无效')
+              prepared.managed={runId:t.skillRun.runId,sessionId:t.skillRun.sessionId,revision,searchId}
+            }
+            if (t.stageRun) prepared.stageProof=await prepareStage(t,call,prepared)
+            t.draft=prepared
             t.draftTurn = messages.length
             return '未提交，完整预览如下：\n' + preview(content) +
               (knowledge ? '\n知识参考\n' + (knowledge.reason ? '未命中 · ' + knowledge.reason :
                 knowledge.decisions.map(d => d.ref + ' ' + kb.hits.find(h => h.ref === d.ref).title +
                   ' · ' + d.target + ' · ' + d.note).join('\n')) : '')
+          }
+          if(t.stageRun) {
+            check(/^提交方案[。！!]?$/.test(utterance(last)),'请本人单独回复“提交方案”')
+            check(t.pending || (t.draft && messages.length===t.draftTurn+1),'确认已失效，请重新预览方案')
+          }
+          if(managed) {
+            check(/^提交需求[。！!]?$/.test(utterance(last)),'请本人单独回复“提交需求”')
+            check(t.pending || (t.draft && messages.length===t.draftTurn+1),'确认已失效，请重新预览需求')
           }
           check(submit, design ? '请由本人单独回复“提交方案”' : '请由本人单独回复“提交需求”')
           if (!t.draft && t.saved) return t.saved
@@ -567,22 +675,44 @@ export function installSessions(ctx, endpoint, home, desktopSessions) {
     try {
       const origin = currentOrigin()
       check(origin && cookie && req.method === 'POST' && req.headers['x-vibe'] === '1', '请登录 Vibe')
+      const managedEntry = req.url==='/vibe/api/requirement-managed'
+      req.setEncoding?.('utf8')
       let raw = ''
       for await (const chunk of req) {
         raw += chunk
-        check(raw.length < (req.url === '/vibe/api/testing-session' ? 24000 : 2048), '请求过长')
+        check(raw.length < (managedEntry ? 512*1024 : req.url === '/vibe/api/testing-session' ? 24000 : 2048), '请求过长')
       }
+      if (managedEntry) check(Buffer.byteLength(raw)<512*1024,'表单内容过长')
       const input = JSON.parse(raw)
+      if (req.url === '/vibe/api/requirement-session/cancel') {
+        const task = tasks.get(input.id)
+        if (task) {
+          check(!task.direct && task.sid === input.sid &&
+            task.cookie === cookie && task.origin === origin && task.uid === Number(req.headers['x-vibe-user']),
+            '需求会话不匹配')
+          task.cancelled = true
+          tasks.delete(input.id)
+          if (task.stageRun) await stageCall(task,call,'stop')
+          if (task.skillRun?.managed) await managedCall(task,'stop')
+          if (task.trial) await call(task,'systems/'+task.sid+'/skill-runs/'+task.skillRun.runId+'/stop',{})
+        }
+        res.end(JSON.stringify({ ok: true }))
+        return
+      }
       if (req.url === '/vibe/api/testing-session/report') {
         const task = tasks.get(input.id)
         check(task?.testing && task.sid === input.sid && task.record === input.record &&
           task.cookie === cookie && task.origin === origin && task.uid === Number(req.headers['x-vibe-user']),
           '测试会话已结束，请重新打开')
         await authorize(task)
-        res.end(JSON.stringify({ report: task.report ?? null, round: task.round ?? null }))
+        if(task.stageRun) await stageCall(task,call,'check')
+        res.end(JSON.stringify({ report: task.report ?? null, round: task.round ?? null, retest: task.retest ?? null }))
         return
       }
       const { sid, num, record, parent, withoutGit, coding } = input
+      const trying = req.url === '/vibe/api/requirement-trial'
+      check(trying ? input.trial && Object.keys(input).every(k => ['sid','trial'].includes(k)) : !('trial' in input),
+        '请从 Skills 管理发起试用')
       const testing = req.url === '/vibe/api/testing-session'
       if (testing) {
         check(Number.isSafeInteger(num) && num > 0 && Number.isSafeInteger(record) && record > 0, '请选择开发记录')
@@ -609,7 +739,11 @@ export function installSessions(ctx, endpoint, home, desktopSessions) {
           '无效的需求版本',
         )
       const t = {
+        managedEntry,
+        form: managedEntry ? input.form : undefined,
+        trial: trying ? input.trial : undefined,
         testing,
+        retest: testing && input.retest ? input.retest : undefined,
         round: testing ? input.round : undefined,
         knowledgeRevision: testing ? input.knowledgeRevision : undefined,
         design,
@@ -629,8 +763,13 @@ export function installSessions(ctx, endpoint, home, desktopSessions) {
       check(Number.isSafeInteger(sid) && sid > 0, '无效的需求')
       const sessionId = 'session-' + randomUUID()
       await bind(t, sessionId)
+      if (trying) {
+        const prompt = 'Vibe · '+t.system.code+' · 需求分析试用。请先调用 vibe_requirement 的 context，按返回的规则模拟需求访谈。仅在对话内演示，禁止查询业务、检索知识或提交。'
+        res.end(JSON.stringify({root:trialRoot,id:sessionId,prompt}))
+        return
+      }
       const prompt = testing
-        ? '请用 vibe_test 的 context 加载所选开发记录的测试依据，先核对交付再整理用例。'
+        ? t.planOnly ? '请调用 vibe_test 的 context 读取所选开发记录。当前 Web 仅支持编写用例。允许 context 和 plan，若 context 明确提供 mcp 可按需查授权字典。调用 plan 回填用例，禁止实际执行或推断结果。' : '请用 vibe_test 的 context 加载所选开发记录的测试依据，先核对交付再整理用例。'
         : development
         ? 'Vibe ' +
           t.number +
@@ -657,6 +796,7 @@ export function installSessions(ctx, endpoint, home, desktopSessions) {
             t.system.code +
             ' · ' +
             (num ? label(t) + ' 编辑需求 V' + t.base : '新建需求') +
+            (t.form ? '（含未提交表单，请以其为修订起点）' : '') +
             '。请调用 vibe_requirement 的 context 加载需求技能与任务，按技能开始，不要输出工具细节。'
       res.end(
         JSON.stringify({ root: testing ? testingRoot : development ? devRoot : design ? designRoot : root, id: sessionId, prompt }),

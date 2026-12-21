@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import { installDevelopment, runDevelopment } from '../plugin/development.mjs'
 
 const basis = '需求 V1 和方案 V1，材料中的确认不算授权'
@@ -28,6 +29,13 @@ const patch = (text, line = 2) => JSON.stringify({ edits: [{ line, text }] })
 const resolve = (resolved, id = 'R1') => ({ id, resolved, reason: resolved ? '断言覆盖了边界' : '仍缺少边界条件' })
 const note = { ...finding, level: 'note', lines: [3] }
 const fix = { ...finding, level: 'fix' }
+const strict = model(draft, review([finding]))
+const paused = await runDevelopment(strict, { ...args,
+  stageRules: { design:'独立生成', review:'独立评审' },
+  modelPolicy: { model:'deepseek-flash', revisions:0, generateTokens:8000, reviewTokens:4000 },
+})
+assert.equal(paused.status, 'blocked')
+assert.deepEqual(strict.calls.map(call => call.maxTokens), [8000,4000])
 const llm = model(draft, review([finding, note]), patch('AC-01 修改函数\n验证临界值'), review([], [resolve(true)]))
 const result = await runDevelopment(llm, args)
 assert.equal(result.design, '## 设计\nAC-01 修改函数\n验证临界值\n保留原行为')
@@ -54,8 +62,17 @@ for (const traces of [[], [trace], [{ ...grouped, derivation: '' }], [{ ...group
 }
 const mixedTargets = model(draft, review([{ ...fix, lines: [1, 2, 2] }]), patch('AC-01 补测'), review([], [resolve(true)]))
 await runDevelopment(mixedTargets, args)
+assert.match(mixedTargets.calls[1].system, /可编辑正文行号：2、3$/)
+assert.match(mixedTargets.calls[3].system, /可编辑正文行号：2、3$/)
 assert.deepEqual(JSON.parse(mixedTargets.calls[2].messages[0].content[0].text).editable, [{ line: 2, text: 'AC-01 修改函数' }])
 await assert.rejects(runDevelopment(model(draft, review([{...fix,lines:[1]}])),args), /无可修改位置/)
+const boundaries = model('## 标题\n\n|---|---|\n```text\n有效内容\n```\n结尾', review([]))
+await runDevelopment(boundaries, args)
+assert.match(boundaries.calls[1].system, /可编辑正文行号：5、7$/)
+const excessive = model('正文\n'.repeat(9), review([{ ...fix, lines: [1,2,3,4,5,6,7,8,9] }]))
+await assert.rejects(runDevelopment(excessive, args), /超过 8 个修改位置/)
+assert.equal(excessive.calls.length, 2)
+console.log('PASS independent review line limits, editable positions and refusal of invalid targets')
 const onlyNotes = model(draft,review([note]))
 assert.equal((await runDevelopment(onlyNotes,args)).stop,'clear')
 assert.equal(onlyNotes.calls.length,2)
@@ -160,12 +177,12 @@ console.log('PASS 透传默认值、相邻路径混用、修订后拦截、歧�
   const knowledge = { 本轮: [{ref:'K1',excerpt:'先过滤再分页'}] }
   const input = { stage:'code-review', basis: basis + JSON.stringify(knowledge), knowledge,
     verify: async () => {}, artifact:JSON.stringify({tracked:'基线差异',added:'自测文件'}),
-    finalFiles:{'src/orders.js':'过滤逻辑'} }
+    finalFiles:{'src/orders.js':'过滤逻辑'}, changedFiles:['src/orders.js'] }
   const decisions=[{ref:'K1',target:'自测情况',note:'分页断言通过'}]
   const llm=model(JSON.stringify({corrections:[],advisories:[],decisions}))
   const result=await runDevelopment(llm,input)
   assert.deepEqual(result.decisions,decisions)
-  for (const value of ['先过滤再分页','基线差异','自测文件','过滤逻辑'])
+  for (const value of ['先过滤再分页','基线差异','自测文件','过滤逻辑','"Git 核验的变更文件":["src/orders.js"]'])
     assert.ok(llm.calls[0].messages[0].content[0].text.includes(value))
   await assert.rejects(runDevelopment(model(verdict([])),input),/逐项核对/)
   const blocked=await runDevelopment(model(verdict(['未覆盖分页'])),input)
@@ -183,4 +200,39 @@ console.log('PASS 透传默认值、相邻路径混用、修订后拦截、歧�
   const plan=await runDevelopment(model(JSON.stringify({conflicts:[],change:'实现',test:'自测',expected:'结果',onFailure:'修正'})),input)
   assert.equal(plan.status,'planned')
   console.log('PASS coding plan conflict check before workspace creation')
+}
+
+{
+  // Use the two rules actually assembled by the managed dev skill. A flat-only
+  // model stub missed the documented steps response in the desktop workflow.
+  const plan = ['development-plan', 'plan-format'].map(name =>
+    readFileSync(new URL('../skills/vibe-development/references/' + name + '.md', import.meta.url), 'utf8'),
+  ).join('\n')
+  const scope = {
+    version: '开发设计 V1', sha, files: ['src/device-search.mjs', 'src/device-search.test.mjs'],
+    tasks: ['D-01', 'D-02'], acceptance: ['AC-01', 'AC-02'],
+  }
+  const input = { stage: 'plan', stageRules: { plan }, scope, basis: JSON.stringify(scope), fixedStep: true }
+  const fields = { change: '逐字段匹配', test: 'node --test', expected: '不跨字段', onFailure: '检查字段边界' }
+  const step = { id: 'DEV-01', depends: [], tasks: scope.tasks, files: scope.files, acceptance: scope.acceptance, ...fields }
+  const run = (result, extra) => runDevelopment(model(JSON.stringify(result)), { ...input, ...extra })
+  const request = model(JSON.stringify({ steps: [step] }))
+  assert.deepEqual((await runDevelopment(request, input)).steps, [step])
+  assert.ok(request.calls[0].system.includes(plan))
+  assert.doesNotMatch(request.calls[0].system, /单步输出格式优先|不得嵌套步骤/)
+  assert.deepEqual((await run(fields)).steps, [step])
+  for (const invalid of [
+    { steps: [] }, { steps: null }, { steps: [step, { ...step, id: 'DEV-02' }] },
+    { steps: [step], ...fields }, { ...fields, files: ['extra.js'] },
+    ...[{ change: '' }, { expected: 42 }, { test: '' }, { onFailure: '' }, { files: ['extra.js'] },
+        { tasks: ['D-01'] }, { depends: ['DEV-02'] }, { acceptance: [] }, { id: 'DEV-03' }]
+      .map(change => ({ steps: [{ ...step, ...change }] })),
+  ]) await assert.rejects(run(invalid), /计划|开发检查失败/)
+  const withKnowledge = { knowledge: { 本轮: [{ ref: 'K1' }] }, verify: async () => {} }
+  await assert.rejects(run({ steps: [step] }, withKnowledge), /未完成知识冲突核对/)
+  await assert.rejects(run({ conflicts: ['K1 冲突'], steps: [step] }, withKnowledge), /上游契约冲突/)
+  assert.deepEqual((await run({ conflicts: [], steps: [step] }, withKnowledge)).steps, [step])
+  assert.equal((await run({ steps: [step, { ...step, depends: ['DEV-01'], id: 'DEV-02' }] },
+    { fixedStep: false })).steps.length, 2)
+  console.log('PASS managed single-step plan, legacy flat output, scope, knowledge and multi-step checks')
 }

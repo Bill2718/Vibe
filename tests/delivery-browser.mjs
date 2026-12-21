@@ -41,6 +41,7 @@ export async function checkDeliveryBrowser(actor, options) {
     } else {
       await click('核对测试提交')
       await page.getByText('测试端已独立核对提交', { exact: true }).waitFor()
+      await page.getByText('若包含可直接使用的交付文件，请先测试原件，再另行构建作对照。', { exact: true }).waitFor()
       await click('开始测试')
       const parent = page.locator('dialog[open] select[name=parent]')
       await parent.waitFor()

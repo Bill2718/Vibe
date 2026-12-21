@@ -4,6 +4,11 @@ image:
   tag: "" # 留空使用 Chart 的 appVersion
   pullSecret: "" # 同命名空间的 Harbor 拉取凭据，公开项目可留空
 
+# 仅开放管理开关。各系统还需逐阶段启用。
+skillPilots:
+  requirement: false
+  stages: false
+
 ingress:
   host: "" # vibe.example.com，不含协议、路径或端口
   className: "" # 空表示集群默认 IngressClass

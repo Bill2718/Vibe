@@ -4,6 +4,7 @@ WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci --omit=dev --ignore-scripts
 COPY server ./server
+COPY skills ./skills
 COPY web ./web
 COPY editor ./editor
 RUN npm run build:editor && install -d -m 0700 -o node -g node /var/lib/vibe

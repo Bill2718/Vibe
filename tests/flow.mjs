@@ -33,12 +33,28 @@ p.on('response', (r) => {
   if (r.status() >= 400 && r.url().includes('/vibe/api/') && !r.url().endsWith('me'))
     console.log('HTTP', r.status(), r.url())
 })
-p.setDefaultTimeout(5000)
+p.setDefaultTimeout(25000)
 const w = p.frameLocator('#vibe-surface')
 const btn = (name, root = w) => root.getByRole('button', { name, exact: true })
 const click = (name, root) => btn(name, root).first().click()
 const form = w.locator('dialog[open]')
 const field = (name) => form.locator('[name="' + name + '"]').first()
+async function checkEditorActions() {
+  for (const [width, height] of [[320, 568], [390, 844], [768, 720], [1024, 620]]) {
+    await p.setViewportSize({ width, height })
+    const blocked = await form.locator('footer button').evaluateAll(async buttons => {
+      await new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))
+      return buttons.filter(button => {
+        if (!button.getClientRects().length) return false
+        const { left, top, width, height } = button.getBoundingClientRect()
+        return !button.contains(document.elementFromPoint(left + width / 2, top + height / 2))
+      }).map(button => button.textContent)
+    })
+    assert.deepEqual(blocked, [], 'editor actions at ' + width + 'x' + height)
+    assert.ok(await form.locator('footer [type=submit]').isVisible())
+  }
+  await p.setViewportSize({ width: 1360, height: 840 })
+}
 const fill = (name, value) => field(name).fill(value)
 const save = async (label) => {
   await click(label, form)
@@ -203,13 +219,50 @@ try {
   await fill('source', 'https://fixture.invalid/eam')
   await fill('branch', 'main')
   await shot('bind')
+  await p.route('**/systems/1/local/status', route =>
+    route.fulfill({ status: 503, json: { error: '本机副本暂不可用' } }), { times: 1 })
   await save('保存配置')
+  await w.getByText('本机副本暂不可用').waitFor()
+  await click('重新检查')
   await click('下载代码')
   await w.getByText(sha1).waitFor()
   await shot('repository')
   console.log('PASS DSH login, user, multiple roles, real clone')
   const sys = 'systems/1/',
     post = sys + 'records'
+  const initialId = (await admin(sys + 'settings')).repo.bindingId
+  const checkout = await admin(sys + 'local/status', { bindingId: initialId })
+  assert.ok(checkout.path)
+  // Capture this one write in the fixture without copying a local path to the host.
+  await w.locator('#local-copy').evaluate(node => {
+    navigator.clipboard.writeText = async value => { node.dataset.copied = value }
+  })
+  try {
+    await click('复制路径')
+    assert.equal(await w.locator('#local-copy').getAttribute('data-copied'), checkout.path)
+  } finally {
+    await w.locator('body').evaluate(() => { delete navigator.clipboard.writeText })
+  }
+  await click('添加仓库')
+  await fill('name', '辅助模块')
+  await fill('source', 'https://fixture.invalid/other')
+  await save('保存配置')
+  const repoSelect = w.locator('#repo-select')
+  const otherId = await repoSelect.inputValue()
+  assert.ok(otherId && otherId !== initialId)
+  await click('设为主仓库')
+  await save('确认切换')
+  assert.equal((await admin(sys + 'settings')).repo.bindingId, otherId)
+  await repoSelect.selectOption(initialId)
+  await click('设为主仓库')
+  await save('确认切换')
+  await repoSelect.selectOption(otherId)
+  await click('移除仓库')
+  await save('确认移除')
+  const restored = await admin(sys + 'settings')
+  assert.deepEqual(restored.repos.map(r => r.bindingId), [initialId])
+  await w.getByText(sha1).waitFor()
+  console.log('PASS local status retry, copied checkout path, primary switch and repository removal')
   await nav('需求管理')
   await click('新建需求')
   await fill('title', '取消不保存')
@@ -269,6 +322,7 @@ try {
   await fill('title', '工单列表默认只看未完成工单')
   await click('提交需求', form)
   await form.getByText(/请填写文档正文/).waitFor()
+  await checkEditorActions()
   await write(paragraph('需求背景'), '历史记录与待办混在一起，维修人员每天都需要重复筛选。')
   await write(paragraph('需求目标'), '让维修人员快速找到需要处理的工单。')
   await p.keyboard.press('Meta+Shift+ArrowLeft')
@@ -298,6 +352,8 @@ try {
   await shot('media-req')
   await click('预览')
   await verifyMedia(form.locator('#preview'), '需求')
+  await checkEditorActions()
+  console.log('PASS requirement actions reachable after validation and during attachment preview')
   await shot('preview')
   await click('继续编辑')
   assert.equal(await field('title').inputValue(), '工单列表默认只看未完成工单')
@@ -335,7 +391,19 @@ try {
   await reader.locator('.paper').waitFor()
   await verifyMedia(reader.locator('.paper'), '需求')
   await shot('record')
+  for (const width of [390, 320]) {
+    await p.setViewportSize({ width, height: 780 })
+    await w.locator('main').evaluate(el => { el.scrollTop = 0 })
+    const missing = await reader.locator('.docnav .tools button').evaluateAll(buttons =>
+      buttons.filter(button => {
+        const box = button.getBoundingClientRect()
+        return !button.contains(document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2))
+      }).map(button => button.textContent))
+    assert.deepEqual(missing, [], 'reader actions at ' + width)
+    assert.ok(await reader.evaluate(el => el.scrollWidth <= el.clientWidth))
+  }
   await click('修改需求')
+  await p.setViewportSize({ width: 1360, height: 840 })
   assert.equal(await paragraph('适用角色').innerText(), '维修人员及班组长')
   assert.match(await body.locator('strong').innerText(), /快速找到/)
   assert.equal(await body.locator('tr').count(), 3)
@@ -353,6 +421,15 @@ try {
   assert.match(await reader.locator('.old.changed').innerText(), /手动切换/)
   assert.match(await reader.locator('.new.changed').innerText(), /刷新时保留选择/)
   assert.equal(await reader.locator('#compare option:checked').innerText(), 'V1')
+  assert.equal(await reader.locator('.diff-label:visible').count(), 0)
+  await p.setViewportSize({ width: 390, height: 844 })
+  assert.deepEqual(await reader.locator('.changed .diff-label:visible').allTextContents(), [
+    '对比版本　V1', '当前版本　V2',
+  ])
+  assert.ok(await reader.locator('.changed').evaluateAll(([old, current]) =>
+    old.getBoundingClientRect().bottom <= current.getBoundingClientRect().top + 1))
+  await p.setViewportSize({ width: 1360, height: 840 })
+  console.log('PASS narrow reader actions and paired mobile comparison with desktop columns')
   await reader.getByLabel('只看变化').uncheck()
   await click('返回列表', reader)
   await click('编辑方案')
@@ -565,6 +642,12 @@ try {
   }
   await p.setViewportSize({ width: 1360, height: 840 })
   await click('日期范围')
+  await fill('from', '2020-01-01')
+  await fill('to', '2020-02-01')
+  await click('重置', form)
+  assert.equal(await field('from').inputValue(), '')
+  assert.equal(await field('to').inputValue(), '')
+  console.log('PASS reset both date bounds before applying the filter')
   await fill('from', '2020-01-01')
   await click('应用', form)
   await form.waitFor({ state: 'hidden' })

@@ -9,6 +9,7 @@ import { digest } from '../plugin/skills/vibe-development/scripts/execution.mjs'
 mkdirSync(".local", { recursive: true })
 const home = mkdtempSync(join(process.cwd(), '.local/dev-guards-'))
 try {
+  writeFileSync(join(home, 'package.json'), '{"type":"commonjs"}')
   const path = join(home, 'src')
   mkdirSync(path)
   const git = (...args) => execFileSync('git', args, { cwd: path, encoding: 'utf8' }).trim()
@@ -52,9 +53,10 @@ try {
     from: '',
     to: "import {test} from 'node:test'; import {readFileSync} from 'node:fs'; import assert from 'node:assert/strict'; import {n} from './math.js';test('value',()=>assert.equal(n,2));test('scope',()=>assert.throws(()=>readFileSync('private.js')))",
   })
-  await assert.rejects(test(t), /自测失败/)
+  await assert.rejects(test(t), /not ok [0-9]+ - value/)
   await edit(t, { path: files[0], from: 'n=1', to: 'n=2' })
   const r = await test(t)
+  assert.deepEqual(r.changed, files)
   const review = {
     stage: 'code-review',
     status: 'reviewed',

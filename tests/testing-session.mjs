@@ -24,13 +24,16 @@ assert.equal(draft.devId, 5)
 assert.equal(draft.round, 'round')
 assert.deepEqual(draft.cases, args.cases)
 
-if (process.platform === 'darwin') {
-  const cwd = await realpath(await mkdtemp(join(tmpdir(), 'vibe-test-session-')))
+if (process.platform === 'darwin' && !process.argv.includes('--session-only')) {
+  const parent = await realpath(await mkdtemp(join(tmpdir(), 'vibe-test-session-')))
   try {
+    // A parent project's module conventions must not affect this delivery.
+    await writeFile(join(parent, 'package.json'), '{"type":"commonjs"}')
+    const cwd = await mkdtemp(join(parent, 'delivery-'))
     const git = (args) => execFileSync('git', args, { cwd, encoding: 'utf8' }).trim()
     git(['init', '-q'])
     await writeFile(
-      join(cwd, 'orders.test.mjs'),
+      join(cwd, 'orders.test.js'),
       `import { test } from 'node:test'
 import assert from 'node:assert/strict'
 test('check valid case', () => assert.equal(1,1))
@@ -41,18 +44,26 @@ test('capture failure', () => assert.equal(1,2))
     git(['-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', 'commit', '-qm', 'fixture'])
     const sha = git(['rev-parse', 'HEAD'])
     const listed = await executeTesting(cwd, sha)
-    assert.deepEqual(listed.files, ['orders.test.mjs'])
+    assert.deepEqual(listed.files, ['orders.test.js'])
     await assert.rejects(executeTesting(cwd, sha, ['../escape.test.mjs']), /请选择/)
     const run = await executeTesting(cwd, sha, listed.files)
     assert.equal(run.exit, 1)
     assert.equal(run.counts.pass, 1)
     assert.equal(run.counts.fail, 1)
+    await writeFile(join(cwd, 'package.json'), '{"type":"commonjs"}')
+    git(['add', 'package.json'])
+    git(['-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', 'commit', '-qm', 'project module type'])
+    const next = git(['rev-parse', 'HEAD'])
+    const declared = await executeTesting(cwd, next, listed.files)
+    assert.equal(declared.counts.pass, 0)
+    assert.equal(declared.exit, 1)
     await writeFile(join(cwd, 'draft'), 'local')
-    await assert.rejects(executeTesting(cwd, sha), /测试副本/)
+    await assert.rejects(executeTesting(cwd, next), /测试副本/)
   } finally {
-    await rm(cwd, { recursive: true, force: true })
+    await rm(parent, { recursive: true, force: true })
   }
-}
+  console.log('PASS native test execution')
+} else console.log('Native test execution excluded')
 console.log('PASS verified testing evidence and native report validation')
 
 const { createServer } = await import('node:http')

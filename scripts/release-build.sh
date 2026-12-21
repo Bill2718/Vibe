@@ -48,6 +48,8 @@ server_build() (
   touch "$work/verified-dist"
 )
 
+VIBE_PACKAGE_OUT="$work/skill-packs" node scripts/package-skills.mjs
+cp "$work/skill-packs/Vibe-Skills.zip" "$assets/"
 pids=()
 if [[ $DIST == true ]]; then server_build & pids+=("$!"); fi
 if [[ $PLUGIN == true ]]; then plugin_build & pids+=("$!"); fi

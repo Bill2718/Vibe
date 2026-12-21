@@ -1,0 +1,30 @@
+[
+    {
+        "code": "MES",
+        "stage": "design",
+        "num": 2,
+        "version": 6,
+        "sha256": "78fe9d4f3803c2281b5d84dec2e6c80c5474ae56a2a92f21388062a615b150f4",
+        "loaded": true,
+        "result": 5,
+        "business_version": 1,
+        "receipt": true,
+        "test_verdict": null,
+        "custom_marker": true,
+        "unexecuted": 0
+    },
+    {
+        "code": "MES",
+        "stage": "test",
+        "num": 1,
+        "version": 7,
+        "sha256": "e6f5a6e6d5431bfd38d4869c0c769748ae914067eeb5b01a9598de7be4e87cbc",
+        "loaded": true,
+        "result": 6,
+        "business_version": 1,
+        "receipt": true,
+        "test_verdict": "\u672a\u5b8c\u6210",
+        "custom_marker": true,
+        "unexecuted": 5
+    }
+]

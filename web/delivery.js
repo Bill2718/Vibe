@@ -14,7 +14,10 @@ export async function mountDelivery(container, recordId) {
       verified: '测试端已独立核对提交',
       rebound: '仓库已更换，需重新登记开发版本',
     }
-    container.innerHTML = '<h3>代码交付</h3><p>' + esc(labels[delivery.status]) + '</p><p role="status"></p>'
+    container.innerHTML = '<h3>代码交付</h3><p>' + esc(labels[delivery.status]) + '</p>' +
+      (delivery.status === 'verified'
+        ? '<p class="muted">若包含可直接使用的交付文件，请先测试原件，再另行构建作对照。</p>' : '') +
+      '<p role="status"></p>'
     const add = (label, onclick) => {
       const button = document.createElement('button')
       button.type = 'button'

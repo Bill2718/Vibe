@@ -1,0 +1,6 @@
+stage: devDesign
+fields:
+  - 设计范围
+  - 技术设计
+  - 评审结果
+  - 修订记录

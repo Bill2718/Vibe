@@ -1,3 +1,4 @@
+import { policy } from './policies.ts'
 import type { Router } from 'express'
 import type { PoolClient } from 'pg'
 import { readFile } from 'node:fs/promises'
@@ -134,7 +135,7 @@ async function sources(sid: number) {
   }
 }
 
-async function remote(x: Source, search: boolean, signal: AbortSignal, query?: string, resource?: string) {
+async function remote(x: Source, search: boolean, signal: AbortSignal, query?: string, resource?: string, limit = 5) {
   const url = x.origin + '/api/v1/' + (resource ?? 'knowledge-bases/' + x.kb)
   const init: RequestInit & { signal: AbortSignal } = {
     signal,
@@ -142,7 +143,7 @@ async function remote(x: Source, search: boolean, signal: AbortSignal, query?: s
     method: search ? 'POST' : 'GET',
     headers: x.email ? { 'Content-Type': 'application/json' } : { 'X-API-Key': x.key, 'Content-Type': 'application/json' },
     body: search
-      ? JSON.stringify({ query_text: query ?? '知识库连接验证', match_count: query ? 5 : 1 })
+      ? JSON.stringify({ query_text: query ?? '知识库连接验证', match_count: query ? limit : 1 })
       : undefined,
   }
   const target = url + (search ? '/hybrid-search' : '')
@@ -226,17 +227,21 @@ export function installKnowledge(api: Router) {
 
   api.post(base + 'knowledge/ask', async (req, res) => {
     const sid = id.parse(req.params.sid), uid = res.locals.user.id
-    const body = basis.extend({ query: z.string().trim().min(2).max(256) }).strict().parse(req.body)
+    const body = basis.extend({ policyRevision: z.int().nonnegative().optional(), query: z.string().trim().min(2).max(256) }).strict().parse(req.body)
     const read = async (c: PoolClient) => {
       const system = await authorize(c, uid, sid)
       check(system.enabled, '系统已停用', 409)
       const row = await current(c, sid)
       check(row.state === 'active' && row.revision === body.revision, '企业知识库未配置或连接已变更', 409)
-      return row
+      const qa = await policy(c, sid, 'qa')
+      check(qa.config.allowModel, '系统已暂停知识问答', 403)
+      check(body.policyRevision === undefined ? !qa.custom : qa.revision === body.policyRevision,
+        '问答配置已变化，请升级插件并重新打开', 409)
+      return { row, qa }
     }
-    const row = await transaction(read)
-    const hits = await retrieve(sid, row, body.query, true)
-    await transaction(read)
+    const { row, qa } = await transaction(read)
+    const hits = await retrieve(sid, row, body.query, true, qa.config)
+    check((await transaction(read)).qa.revision === qa.revision, '问答配置已变化，请重新打开', 409)
     res.json({ hits })
   })
 
@@ -372,7 +377,9 @@ export async function retrieve(
   row: Awaited<ReturnType<typeof current>>,
   query: string,
   model: boolean,
+  limits: { hits: number; chars: number; allowModel: boolean },
 ) {
+  check(!model || limits.allowModel, '此阶段仅允许人工检索知识，请在编辑器中核对', 403)
   const x = await configuredSource(sid, row)
   check(x, '当前知识库连接不可用，请联系管理员', 503)
   check(!model || x.model, '此库仅允许人工查阅，请在编辑器中核对后提交', 403)
@@ -391,15 +398,15 @@ export async function retrieve(
           chunk_index: z.number().int().nullish(),
         }),
       )
-      .parse(await remote(x, true, signal, query))
+      .parse(await remote(x, true, signal, query, undefined, limits.hits))
     const unique = new Map(hits.filter((h) => h.content.trim()).map((h) => [h.id, h]))
-    return [...unique.values()].slice(0, 5).map((h, i) => ({
+    return [...unique.values()].slice(0, limits.hits).map((h, i) => ({
       ref: 'K' + (i + 1),
       document: h.knowledge_id,
       chunk: h.id,
       position: h.chunk_index,
       title: h.knowledge_title?.slice(0, 180) || '知识文档',
-      excerpt: h.content.slice(0, 600),
+      excerpt: h.content.slice(0, limits.chars).replace(/[\ud800-\udbff]$/, ''),
       digest: createHash('sha256').update(h.content).digest('hex'),
     }))
   } catch (err) {

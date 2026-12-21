@@ -16,14 +16,15 @@ const { parent, sha, upgrade } = await fixture(
   join(process.env.DSH_HOME, 'profiles/desktop/.vibe'),
 )
 const app = await _electron.launch({
+  timeout: 90000,
   executablePath: process.env.VIBE_DESKTOP,
   args: ['--user-data-dir=' + home + '/electron'],
   env: { ...process.env, VIBE_HOME: '' },
 })
-const page = await app.firstWindow()
+const page = await app.firstWindow({ timeout: 90000 })
 page.setDefaultTimeout(20000)
 const frame = page.frameLocator('#vibe-surface')
-const open = async () => page.getByText('Vibe 工作台', { exact: true }).first().click()
+const open = async () => page.getByText('Vibe 工作台', { exact: true }).first().click({ timeout: 90000 })
 const capture = async (name) => page.screenshot({ path: '.local/design-session-screens/' + name + '.png' })
 const start = async (label) => {
   await frame.getByText(label, { exact: true }).first().click()

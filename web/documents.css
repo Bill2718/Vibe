@@ -112,7 +112,7 @@ textarea {
   resize: vertical;
   min-height: 70px;
 }
-fieldset {
+.role-options {
   margin: 0;
   padding: 0;
   border: 0;
@@ -120,17 +120,17 @@ fieldset {
   grid-template-columns: 1fr 1fr;
   gap: 12px;
 }
-legend {
+.role-options legend {
   padding: 0 0 12px;
 }
-fieldset label {
+.role-options label {
   font-weight: 420;
   cursor: pointer;
   padding: 8px 10px;
   background: #f5f8f7;
   border-radius: 6px;
 }
-fieldset label:has(input:checked) {
+.role-options label:has(input:checked) {
   color: var(--accent);
   background: var(--soft);
 }
@@ -308,6 +308,15 @@ footer {
   min-height: 64px;
   justify-content: space-between;
 }
+.docnav > .tools,
+.readhead,
+.readhead > .tools {
+  flex-wrap: wrap;
+  max-width: 100%;
+}
+.docnav > .tools {
+  flex-shrink: 0;
+}
 .breadcrumbs {
   min-width: 0;
 }
@@ -365,6 +374,7 @@ footer {
   color: #222d2d;
   font-size: 23px;
   font-weight: 620;
+  overflow-wrap: anywhere;
 }
 .paper h1 {
   margin: 23px 0 18px;
@@ -532,6 +542,10 @@ footer {
   background: white;
   border-inline: 1px solid #e0e6e5;
   padding: 0 28px;
+  min-width: 0;
+}
+.diff-label {
+  display: none;
 }
 .compare .version {
   min-height: 65px;
@@ -648,6 +662,55 @@ footer {
   .docnav {
     flex-wrap: wrap;
     padding-block: 12px;
+  }
+  .compare .version {
+    flex-wrap: wrap;
+    gap: 6px;
+    padding-block: 10px;
+    overflow-wrap: anywhere;
+  }
+}
+@media (max-width: 720px) {
+  .docnav .breadcrumbs {
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .docnav .tools button {
+    padding-inline: 10px;
+    min-height: 36px;
+  }
+  .paper {
+    padding: 22px 19px 26px;
+  }
+  .dmeta {
+    padding-inline: 12px;
+  }
+  .compare {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .compare > div {
+    padding-inline: 16px;
+  }
+  .compare > .old:not(.version) {
+    margin-top: 16px;
+    border-top: 1px solid var(--line);
+  }
+  .compare > .new:not(.version) {
+    border-bottom: 1px solid var(--line);
+  }
+  .diff-label {
+    display: block;
+    padding-top: 14px;
+    color: var(--sub);
+    font-weight: 600;
+  }
+  .new > .diff-label {
+    color: var(--accent);
+  }
+  .compare .docsection,
+  .compare .diff-body {
+    height: auto;
+    padding-block: 10px 14px;
   }
 }
 @media (prefers-reduced-motion: no-preference) {

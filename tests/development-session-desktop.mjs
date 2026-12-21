@@ -41,16 +41,20 @@ const design = await api(root + '/records', {
 })
 await upgrade()
 const app = await _electron.launch({
+  timeout: 90000,
   executablePath: process.env.VIBE_DESKTOP,
   args: ['--user-data-dir=' + home + '/electron'],
   env: { ...process.env, VIBE_HOME: '' },
 })
-const page = await app.firstWindow()
+const page = await app.firstWindow({ timeout: 90000 })
 page.setDefaultTimeout(20000)
 const frame = page.frameLocator('#vibe-surface')
-const open = async () => page.getByText('Vibe 工作台', { exact: true }).first().click()
+const open = async () => {
+  await page.getByText('Vibe 工作台', { exact: true }).first().click({ timeout: 90000 })
+  await frame.locator('nav,[name=username]').first().waitFor({ state: 'visible', timeout: 90000 })
+}
 const capture = async (name) =>
-  page.screenshot({ path: '.local/development-session-screens/' + name + '.png' })
+  page.screenshot({ path: '.local/development-session-screens/' + name + '.png', timeout: 60000 })
 const start = async (label) => {
   await frame.getByText(label, { exact: true }).first().click()
   await page.locator('#vibe-surface').waitFor({ state: 'detached' })
@@ -105,11 +109,14 @@ try {
   await say('确认开发设计，开始编码和自测', 2)
   await capture('03-tested')
   assert.equal((await versions()).length, 4)
+  const preview = await page.locator('body').innerText()
+  assert.ok(preview.includes('提交代码并登记开发'), '自测或独立审查尚未完成，请核对 03-tested 的反馈')
   await say('提交代码并登记开发', 3)
   await capture('04-receipt')
   const dev = (await versions()).find((r) => r.kind === 'dev')
   assert.equal(dev?.parent, td.id)
   const result = await read(dev)
+  assert.match(result.changes, /Git 核验的变更文件\s+src\/orders\.js、src\/orders\.test\.mjs/)
   const parentDir = join(local, 'development', '1', String(id))
   const cwd = join(parentDir, readdirSync(parentDir)[0])
   const run = (cmd, ...args) =>
@@ -178,8 +185,7 @@ try {
   await capture('06-query')
   console.log('PASS ordinary DSH development query')
 } catch (error) {
-  await capture('failure')
-  console.error((await page.locator('body').innerText()).slice(-450))
+  await capture('failure').catch(() => console.warn('无法保存错误截图'))
   throw error
 } finally {
   const timeout = setTimeout(() => app.process().kill('SIGKILL'), 12000)

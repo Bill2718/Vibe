@@ -1,32 +1,9 @@
-import { executionRules } from './development.mjs'
+import { design, designName, provider, resource } from './skill-provider.mjs'
 import { deepseek } from './deepseek.mjs'
-import { mkdirSync, readFileSync, rmSync } from 'node:fs'
+import { mkdirSync, rmSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { join } from 'node:path'
 
-const name = 'vibe-requirement'
-const designName = 'vibe-design'
-const provider = 'vibe-workbench'
-const resource = (path, skill = name) =>
-  readFileSync(new URL('./skills/' + skill + '/' + path, import.meta.url), 'utf8')
-function bundledSkill(skill) {
-  const [, metadata, content] = resource('SKILL.md', skill).split(/^---$/m)
-  return {
-    content: skill === 'vibe-development' ? content + '\n' + executionRules : content,
-    definition: {
-      name: skill,
-      provider,
-      source: 'bundled',
-      description: metadata.match(/description: (.+)/)[1],
-      invocation: { userInvocable: true, modelInvocable: false },
-      rank: 100,
-      locator: skill,
-    },
-  }
-}
-const requirement = bundledSkill(name)
-const design = bundledSkill(designName)
-const skills = [requirement, design, bundledSkill('vibe-development'), bundledSkill('vibe-testing')]
 const text = { type: 'string' }
 const array = (items) => ({ type: 'array', items })
 const object = (properties) => ({
@@ -89,15 +66,7 @@ async function designResponse(ctx, skill, stage, payload, signal) {
     inspect && !payload.final ? tools : [],
   )
 }
-export function installRequirement(ctx, desktopDir) {
-  ctx.skills.registerProvider(() => ({
-    name: provider,
-    list: async () => skills.map((entry) => entry.definition),
-    get: async ({ locator: key }) => {
-      const entry = skills.find((skill) => skill.definition.locator === key)
-      return entry ? { ...entry.definition, content: entry.content } : undefined
-    },
-  }))
+export function installAnalysisBridge(ctx, desktopDir) {
   // The legacy local analysis bridge uses a Unix-domain socket. Native
   // desktop sessions above remain available on Windows.
   if (!desktopDir || process.platform === 'win32') return
@@ -128,6 +97,11 @@ export function installRequirement(ctx, desktopDir) {
       res.writeHead(502).end()
     }
   })
+  // A long profile path can exceed the OS Unix socket limit. This optional
+  // local form bridge must not terminate the native workbench or its sessions.
+  server.on('error', error => {
+    console.warn('Vibe 同机方案助手无法监听本地套接字，请检查配置目录的长度与权限。', error.code)
+  })
   server.listen(path)
-  ctx.effect(() => () => server.close())
+  ctx.effect(() => () => { if (server.listening) server.close() })
 }

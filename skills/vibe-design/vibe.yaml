@@ -1,0 +1,13 @@
+format: 1
+stage: design
+tool: vibe_design
+actions:
+  new:
+    - prompts/session.md
+  investigate:
+    - references/code-evidence.md
+  draft:
+    - references/composition.md
+  review:
+    - references/verify.md
+template: assets/templates/result.yaml

@@ -75,6 +75,14 @@ try {
     await click('代码仓库')
     await p.getByText(/请打开 DSH 桌面插件/).waitFor()
     assert.equal(await p.getByRole('button', { name: '下载代码' }).count(), 0)
+    assert.equal(await p.getByRole('button', { name: '同步代码' }).count(), 0)
+    const gitRequests = []
+    p.on('request', req => { if (req.url().includes('/local/')) gitRequests.push(req.method()) })
+    await click('查看 DSH 操作步骤')
+    const guide = p.getByRole('dialog', { name: '在桌面插件中继续' })
+    assert.ok((await guide.innerText()).includes(title + ' › 系统管理 › 代码仓库 › 下载代码或同步代码'))
+    await guide.getByRole('button', { name: '知道了' }).click()
+    assert.deepEqual(gitRequests, [])
     await click('添加仓库')
     await dialog.locator('[name=name]').fill('前端')
     await dialog.locator('[name=source]').fill('http://git.internal:8080/team/web.git')
@@ -103,9 +111,27 @@ try {
     await dialog.locator('[type=submit]').click()
     await dialog.waitFor({ state: 'hidden' })
     await click('开发记录')
+    // Switch repositories while the reference document is still loading.
+    let releaseBasis
+    const basis = new Promise(resolve => { releaseBasis = resolve })
+    await p.route('**/board/records/*', async route => {
+      await basis
+      await route.continue()
+    })
+    const loading = p.waitForRequest('**/board/records/*')
     await p.locator('table').getByRole('button', { name: '登记开发', exact: true }).first().click()
-    await dialog.locator('input[name=sha]').fill('b'.repeat(40))
-    await dialog.locator('[name=repository]').selectOption(frontend)
+    await loading
+    try {
+      assert.equal(await dialog.locator('[name=repository]').inputValue(), bindingId)
+      await dialog.locator('input[name=sha]').fill('b'.repeat(40))
+      await dialog.locator('[name=repository]').selectOption(frontend)
+      assert.equal(await dialog.locator('input[name=sha]').inputValue(), '')
+    } finally {
+      releaseBasis()
+    }
+    await dialog.locator('#source h2').first().waitFor()
+    await p.unroute('**/board/records/*')
+    assert.equal(await dialog.locator('[name=repository]').inputValue(), frontend)
     assert.equal(await dialog.locator('input[name=sha]').inputValue(), '')
     await dialog.locator('input[name=sha]').fill('a'.repeat(40))
     await dialog.locator('[name=changes]').fill('浏览器登记验证')

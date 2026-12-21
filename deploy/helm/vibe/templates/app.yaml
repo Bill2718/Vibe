@@ -46,6 +46,10 @@ spec:
           env:
             - name: VIBE_PUBLIC_ORIGIN
               value: {{ printf "https://%s" $host | quote }}
+            - name: VIBE_REQUIREMENT_PILOT
+              value: {{ ternary "1" "0" .Values.skillPilots.requirement | quote }}
+            - name: VIBE_STAGE_PILOT
+              value: {{ ternary "1" "0" .Values.skillPilots.stages | quote }}
             - name: VIBE_TRUST_GATEWAY
               value: "1"
             - name: VIBE_ADMIN_USERNAME

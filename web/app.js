@@ -1,3 +1,4 @@
+import { skillPage, loadSkills, skillActions } from './skills.js'
 import {
   $,
   esc,
@@ -63,6 +64,7 @@ s.expired = () => {
     settings: null,
     accounts: [],
     page: 'req',
+    skillSystem: false,
     filter: null,
     byId: null,
     tab: 'profile',
@@ -118,13 +120,13 @@ function shell() {
  </details>${exit}</div></div></header>
  <main aria-label="${menus[s.page] || '账号管理'}">
  <div id="listing"><div class="context"><div class="frame"><div class="identity">${identity}</div>
- <div id="metrics"></div>${a?.enabled ? button('知识问答', 'knowledgeAsk') : ''}<div id="adminTools"></div></div></div>
+ <div id="metrics"></div>${a?.enabled && s.page !== 'users' ? button('知识问答', 'knowledgeAsk') : ''}<div id="adminTools"></div></div></div>
  <div id="workspace" class="frame"></div></div>
  <div id="reader" hidden></div></main>`
   const current = $('[data-action=nav].active')
   if (current) current.setAttribute('aria-current', 'page')
   if (!a?.enabled) {
-    for (const btn of document.querySelectorAll('nav button:not([data-id=admin])')) {
+    for (const btn of document.querySelectorAll('nav button:not([data-id=admin]):not([data-id=skills])')) {
       btn.disabled = true
       btn.title = '请选择已启用的系统'
     }
@@ -134,6 +136,10 @@ function shell() {
     picker.onchange = (e) => {
       resetTime(s.view === 'gantt' ? 'gantt' : 'results')
       localStorage.setItem(activeKey(), e.target.value)
+      if (s.page === 'skills') {
+        $('#workspace').textContent = '正在读取所选系统的 Skills…'
+        $('.identity p').textContent = ''
+      }
       s.filter = null
       s.tab = 'profile'
       s.refresh().catch(feedback)
@@ -170,12 +176,13 @@ s.refresh = async (saved = '') => {
     const last = Number(localStorage.getItem(activeKey()))
     s.system = s.systems.find((a) => a.id === last) || s.systems[0]
     if (s.system) localStorage.setItem(activeKey(), s.system.id)
-    if (!s.system?.enabled && s.page !== 'users') s.page = 'admin'
+    if (!s.system?.enabled && s.page !== 'users' && s.page !== 'skills') s.page = 'admin'
     const page = s.page
-    const results = page !== 'admin' && page !== 'users' && ['results', 'devDesign'].includes(s.view)
+    const business = !['skills', 'admin', 'users'].includes(page)
+    const results = business && ['results', 'devDesign'].includes(s.view)
     const [calendar, content] = await Promise.all([
-      !results && page !== 'users' && s.system?.enabled ? api(route('schedule')) : null,
-      page === 'users'
+      !results && !['skills', 'users'].includes(page) && s.system?.enabled ? api(route('schedule')) : null,
+      page === 'skills' ? loadSkills() : page === 'users'
         ? api('users')
         : page === 'admin'
           ? can('admin')
@@ -196,7 +203,9 @@ s.refresh = async (saved = '') => {
     s.byId = null
     s.records = results ? content.records : []
     shell()
-    if (page === 'users') {
+    if (page === 'skills') {
+      skillPage(content)
+    } else if (page === 'users') {
       s.accounts = content
       accounts()
     } else if (page === 'admin') {
@@ -230,6 +239,7 @@ s.refresh = async (saved = '') => {
   }
 }
 const actions = {
+  ...skillActions,
   ...settingsActions,
   ...docActions,
   ...scheduleActions,
@@ -240,7 +250,7 @@ const actions = {
     s.expired()
   },
   nav: async (page) => {
-    if (page !== 'admin' && page !== 'users' && !s.system?.enabled) throw new Error('请先选择已启用的系统')
+    if (!['skills', 'admin', 'users'].includes(page) && !s.system?.enabled) throw new Error('请先选择已启用的系统')
     resetTime()
     s.page = page
     s.filter = null
@@ -256,7 +266,11 @@ const actions = {
       if (kb.state !== 'active') throw Error(can('admin') ? '请先在「系统管理 → 企业知识库」绑定知识库' : '请联系管理员配置企业知识库')
       if (!kb.available) throw Error('企业知识库连接不可用，请联系管理员验证连接')
       if (!kb.model) throw Error('该知识库仅限人工查阅，无法使用 DSH 知识问答')
+      const qa = await api(route('policies/qa'))
+      if (!btn.isConnected || sid !== s.system?.id) return
+      if (!qa.config.allowModel) throw Error('本系统已暂停知识问答，请联系系统管理员')
       if (!s.nativeSessions) return desktopGuide('知识问答', '系统工作台')
+      if (!s.policySessions && qa.custom) throw Error('系统已配置知识问答，请升级 Vibe 插件')
       const {root,id,prompt} = await api('knowledge-session',{sid})
       if (!btn.isConnected || sid !== s.system?.id) return
       await new Promise((resolve,reject) => {

@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process'
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 
-export async function fixture(api, root, home) {
+export async function fixture(api, root, home, { editable = false } = {}) {
   const { user } = await api('me')
   const url = 'https://fixture.invalid/work-orders.git'
   const { bindingId } = await api(root + '/manage/bind', { source: url, branch: 'main' })
@@ -17,7 +17,7 @@ export async function fixture(api, root, home) {
   git('remote', 'add', 'origin', url)
   writeFileSync(
     join(path, 'src/orders.js'),
-    "// 工单筛选：菜单默认值\nexport function orchidFilter492(rows, mode = 'all') {\n  return mode === 'all' ? rows : rows.filter(row => row.status === mode)\n}\n// password = SYNTHETIC_REDACT\n",
+    "// 工单筛选：菜单默认值\nexport function orchidFilter492(rows, mode = 'all') {\n  return mode === 'all' ? rows : rows.filter(row => row.status === mode)\n}\n" + (editable ? "" : "// password = SYNTHETIC_REDACT\n"),
   )
   writeFileSync(join(path, 'outside.js'), '// 工单筛选 OUTSIDE_SCOPE')
   git('add', '.')

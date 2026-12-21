@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { chromium } from '@playwright/test'
-import { installRequirement } from '../plugin/requirement.mjs'
+import { installSkills } from '../plugin/skill-provider.mjs'
 import { openWorkbench, client, origin, password } from '../scripts/local-client.mjs'
 
 let provider
-installRequirement({ skills: { registerProvider: (factory) => { provider = factory() } } })
+installSkills({ skills: { registerProvider: (factory) => { provider = factory() } } })
 const entries = await provider.list()
 const meta = entries.find((entry) => entry.name === 'vibe-testing')
 assert.deepEqual(meta.invocation, { userInvocable: true, modelInvocable: false })
@@ -118,8 +118,16 @@ try {
     await inspect.click()
     assert.equal(await adopt.isVisible(), false)
   }
+  const repeated = [...report.cases[0]]
+  repeated[0] = 'TC-04 · 再查'
+  await json.fill(JSON.stringify({ ...report, cases: [...report.cases, repeated] }))
+  await inspect.click()
+  const summary = form.locator('.testing-assistant > [role=status]')
+  assert.match(await summary.textContent(), /3 条测试项 · 通过 2 · 未通过 0 · 阻塞 1 · 未执行 0。2 项与其他项共用/)
   await json.fill(JSON.stringify(report))
   await inspect.click()
+  assert.doesNotMatch(await summary.textContent(), /共用/)
+  assert.match(await summary.textContent(), /合计次数只写在备注/)
   await adopt.click()
   assert.equal(await cells.count(), 10)
   assert.equal(await cells.nth(4).textContent(), '通过')
@@ -155,26 +163,51 @@ try {
   // The host session contract is isolated here. The real tool runs separately in testing-session.mjs.
   await page.route('**/vibe/api/me', async route => {
     const response = await route.fetch()
-    await route.fulfill({ response, headers: {...response.headers(), 'x-vibe-sessions':'1'} })
+    const json = await response.json()
+    const system = json.systems.find(s => s.id === id)
+    system.skillStages = { ...system.skillStages, test: true }
+    await route.fulfill({ response, json, headers: {...response.headers(), 'x-vibe-sessions':'1', 'x-vibe-stages':'1'} })
   })
+  let linkedReport = reports[0].id
   await page.route('**/vibe/api/testing-session/report', async route => {
     const data = route.request().postDataJSON()
     assert.equal(data.record, plan.devId)
     assert.equal(data.id, 'handoff-test')
-    await route.fulfill({json:{report:{draft:report}}})
+    await route.fulfill({json:{report:{draft:report},retest:linkedReport}})
   })
   await page.reload()
   await app.getByLabel('切换系统').selectOption(String(id))
   await app.locator('nav').getByText('系统测试').click()
   await app.locator('table').getByText('登记测试').first().click()
-  await parent.selectOption(String(plan.devId))
+  assert.equal(await parent.inputValue(), String(plan.devId))
   await form.getByText('系统测试助手 · 设计、执行与报告').click()
+  const history = form.getByLabel('参考历史报告')
+  assert.equal(await history.isVisible(), true, '原生复测入口应直接显示历史报告')
+  await history.selectOption(String(reports[0].id))
+  assert.equal(await form.getAttribute('data-dirty'), null, '仅选择历史依据不能阻止启动复测')
   await form.evaluate((_,key)=>sessionStorage.setItem(key,'handoff-test'),'vibe-test-session:1:'+id+':'+plan.devId)
+  linkedReport = null
+  await form.getByText('读取会话报告', {exact:true}).click()
+  await summary.filter({hasText:'历史报告不一致'}).waitFor()
+  assert.equal(await adopt.isVisible(), false)
+  linkedReport = reports[0].id
+  await history.selectOption('')
   await form.getByText('读取会话报告', {exact:true}).click()
   await adopt.click()
+  assert.equal(await history.inputValue(), String(reports[0].id))
+  assert.equal(await history.isDisabled(), true)
   assert.equal(await cells.nth(9).textContent(), '阻塞')
   assert.equal(await form.locator('[name=result]').inputValue(), '未完成')
   assert.ok((await form.locator('#notebook').textContent()).includes(report.environment))
+  await form.getByText('撤销回填', { exact:true }).click()
+  assert.equal(await form.getAttribute('data-dirty'), null, '原样撤销后应可再次发起会话')
+  await form.getByText('读取会话报告', {exact:true}).click()
+  await adopt.click()
+  await form.locator('[name=result]').selectOption({ label:'未通过' })
+  await form.getByText('撤销回填', { exact:true }).click()
+  assert.equal(await form.getAttribute('data-dirty'), '1', '保留另行编辑的报告结论')
+  assert.equal(await form.locator('[name=result]').inputValue(), '未通过')
+  console.log('PASS 证据重复提醒、逐项汇总、原样撤销和手工结论保护')
   console.log('PASS 从同一开发记录读取会话报告、预览并采用')
   assert.deepEqual(errors, [])
   console.log('PASS 测试技能、两种开发依据、历史报告、版本错配、五列回填、保护人工结果、提交回读')

@@ -15,6 +15,15 @@ cleanup(){
   if [[ "$VIBE_HOME" == "$PWD/.local/ai."* ]]; then rm -rf "$VIBE_HOME"; fi
 }
 trap cleanup EXIT
+if [[ ${1:-} == design ]]; then
+  # Only the local form assistant uses the user's desktop Unix socket.
+  # Start the API with an isolated home pointing to this run's own DSH profile.
+  export VIBE_DESKTOP="${VIBE_DESKTOP:-/Applications/DeepSeek Harness.app/Contents/MacOS/DeepSeek Harness}"
+  test -x "$VIBE_DESKTOP"
+  export DSH_HOME="$VIBE_HOME/dsh" VIBE_SERVER_URL="http://127.0.0.1:$VIBE_PORT"
+  ln -s dsh "$VIBE_HOME/.dsh"
+  HOME="$VIBE_HOME" bash scripts/start-web.sh
+fi
 bash scripts/start.sh
 if [[ "${1:-}" == testing ]]; then
   node tests/testing.mjs
@@ -25,6 +34,8 @@ if [[ "${1:-}" == development ]]; then
   exit
 fi
 if [[ "${1:-}" == design ]]; then
+  cp -R "$DSH_HOME/profiles/web" "$DSH_HOME/profiles/desktop"
+  sed -i '' 's/dsh-profile-web/dsh-profile-desktop/' "$DSH_HOME/profiles/desktop/package.json"
   node tests/design-browser.mjs
   exit
 fi

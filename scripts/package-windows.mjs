@@ -45,10 +45,10 @@ function build(work) {
       throw Error('请保留已发布迁移并新增 SQL 文件。检查 ' + path)
   }
   console.log('2/4 收集当前前后端代码与数据库迁移')
-  for (const folder of ['server', 'web']) {
+  for (const folder of ['server', 'web', 'skills']) {
     const dir = join(root, folder)
     for (const file of files(dir)) {
-      if (/^(editor-chunks\/|editor\.bundle\.)/.test(file) || !/^(?:icons\/LICENSE|.+\.(?:m?js|m?ts|sql|css|html|svg|png|jpe?g|woff2?|ico|webp|json))$/i.test(file)) continue
+      if (/^(editor-chunks\/|editor\.bundle\.)/.test(file) || !/^(?:icons\/LICENSE|.+\.(?:m?js|m?ts|sql|md|yaml|css|html|svg|png|jpe?g|woff2?|ico|webp|json))$/i.test(file)) continue
       const dest = join(dist, folder, file)
       mkdirSync(dirname(dest), {recursive:true})
       if (/\.sql$/i.test(file)) writeFileSync(dest, text(join(dir,file)))
@@ -65,11 +65,11 @@ function build(work) {
       minify:true, outdir:join(dist,'web'), entryNames:'editor.bundle', chunkNames:'editor-chunks/[name]-[hash]'})
   }
   console.log('3/4 合并 Linux 运行环境，保留文件权限和链接')
-  run('-cf','runtime.tar','--exclude','dist/server','--exclude','dist/web','@dist.tar.gz')
-  run('-czf','dist.tar.gz','@runtime.tar','dist/server','dist/web')
+  run('-cf','runtime.tar','--exclude','dist/server','--exclude','dist/web','--exclude','dist/skills','@dist.tar.gz')
+  run('-czf','dist.tar.gz','@runtime.tar','dist/server','dist/web','dist/skills')
   // Fail closed if a nonstandard tar ignored the archive import or path filters.
   const content = execFileSync(tar,['-tf','dist.tar.gz'],{cwd:work,encoding:'utf8',maxBuffer:16*1024*1024}).split(/\r?\n/)
-  for (const required of ['dist/runtime/node','dist/node_modules/pg/package.json','dist/server/main.ts','dist/web/index.html','dist/web/editor.bundle.js']) {
+  for (const required of ['dist/runtime/node','dist/node_modules/pg/package.json','dist/server/main.ts','dist/web/index.html','dist/web/editor.bundle.js','dist/skills/vibe-detailed-design/vibe.yaml']) {
     if (content.filter(entry => entry === required).length !== 1) throw Error('请检查系统 tar 版本或缺失文件 ' + required)
   }
   const tag = 'local-' + new Date().toISOString().replace(/\D/g,'')

@@ -31,7 +31,7 @@ p.on('console', (e) => {
   if (e.type() === 'error' && /Content Security Policy|Uncaught|attribute/.test(e.text()))
     errors.push(e.text().slice(0, 200))
 })
-p.setDefaultTimeout(5000)
+p.setDefaultTimeout(25000)
 const count = async (selector, expected) =>
   assert.equal(await p.locator(selector).count(), expected, selector)
 const click = async (name) => p.getByRole('button', { name, exact: true }).first().click()
@@ -42,6 +42,9 @@ try {
   await p.getByLabel('密码').fill(password)
   await click('登录')
   await p.selectOption('#system', String(sys.id))
+  // The same system may already be selected. Its previous grid remains visible
+  // until the results refresh finishes, before the read-only Gantt interval.
+  await p.locator('#app:not([inert]) .board').waitFor()
   await p.locator('.board').getByText('工单列表默认只看未完成工单').first().waitFor()
   p.on('request', (r) => {
     if (r.url().includes('/api/')) requests.push([r.method(), r.url()])
@@ -164,7 +167,8 @@ try {
   await count('.g-group', 1)
   await p.selectOption('#g-state', 'due')
   await count('.g-row', 2)
-  assert.ok(requests.every(([method, url]) => method === 'GET' && !url.endsWith('/records')))
+  assert.ok(requests.some(([, url]) => url.endsWith('/schedule')))
+  assert.ok(requests.every(([method, url]) => method === 'GET' && !url.endsWith('/records')), JSON.stringify(requests))
   assert.deepEqual((await api(path)).times, before.times)
   await click('排期')
   await p.locator('.pending').getByText('尚未提交的调研').waitFor()

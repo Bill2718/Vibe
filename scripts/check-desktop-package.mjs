@@ -28,7 +28,15 @@ try {
   assert.match(readFileSync(lock, 'utf8'), /1\.2\.3/)
   assert.equal(realpathSync(join(home, 'node_modules/@vibe/workbench')), realpathSync(join(cwd, 'plugin')))
   assert.ok(!existsSync(join(cwd, 'plugin', 'vendor', 'ua')))
-  for (const skill of ['design', 'development', 'requirement', 'testing']) {
+  const { installSkills } = await import('./plugin/skill-provider.mjs')
+  let provider
+  installSkills({skills: {registerProvider: factory => { provider = factory() }}})
+  const entries = await provider.list()
+  assert.equal(entries.length, 5)
+  for (const skill of ['design', 'detailed-design', 'development', 'requirement', 'testing']) {
+    const entry = entries.find(e => e.name === 'vibe-' + skill)
+    assert.equal(entry?.provider, 'vibe-workbench')
+    assert.ok((await provider.get(entry)).content.trim())
     assert.ok(existsSync(join(cwd, 'plugin', 'skills', 'vibe-' + skill, 'SKILL.md')))
   }
   assert.ok(existsSync(join(cwd, 'docs', 'guide', 'enterprise-knowledge.md')))

@@ -1,3 +1,9 @@
+import { installTrials, cleanTrials } from './skill-runs.ts'
+import { installRequirements } from './requirement-runs.ts'
+import { installMcp } from './mcp.ts'
+import { installPolicies } from './policies.ts'
+import {installStages} from './stage-runs.ts'
+import { installSkills, pilot, stagePilot } from './skills.ts'
 import { installDelivery } from './delivery.ts'
 import { installRecordKnowledge } from './record-knowledge.ts'
 import { installKnowledge } from './knowledge.ts'
@@ -70,7 +76,8 @@ if (process.env.VIBE_TRUST_GATEWAY === '1') app.set('trust proxy', 1)
 app.use((req, res, next) => {
   const upload =
     req.is('application/octet-stream') &&
-    /^\/vibe\/api\/systems\/\d+\/uploads\/(req|design|devDesign|test)$/.test(req.path)
+    (/^\/vibe\/api\/systems\/\d+\/uploads\/(req|design|devDesign|test)$/.test(req.path) ||
+      /^\/vibe\/api\/(?:systems\/\d+\/)?skills\/import(?:\/(?:req|design|devDesign|dev|test))?$/.test(req.path))
   if (
     !origins.some((url) => url.host === req.headers.host) ||
     (!['GET', 'HEAD'].includes(req.method) &&
@@ -152,6 +159,17 @@ api.use(async (req, res, next) => {
   res.locals.user = user
   next()
 })
+installPolicies(api)
+installMcp(api)
+installSkills(api)
+installTrials(api)
+installRequirements(api)
+installStages(api)
+await cleanTrials()
+const trialCleanup = setInterval(() => {
+  cleanTrials().catch(() => console.error('Skill trial cleanup failed'))
+}, 60_000)
+trialCleanup.unref()
 installDelivery(api)
 installReceipts(api)
 installKnowledge(api)
@@ -177,12 +195,17 @@ api.get('/me', async (req, res) => {
     (SELECT revision FROM system_changes WHERE sid=s.id) AS revision,
     (SELECT CASE WHEN state='active' THEN revision END FROM knowledge_bindings WHERE sid=s.id
        ORDER BY revision DESC LIMIT 1) AS "knowledgeRevision",
-    s.repo FROM systems s
+    (SELECT json_object_agg(stage,revision) FROM skill_stage_settings WHERE sid=s.id AND enabled) AS "skillStages",
+    COALESCE((SELECT max(revision) FROM ai_policies WHERE sid=s.id AND stage='qa'),0) AS "qaPolicyRevision",
+    s.managed_req,s.repo FROM systems s
     JOIN users u ON u.id=$1 AND u.enabled LEFT JOIN members m ON s.id=m.sid AND m.uid=u.id
     WHERE u.root OR (m.uid IS NOT NULL AND (s.enabled OR 'admin'=ANY(m.roles))) ORDER BY s.id`,
     [user.id],
   )
   for (const system of systems) {
+    if(pilot && system.managed_req) system.requirementSkillProtocol=2
+    delete system.managed_req
+    if (!stagePilot || !system.skillStages) delete system.skillStages
     system.repos = publicRepos(system.repo)
     system.repo = system.repos[0] ?? null
   }
@@ -486,10 +509,12 @@ const errors: express.ErrorRequestHandler = (err, _req, res, _next) => {
   res.status(500).json({ error: '服务异常，请稍后重试' })
 }
 app.use(errors)
-const server = app.listen(port, process.env.VIBE_BIND || '127.0.0.1', () =>
-  console.log('Vibe management API listening', port),
-)
+// Express 5 also calls a listen callback on bind failure. Only announce an
+// actual listening socket, so a different process cannot satisfy our startup.
+const server = app.listen(port, process.env.VIBE_BIND || '127.0.0.1')
+server.once('listening', () => console.log('Vibe management API listening', port))
 process.on('SIGTERM', () => {
+  clearInterval(trialCleanup)
   server.close(() => void db.end())
   server.closeIdleConnections()
 })

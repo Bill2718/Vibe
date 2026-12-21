@@ -67,7 +67,16 @@ try {
   process.env.VIBE_SESSIONS='1'
   process.env.VIBE_ANALYSIS='0'
   const {apply}=await import('../plugin/host.mjs')
-  await apply({effect(fn){effects.push(fn())},webServer:{register(options){handler=options.handler}},tools:{register(tool){tools.set(tool.name,tool)},guard(guard){guards.push(guard)}}})
+  let provider
+  await apply({
+    effect(fn) { effects.push(fn()) },
+    skills: { registerProvider(factory) { provider = factory() } },
+    webServer: { register(options) { handler = options.handler } },
+    tools: { register(tool) { tools.set(tool.name, tool) }, guard(guard) { guards.push(guard) } },
+  })
+  assert.deepEqual((await provider.list()).map(item => item.name), [
+    'vibe-requirement', 'vibe-design', 'vibe-detailed-design', 'vibe-development', 'vibe-testing',
+  ])
   browser=await chromium.launch({channel:'chrome'})
   const page=await browser.newPage({viewport:{width:1400,height:900}})
   page.setDefaultTimeout(12000)
@@ -87,6 +96,12 @@ try {
     await frame.getByText(message,{exact:false}).waitFor()
     assert.equal(await page.evaluate(()=>window.opened.length),0)
   }
+  const policy = await admin(base + 'policies/qa')
+  const paused = await admin(base + 'policies/qa', { revision: policy.revision, config: { ...policy.config, allowModel: false } })
+  await askButton.click()
+  await frame.getByText('本系统已暂停知识问答', { exact: false }).waitFor()
+  assert.equal(await page.evaluate(() => window.opened.length), 0)
+  await admin(base + 'policies/qa', { revision: paused.revision, config: null })
   await askButton.click()
   await page.waitForFunction(()=>window.opened.length===1)
   const opened=await page.evaluate(()=>window.opened[0])
@@ -113,6 +128,36 @@ try {
   await admin(base+'manage/member',{uid,roles:[]})
   await assert.rejects(execute('工单下达'),/系统访问权限/)
   await admin(base+'manage/member',{uid,roles:['test']})
+  const editor = await browser.newPage({ viewport: { width: 390, height: 844 } })
+  await editor.goto(origin + '/vibe/')
+  await editor.getByLabel('账号').fill('admin')
+  await editor.getByLabel('密码').fill(password)
+  await editor.getByRole('button', { name:'登录', exact:true }).click()
+  await editor.locator('#system').selectOption(String(sid))
+  await editor.getByRole('button', { name:'需求管理', exact:true }).click()
+  await editor.getByRole('button', { name:'新建需求', exact:true }).click()
+  const form = editor.locator('dialog[open]')
+  await form.locator('[name=title]').fill('工单物料检查')
+  const search = form.getByLabel('知识关键词')
+  await search.fill('工单下达')
+  await form.getByRole('button', { name:'检索知识库' }).click()
+  const hit = form.locator('.kb-hit').first()
+  await hit.waitFor()
+  await form.getByRole('button', { name:'提交需求' }).click()
+  const error = form.locator('footer .error')
+  await error.getByText(/逐条核对/).waitFor()
+  await hit.locator('select').selectOption({ label:'验收标准' })
+  assert.match(await error.innerText(), /逐条核对/)
+  await hit.locator('input').fill('下达前逐项核对物料')
+  assert.equal(await error.innerText(), '')
+  assert.match(await form.locator('#req-knowledge summary').first().innerText(), /已填写 1\/1/)
+  await hit.locator('input').fill(' ')
+  assert.match(await form.locator('#req-knowledge summary').first().innerText(), /已填写 0\/1/)
+  await search.fill('材料')
+  assert.equal(await form.locator('.kb-hit').count(), 0)
+  assert.match(await form.locator('#req-knowledge summary').first().innerText(), /待检索/)
+  await editor.close()
+  console.log('PASS reference progress, incomplete review stays blocked, stale message clears on completion and query reset')
   await admin(base+'manage/knowledge-unbind',{revision})
   await assert.rejects(execute('工单下达'),/配置企业知识库/)
   console.log('PASS browser knowledge QA native bridge, real API, same session follow-up, source, empty, error, guard isolation, revoke and unbind')

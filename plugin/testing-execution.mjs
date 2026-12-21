@@ -1,4 +1,4 @@
-import { desktopNode } from './desktop-node.mjs'
+import { ancestorPackageBoundary, desktopNode } from './desktop-node.mjs'
 import { execFile } from 'node:child_process'
 import { realpath, lstat } from 'node:fs/promises'
 import { promisify } from 'node:util'
@@ -52,7 +52,8 @@ export async function executeTesting(cwd, sha, selected, signal) {
     '))' +
     '(deny file-read-data (subpath ' +
     JSON.stringify(join(cwd, '.git')) +
-    '))'
+    '))' +
+    ancestorPackageBoundary(cwd)
   let output, exit
   try {
     const result = await run(

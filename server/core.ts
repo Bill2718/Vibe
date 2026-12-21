@@ -4,13 +4,14 @@ import { promisify } from 'node:util'
 import { readFile, readdir, writeFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import { z } from 'zod'
+import { localSocket } from './local-postgres.ts'
 
 export const analysisEnabled = (process.env.VIBE_ANALYSIS ?? '1') === '1'
 export const home = resolve(process.env.VIBE_HOME || '.local')
 export const db = new pg.Pool(
   process.env.VIBE_DATABASE_URL
     ? { connectionString: process.env.VIBE_DATABASE_URL }
-    : { host: resolve(home, 'socket'), user: 'vibe', database: 'vibe', port: 56710 },
+    : { host: localSocket(home), user: 'vibe', database: 'vibe', port: 56710 },
 )
 export const username = z
   .string()
@@ -69,7 +70,10 @@ export async function setup() {
       await c.query(sql)
       await c.query('INSERT INTO schema_migrations(name,checksum) VALUES($1,$2)', [name, checksum])
     }
-    if ((await c.query('SELECT 1 FROM users LIMIT 1')).rowCount) return
+    const existing = (await c.query('SELECT 1 FROM users LIMIT 1')).rowCount
+    const { seedSkills } = await import('./skills.ts')
+    await seedSkills(c, !existing)
+    if (existing) return
     const login = process.env.VIBE_ADMIN_USERNAME ?? 'admin'
     if (!username.safeParse(login).success || login !== login.trim())
       throw new Error('Invalid VIBE_ADMIN_USERNAME (expected 2-40 letters, digits, dots, underscores or hyphens)')

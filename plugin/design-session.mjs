@@ -261,7 +261,7 @@ export async function designContext(t, args, exec, call, preview, label) {
   }
   t.loaded = true
   return JSON.stringify({
-    skill,
+    ...(t.stageContext ?? {skill}),
     system: t.system.name,
     description: t.system.description,
     number: label(t),

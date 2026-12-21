@@ -43,4 +43,4 @@
 VIBE_TEST_KB_FILE=/absolute/path/to/test-sources.json VIBE_TEST_KB_SOURCE='运维制度 A' npm run test:knowledge -- design-live
 ```
 
-测试创建临时数据库、DSH 配置和 Git 仓库。需求 V1 由 Chrome 与真实模型生成，插件工具追加撤权场景形成需求 V2。桌面 DSH 读取两份制度与已提交的筛选函数，展示方案后测试脚本模拟用户明确提交。检查五章、上游版本、引用、实际 SHA 与授权文件范围。测试仓库的 HTTPS 地址用作隔离绑定标识，不验证远端凭据或下载。
+测试创建临时数据库、DSH 配置和 Git 仓库。需求 V1 经 DSH 桌面原生会话与真实模型访谈生成并确认，Chrome 独立回读来源。插件工具追加撤权场景形成需求 V2。桌面 DSH 读取两份制度与已提交的筛选函数，展示方案后测试脚本模拟用户明确提交。检查五章、上游版本、引用、实际 SHA 与授权文件范围。测试仓库的 HTTPS 地址用作隔离绑定标识，不验证远端凭据或下载。

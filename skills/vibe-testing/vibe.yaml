@@ -1,0 +1,12 @@
+format: 1
+stage: test
+tool: vibe_test
+actions:
+  new:
+    - prompts/session.md
+  retest:
+    - prompts/session.md
+    - prompts/retest.md
+  report:
+    - prompts/report.md
+template: assets/templates/result.yaml

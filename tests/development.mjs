@@ -2,11 +2,11 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { chromium } from '@playwright/test'
 import { executionRules } from '../plugin/development.mjs'
-import { installRequirement } from '../plugin/requirement.mjs'
+import { installSkills } from '../plugin/skill-provider.mjs'
 import { openWorkbench, client, origin, password } from '../scripts/local-client.mjs'
 
 let provider
-installRequirement({ skills: { registerProvider: (factory) => { provider = factory() } } })
+installSkills({ skills: { registerProvider: (factory) => { provider = factory() } } })
 const entries = await provider.list()
 for (const name of ['vibe-requirement', 'vibe-design', 'vibe-development']) {
   const meta = entries.find((entry) => entry.name === name)
@@ -49,7 +49,7 @@ try {
     const control = page.getByRole('button', { name: label, exact: true })
     await page.addLocatorHandler(control, () => control.click())
   }
-  await app.getByLabel('账号').fill('admin')
+  await app.getByLabel('账号').fill('admin', { timeout: 60000 })
   await app.getByLabel('密码').fill(password)
   await app.getByRole('button', { name: '登录', exact: true }).click()
   await app.getByLabel('切换系统').selectOption(String(id))

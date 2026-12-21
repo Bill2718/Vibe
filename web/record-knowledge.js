@@ -50,7 +50,7 @@ export function knowledgeSummary(review, kind) {
   const status = { found: '已核对', empty: '未命中', failed: '检索失败 · 人工例外' }[review.status]
   return (
     '<section class="req-knowledge"><strong>知识参考 · ' +
-    status +
+    status + (review.policyRevision == null ? '' : ' · 配置 R' + review.policyRevision) +
     '</strong>' +
     historyOf(review, kind) +
     (review.references || review.decisions)
@@ -156,8 +156,39 @@ export function mountKnowledge(form, num, getBase, kind) {
         ? [commit(), ...['changes', 'self', 'notes'].map((name) => form.elements.namedItem(name).value)]
         : form.editor.read(),
     ])
+  const reviewError = '请检索并逐条核对知识参考，填写关联位置和处理意见'
+  const changedError = '核对后正文有修改，请重新检索或更新知识参考处理意见'
+  const caseError = '请填写关联测试项的编号，如 TC-01、TC-02'
+  const invalidCases = (d) => d.cases && (!d.cases.length || d.cases.some((id) => !/^TC-[0-9]{1,6}$/.test(id)))
+  function readDecisions() {
+    const decisions = [...results.querySelectorAll('.kb-hit')].map((node, i) => ({
+      ref: last.hits[i].ref,
+      target: $('select', node).value,
+      note: $('input', node).value.trim(),
+      ...(testing &&
+        $('select', node).value === '测试项' && {
+          cases: $('.tc-links', node)
+            .value.trim()
+            .split(/[、,，\s]+/)
+            .filter(Boolean),
+        }),
+    }))
+    const reason = decisions.length ? undefined : $('input', results).value.trim()
+    return { decisions, reason }
+  }
+  function updateProgress() {
+    if (!last || last.hash !== commit() || last.base !== getBase()) return
+    const { decisions, reason } = readDecisions()
+    const count = decisions.filter((d) => d.target && d.note && !invalidCases(d)).length
+    if (decisions.length)
+      status.textContent = '知识参考 · 命中 ' + decisions.length + ' 条 · 已填写 ' + count + '/' + decisions.length
+    if (reason === '' || count !== decisions.length) return
+    const error = $('footer .error', form)
+    if (error && [reviewError, changedError, caseError].includes(error.textContent)) error.textContent = ''
+  }
   results.oninput = () => {
     reviewedDoc = snapshot()
+    updateProgress()
   }
   function reset() {
     seq++
@@ -306,31 +337,20 @@ export function mountKnowledge(form, num, getBase, kind) {
         if (ids.length) $('select', node).value = '测试项'
       }
       reviewedDoc = undefined
+      updateProgress()
     }
   }
   form.readKnowledge = (preview = false) => {
     const invalid = () => {
       box.open = true
       box.scrollIntoView({ block: 'center' })
-      throw Error('请检索并逐条核对知识参考，填写关联位置和处理意见')
+      throw Error(reviewError)
     }
     if (!last || last.hash !== commit() || last.base !== getBase()) {
       if (preview) return ''
       return invalid()
     }
-    const decisions = [...results.querySelectorAll('.kb-hit')].map((node, i) => ({
-      ref: last.hits[i].ref,
-      target: $('select', node).value,
-      note: $('input', node).value.trim(),
-      ...(testing &&
-        $('select', node).value === '测试项' && {
-          cases: $('.tc-links', node)
-            .value.trim()
-            .split(/[、,，\s]+/)
-            .filter(Boolean),
-        }),
-    }))
-    const reason = decisions.length ? undefined : $('input', results).value.trim()
+    const { decisions, reason } = readDecisions()
     if (preview)
       return knowledgeSummary(
         {
@@ -347,12 +367,9 @@ export function mountKnowledge(form, num, getBase, kind) {
     if (reviewedDoc && reviewedDoc !== snapshot()) {
       box.open = true
       box.scrollIntoView({ block: 'center' })
-      throw Error('核对后正文有修改，请重新检索或更新知识参考处理意见')
+      throw Error(changedError)
     }
-    if (
-      decisions.some((d) => d.cases && (!d.cases.length || d.cases.some((id) => !/^TC-[0-9]{1,6}$/.test(id))))
-    )
-      throw Error('请填写关联测试项的编号，如 TC-01、TC-02')
+    if (decisions.some(invalidCases)) throw Error(caseError)
     if (reason === '' || decisions.some((d) => !d.target || !d.note)) return invalid()
     return { ticket: last.ticket, decisions, reason }
   }

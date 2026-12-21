@@ -197,8 +197,15 @@ export function installQueries(api: express.Router) {
         const {
           rows: [row],
         } = await c.query(
-          `SELECT r.id,r.content,h.snapshot AS timing,k.review AS knowledge, g.version AS "graphVersion"
+          `SELECT r.id,r.content,h.snapshot AS timing,k.review AS knowledge, g.version AS "graphVersion",
+        CASE WHEN v.id IS NOT NULL THEN json_build_object('runId',v.id,'version',v.version,'sha256',v.sha256,
+        'digest',v.digest,'files',v.files,'source',v.source,'loaded',v.loaded,'revision',v.revision,
+        'policy',v.policy,'knowledgeRevision',v.knowledge_revision) WHEN st.id IS NOT NULL THEN json_build_object('runId',st.id,'stage',st.stage,
+        'version',st.version,'sha256',st.sha256,'digest',st.digest,'files',st.files,'source',st.source,
+        'loaded',st.loaded,'revision',st.revision,'policy',st.policy,'knowledgeRevision',st.knowledge_revision) END AS "skillSource"
         FROM records r LEFT JOIN record_knowledge k ON k.record=r.id AND k.sid=r.sid
+        LEFT JOIN stage_runs st ON st.result=r.id AND st.sid=r.sid
+        LEFT JOIN requirement_runs v ON v.result=r.id AND v.sid=r.sid
         LEFT JOIN graph_references g ON g.record=r.id AND g.sid=r.sid
         LEFT JOIN record_times l ON l.record=r.id
         LEFT JOIN time_history h ON h.slot=l.slot AND h.revision=l.revision
@@ -206,11 +213,15 @@ export function installQueries(api: express.Router) {
           [sid, record],
         )
         check(row, '成果不存在', 404)
+        if (!row.skillSource) delete row.skillSource
+        else row.skillSource.tools = (await c.query(
+          `SELECT alias,revision,state,elapsed FROM mcp_events WHERE sid=$1 AND run=$2 AND state IN ('success','empty') ORDER BY id`,
+          [sid,row.skillSource.runId])).rows
         if (!row.graphVersion) delete row.graphVersion
         if (!row.knowledge) delete row.knowledge
         else {
-          const { status, revision, reason, references, prior, requirementPrior, developmentPrior, codingPrior } = row.knowledge
-          row.knowledge = { status, revision, reason, prior, requirementPrior, developmentPrior, codingPrior, references: references.map(
+          const { status, revision, policyRevision, reason, references, prior, requirementPrior, developmentPrior, codingPrior } = row.knowledge
+          row.knowledge = { status, revision, policyRevision, reason, prior, requirementPrior, developmentPrior, codingPrior, references: references.map(
             ({ ref, target, note, cases }: Record<string, unknown>) => ({ ref, target, note, cases })) }
         }
         return row

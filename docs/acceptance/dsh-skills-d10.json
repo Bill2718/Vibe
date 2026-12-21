@@ -1,0 +1,183 @@
+{
+  "runs": [
+    {
+      "sid": 1,
+      "runId": "4411a13a-963f-4896-8e54-5dddab882511",
+      "draft": 1,
+      "revision": 2,
+      "version": null,
+      "sha256": "8ad180a11956ee5e4ec22649fbf73863ffa1f2f807f1eebc02167a9552ab19b8",
+      "source": "vibe-run-98b767f4-2d4b-4c71-9157-753df60244ba",
+      "loaded": "2026-12-19T22:32:51.088839+08:00",
+      "digest": "119eabf9165681ac67e3e47f14129ae0f6be27f5edbe121574e3c482f6f26d6b",
+      "files": [
+        {
+          "path": "SKILL.md",
+          "sha256": "593f803af7958cfa857526ffb7ecba09b4dc3a33612d4b16a4bad483a85ba5ab"
+        },
+        {
+          "path": "prompts/session.md",
+          "sha256": "59439b90287a287b5a664f42b743b0ac153c36f7e41d9e8f974c456dfff361fa"
+        },
+        {
+          "path": "references/interview.md",
+          "sha256": "17fb94a7da7626438f87ff95dbbaede1542ba59c90f0692d1e8e34334db17e5d"
+        },
+        {
+          "path": "references/composition.md",
+          "sha256": "ddd7b51fc12b6304f8843d772fe0845d3fe117939309ba9e8c8d1e8e2d102bb5"
+        },
+        {
+          "path": "references/verify.md",
+          "sha256": "adade188203e64119c9062635ab40116e5718a94b7064fe21c326f2f7e8eda37"
+        },
+        {
+          "path": "assets/templates/result.yaml",
+          "sha256": "e2de70f79dc11753a9f36baa555b9f9a1d2d260b66d3494ef9597493e36d3962"
+        }
+      ]
+    },
+    {
+      "sid": 2,
+      "runId": "5677ddf8-2231-4442-9c5e-dab1d3a90e2d",
+      "draft": null,
+      "revision": null,
+      "version": 1,
+      "sha256": "104d91148395c1e08b79f0c1b89e46f0e6e084680379ac3e5d6ffa18ca41fc59",
+      "source": "vibe-run-a80c66a5-f045-4e0b-9767-b51669a852d2",
+      "loaded": "2026-12-19T22:33:28.593899+08:00",
+      "digest": "27621275c913ec39d7d8ddd3e977ffab4c7dbaaa387695ebfab841799ebbdfd2",
+      "files": [
+        {
+          "path": "SKILL.md",
+          "sha256": "593f803af7958cfa857526ffb7ecba09b4dc3a33612d4b16a4bad483a85ba5ab"
+        },
+        {
+          "path": "prompts/session.md",
+          "sha256": "59439b90287a287b5a664f42b743b0ac153c36f7e41d9e8f974c456dfff361fa"
+        },
+        {
+          "path": "references/interview.md",
+          "sha256": "539c1778fe04ead98cfafa14e5767c304790673a8461ad8f5c9545f5e09c28fd"
+        },
+        {
+          "path": "references/composition.md",
+          "sha256": "ddd7b51fc12b6304f8843d772fe0845d3fe117939309ba9e8c8d1e8e2d102bb5"
+        },
+        {
+          "path": "references/verify.md",
+          "sha256": "adade188203e64119c9062635ab40116e5718a94b7064fe21c326f2f7e8eda37"
+        },
+        {
+          "path": "assets/templates/result.yaml",
+          "sha256": "e2de70f79dc11753a9f36baa555b9f9a1d2d260b66d3494ef9597493e36d3962"
+        }
+      ]
+    }
+  ],
+  "records": 0,
+  "model": [
+    {
+      "event": "before-context",
+      "pid": 46347,
+      "code": "MES",
+      "tags": [],
+      "entries": [
+        [
+          "vibe-design",
+          "vibe-workbench"
+        ],
+        [
+          "vibe-detailed-design",
+          "vibe-workbench"
+        ],
+        [
+          "vibe-development",
+          "vibe-workbench"
+        ],
+        [
+          "vibe-requirement",
+          "vibe-workbench"
+        ],
+        [
+          "vibe-testing",
+          "vibe-workbench"
+        ]
+      ],
+      "verified": [
+        "vibe-design",
+        "vibe-detailed-design",
+        "vibe-development",
+        "vibe-requirement",
+        "vibe-testing"
+      ],
+      "complete": true
+    },
+    {
+      "event": "trial-context",
+      "pid": 46347,
+      "code": "MES",
+      "ok": true,
+      "marker": true,
+      "role": "tool",
+      "provider": "vibe-workbench",
+      "source": "vibe-run-98b767f4-2d4b-4c71-9157-753df60244ba",
+      "runId": "4411a13a-963f-4896-8e54-5dddab882511",
+      "version": "draft-1-r2",
+      "sha256": "8ad180a11956ee5e4ec22649fbf73863ffa1f2f807f1eebc02167a9552ab19b8",
+      "actual": "8ad180a11956ee5e4ec22649fbf73863ffa1f2f807f1eebc02167a9552ab19b8"
+    },
+    {
+      "event": "before-context",
+      "pid": 46347,
+      "code": "WMS",
+      "tags": [],
+      "entries": [
+        [
+          "vibe-design",
+          "vibe-workbench"
+        ],
+        [
+          "vibe-detailed-design",
+          "vibe-workbench"
+        ],
+        [
+          "vibe-development",
+          "vibe-workbench"
+        ],
+        [
+          "vibe-requirement",
+          "vibe-workbench"
+        ],
+        [
+          "vibe-testing",
+          "vibe-workbench"
+        ]
+      ],
+      "verified": [
+        "vibe-design",
+        "vibe-detailed-design",
+        "vibe-development",
+        "vibe-requirement",
+        "vibe-testing"
+      ],
+      "complete": true
+    },
+    {
+      "event": "trial-context",
+      "pid": 46347,
+      "code": "WMS",
+      "ok": true,
+      "marker": false,
+      "role": "tool",
+      "provider": "vibe-workbench",
+      "source": "vibe-run-a80c66a5-f045-4e0b-9767-b51669a852d2",
+      "runId": "5677ddf8-2231-4442-9c5e-dab1d3a90e2d",
+      "version": "version-1",
+      "sha256": "104d91148395c1e08b79f0c1b89e46f0e6e084680379ac3e5d6ffa18ca41fc59",
+      "actual": "104d91148395c1e08b79f0c1b89e46f0e6e084680379ac3e5d6ffa18ca41fc59"
+    }
+  ],
+  "plugin": "Vibe-Plugin-0.5.0-rc.2.enterprise.3-universal.zip",
+  "archiveSha256": "30dcbf1c3be43421e8bef59d19c3d041df3eae41d5f4b95104f34a5c8a00f328"
+}

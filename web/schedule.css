@@ -531,6 +531,30 @@
 .clock-panel .history-list summary {
   white-space: normal;
 }
+@media (max-width: 960px) {
+  .time-layout { grid-template-columns: minmax(0,1fr) }
+  .time-layout > * { min-width: 0 }
+  .time-layout .chart { overflow-x: auto }
+  .chart .phase-row { min-width: 640px }
+  .agenda .filters, .init-row, .pending .between, .pending h3 { flex-wrap: wrap }
+  .axis-heading { flex: 1 1 218px }
+  .time-totals { flex-wrap: wrap; max-width: 100% }
+}
+@media (max-width: 760px) {
+  .agenda .filters, .agenda .summary { padding-inline: 14px }
+  .agenda .tools { width: 100%; gap: 8px }
+  .schedule-table .time-cell { min-height: 44px; padding: 0 }
+  .schedule-table .time-cell > span { padding-right: 58px }
+  .schedule-table .time-cell .time-tag { padding: 2px 5px }
+  .schedule-table .rowtitle { min-width: 0 }
+  .agenda .summary { flex-direction: column; align-items: start; gap: 4px }
+  .pending .between b { width: 100% }
+  .time-layout { padding-block: 14px }
+  .time-layout .clock-panel { position: static }
+  .axis-heading { order: 0 }
+  .time-totals { width: 100%; order: 2; justify-content: space-between; gap: 6px }
+  .legend { flex-wrap: wrap }
+}
 @media (min-width: 1461px) {
   .time-cell {
     padding-right: 77px !important;

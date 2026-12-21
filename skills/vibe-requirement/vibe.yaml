@@ -1,0 +1,15 @@
+format: 1
+stage: req
+tool: vibe_requirement
+actions:
+  new:
+    - prompts/session.md
+    - references/interview.md
+  edit:
+    - prompts/session.md
+    - prompts/revision.md
+  draft:
+    - references/composition.md
+  review:
+    - references/verify.md
+template: assets/templates/result.yaml

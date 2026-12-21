@@ -1,0 +1,14 @@
+format: 1
+stage: devDesign
+tool: vibe_dev
+actions:
+  investigate:
+    - references/source-check.md
+  design:
+    - references/design-rules.md
+    - references/technical-design.md
+  review:
+    - references/design-review.md
+  revise:
+    - references/design-revision.md
+template: assets/templates/result.yaml

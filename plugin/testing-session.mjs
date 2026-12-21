@@ -1,3 +1,5 @@
+import { mcpFields, queryMcp } from './skill-runtime.mjs'
+import { enterStage,prepareStage } from './skill-runtime.mjs'
 import { executeTesting } from './testing-execution.mjs'
 import { readFileSync } from 'node:fs'
 import { randomUUID } from 'node:crypto'
@@ -37,6 +39,12 @@ const inline = (content) =>
 export async function loadTesting(t, call) {
   const path = 'systems/' + t.sid + '/board/'
   const { records } = await call(t, path + 'requirements/' + t.num)
+  t.base = records.find(r=>r.kind==='test')?.version ?? 0
+  if (t.retest && t.system.skillStages?.test) {
+    ensure(records.some(r=>r.kind==='test' && r.id===t.retest),'历史测试报告不匹配')
+    const {content}=await call(t,path+'records/'+t.retest)
+    t.history=fields('test',content)
+  }
   const dev = records.find((row) => row.kind === 'dev' && row.id === t.record)
   const upstream = (row, kind) =>
     records.find((candidate) => candidate.id === row?.parent && candidate.kind === kind)
@@ -114,15 +122,16 @@ const str = { type: 'string' }
 export function registerTesting(ctx, { tasks, authorize, call, verifyDelivery, messagesOf, utterance }) {
   ctx.tools.register({
     name: 'vibe_test',
-    description: '读取绑定的系统测试依据，核对已交付的目标提交，预览并回填用例或实测报告',
+    description: '读取绑定的系统测试依据，核对已交付的目标提交，预览并回填用例或实测报告。报告逐项写实际观测和对应证据，区分本次工具执行与测试人提供的外部实测。合计次数只能在 issues 中汇总一次，不得作为单项执行次数。',
     parameters: {
       type: 'object',
       additionalProperties: false,
       required: ['action'],
       properties: {
+          ...mcpFields,
         action: {
           type: 'string',
-          enum: ['context', 'verify_delivery', 'list_tests', 'run_tests', 'plan', 'report'],
+          enum: ['context', 'mcp', 'verify_delivery', 'list_tests', 'run_tests', 'plan', 'report'],
         },
         cases: { type: 'array', items: { type: 'array', items: str } },
         environment: str,
@@ -138,9 +147,14 @@ export function registerTesting(ctx, { tasks, authorize, call, verifyDelivery, m
       t.busy = true
       try {
         await authorize(t)
+        ensure(!t.planOnly || ['context','plan','mcp'].includes(args.action),'Web 只支持用例设计，请从原生桌面核验和执行')
+        await enterStage(ctx,exec,t,call,args.action==='context')
+        if (args.action === 'mcp') return await queryMcp(t,args,call)
         if (args.action === 'context')
           return JSON.stringify({
-            skill,
+            ...(t.stageContext ?? {skill}),
+            history:t.history,
+            planOnly:t.planOnly,
             system: t.system.name,
             sha: t.sha,
             basis: t.sources,
@@ -153,7 +167,11 @@ export function registerTesting(ctx, { tasks, authorize, call, verifyDelivery, m
           t.verified = result.sha === t.sha
           ensure(t.verified, '测试端未核对到指定提交')
           t.checkout = result.path
-          return JSON.stringify({ sha: result.sha, branch: result.branch })
+          return JSON.stringify({
+            sha: result.sha,
+            branch: result.branch,
+            scope: '已核对 Git 提交。如项目交付可直接使用的文件，先测试未经构建覆盖的原件，再独立验证构建结果。分项记录，缺少实测时说明未执行。',
+          })
         }
         if (['list_tests', 'run_tests'].includes(args.action)) {
           ensure(t.checkout, '请先核对交付提交')
@@ -175,7 +193,8 @@ export function registerTesting(ctx, { tasks, authorize, call, verifyDelivery, m
         }
         ensure(['plan', 'report'].includes(args.action), '无效测试操作')
         const draft = validateTestingDraft(t, args)
-        t.report = { draft, revision: randomUUID() }
+        const proof=t.stageRun ? await prepareStage(t,call) : undefined
+        t.report = { draft, revision: randomUUID(), ...(proof && {stageProof:proof}) }
         return JSON.stringify({
           draft,
           status: '已保存到当前编辑器的会话回填区。请展示报告并返回 Vibe 工作台预览。',

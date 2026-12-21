@@ -24,10 +24,13 @@ export async function submit({ origin, cookie, uid, sid, request }) {
   const call = (part, body) => requestVibe(origin, cookie, uid, path + part, body)
   let receipt
   try {
-    receipt = await call('records', request)
+    receipt = await call(request.managed ? 'requirement-runs/'+request.managed.runId+'/submit' : 'records', request)
   } catch (error) {
     if (error.status < 500) throw error
-    receipt = (await call('receipts/' + request.requestId)).record
+    // Recheck the complete fingerprint and login on replay. The ordinary receipt only binds the operation id.
+    if (request.stageProof) receipt = await call('records',request)
+    else if (request.managed) receipt = await call('requirement-runs/'+request.managed.runId+'/submit',request)
+    else receipt = (await call('receipts/' + request.requestId)).record
     if (!receipt) throw Error('暂未查到回执，请在原会话重试提交')
   }
   const { content } = await call('board/records/' + receipt.id)

@@ -941,8 +941,14 @@ tr:focus-within td {
   }
 }
 @media (max-width: 960px) {
+  #app:has(> main) {
+    height: 100dvh;
+    display: flex;
+    flex-direction: column;
+  }
   .bar {
     height: auto;
+    flex: none;
   }
   .navframe {
     flex-wrap: wrap;
@@ -967,7 +973,9 @@ tr:focus-within td {
     padding: 0;
   }
   main {
-    height: calc(100dvh - 86px);
+    min-height: 0;
+    height: auto;
+    flex: 1;
   }
   .context:after {
     display: none;
@@ -1041,6 +1049,61 @@ tr:focus-within td {
   .profile {
     display: block;
   }
+}
+@media (max-width: 760px) {
+  .settings > .table, #workspace > .table { overflow: visible }
+  :is(.settings > .table, #workspace > .table, .agenda .table) :is(table, tbody) { display: block }
+  :is(.settings > .table, #workspace > .table, .agenda .table) thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  :is(.settings > .table, #workspace > .table, .agenda .table) tr {
+    display: block;
+    padding: 9px 14px;
+  }
+  :is(.settings > .table, #workspace > .table, .agenda .table) tr + tr {
+    border-top: 1px solid var(--line);
+  }
+  :is(.settings > .table, #workspace > .table, .agenda .table) tr td:nth-child(n) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    height: auto;
+    width: auto;
+    min-width: 0;
+    gap: 4px;
+    padding: 6px 0 6px 94px;
+    position: relative;
+    text-align: left;
+    border: 0;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  :is(.settings > .table, #workspace > .table, .agenda .table) td:before {
+    content: attr(data-label);
+    position: absolute;
+    inset: 7px auto auto 0;
+    max-width: 88px;
+    font-size: 12px;
+    color: var(--muted);
+  }
+  :is(.settings > .table, #workspace > .table, .agenda .table) td button { justify-self: start; min-height: 28px }
+  .settings-tabs { height: auto; flex-wrap: wrap; gap: 5px 14px; padding-inline: 12px }
+  .settings-tabs button { min-height: 42px }
+}
+@media (max-width: 640px) {
+  .context .frame { gap: 10px 14px }
+  .identity { flex: 1 1 160px }
+  .identity p { margin-top: 3px }
+  #metrics { order: 3; flex-basis: 100% }
+  .context .overview { display: grid; grid-template-columns: repeat(4, minmax(0,1fr)); gap: 6px }
+  .context .overview button { padding-block: 3px; white-space: normal }
+  .context .overview b { font-size: 21px }
+  #adminTools:has(.view-switch) { order: 4; width: 100% }
+  #adminTools .view-switch button { flex: 1 }
+  .summary { flex-wrap: wrap; height: auto; padding-block: 10px }
 }
 
 /* Keep an expired session's unsaved editor only in this tab, behind a solid lock. */
@@ -1120,3 +1183,83 @@ dialog.desktop-guide { width: min(460px,94vw); }
   color: #17443d;
   overflow-wrap: anywhere;
 }
+
+/* Skills library */
+.sk-bar,.sk-scope,.sk-pack,.sk-version,.sk-buttons,.sk-entry { display:flex; align-items:center; gap:8px; flex-wrap:wrap }
+.sk-bar { gap:10px; justify-content:space-between; margin-bottom:14px }
+.sk-scope { padding:3px; gap:2px; background:#e6eeeb; border-radius:9px }
+.sk-scope .soft { background:transparent; border-color:transparent; min-height:32px; color:#455854 }
+.sk-scope .selected { background:white; color:#056a37; border-color:#d8e5df; box-shadow:0 1px 3px #18382b10 }
+.sk-scope .soft:hover { color:var(--accent); background:#f6fbf8 }
+.sk-library button.link { min-height:30px; padding:4px 7px; border-radius:5px }
+.sk-library button.link:hover { text-decoration:none; background:var(--soft) }
+.sk-buttons { justify-content:flex-end; gap:3px }
+.sk-buttons [data-action=skillRuntime] { border:1px solid #cbded5; padding-inline:10px; margin-inline:4px }
+.sk-buttons .pause { color:#875412 }
+.sk-version { color:#465f56; font-size:13px }
+.sk-state { padding:2px 7px; border-radius:5px; color:#525e59; background:#edf1ef; font-size:12px }
+.sk-state.on { color:#056539; background:#e0f5e8 }
+.sk-title,.sk-library section { padding:18px 24px; border-bottom:1px solid var(--line) }
+.sk-title p,.sk-row small,.sk-library summary { color:var(--muted); font-size:13px }
+.sk-title p { margin-top:5px }
+.sk-row { display:grid; grid-template-columns:minmax(178px,1fr) minmax(160px,1fr) auto; gap:12px; align-items:center }
+.sk-library summary { margin-top:6px; width:fit-content; min-height:28px; padding-block:4px; max-width:100%; overflow-wrap:anywhere }
+.sk-library summary:hover { color:var(--accent) }
+.sk-entry { padding:5px 12px; margin-top:4px; background:var(--bg); border-radius:6px; gap:4px }
+.sk-entry > span { flex:1 1 160px; overflow-wrap:anywhere }
+dialog.sk-dialog { width:min(1080px,94vw) }
+.sk-files { display:grid; grid-template-columns:minmax(210px,29%) 1fr; gap:18px }
+.sk-files select { padding:8px !important; background:white !important; height:auto; width:100%; font-size:13px }
+.sk-files option { padding:5px 4px }
+.sk-files textarea { height:58vh; font:14px/1.75 ui-monospace,monospace }
+.sk-files p { margin-top:10px }
+@media(max-width:1120px) {
+  .navframe nav { gap:10px; overflow-x:auto }
+  .navframe { gap:16px }
+}
+@media(max-width:990px) {
+  .sk-row { grid-template-columns:1fr auto; gap:6px }
+  .sk-buttons { grid-column:1 / -1; justify-content:flex-start }
+}
+@media(max-width:760px) {
+  .sk-files,.sk-row { grid-template-columns:1fr; gap:8px }
+  .sk-files select { max-height:130px }
+  .sk-files textarea { height:40vh }
+  .sk-library section,.sk-title { padding:14px }
+  .sk-entry > span { flex-basis:100% }
+  .sk-library button.link { min-height:34px }
+}
+@media(max-width:520px) {
+  .sk-bar,.sk-scope,.sk-pack { width:100% }
+  .sk-scope button,.sk-pack button { flex:1 }
+  .sk-buttons { gap:4px }
+  .sk-buttons [data-action=skillRuntime] { margin-inline:0 }
+  .sk-library .sk-policy-line code { margin-left:0; overflow-wrap:anywhere }
+  .sk-policy-line > span { order:3; width:100% }
+}
+.sk-preview textarea { height:45vh; width:100%; font:14px/1.7 ui-monospace,monospace }
+.sk-preview p,.sk-trials p { overflow-wrap:anywhere; margin:10px 0 }
+.sk-trials details { border-top:1px solid var(--line); padding:6px 0 }
+.sk-trials summary { color:inherit; cursor:pointer }
+
+.sk-policy-info { margin-top:12px; font-size:13px }
+.sk-policy-line { display:flex; flex-wrap:wrap; gap:6px 14px; align-items:center; margin-top:8px; font-size:13px; color:var(--muted) }
+.sk-policy-line code { margin-left:auto; font-size:12px }
+dialog.sk-policy-dialog { width:min(680px,94vw) }
+.sk-policy-dialog fieldset { border:0; padding:0; margin:16px 0; min-width:0 }
+.sk-policy-dialog legend { font-size:16px; font-weight:600; padding:0 }
+.sk-policy-dialog p,.sk-policy-dialog label { margin:10px 0 }
+.sk-policy-dialog textarea { min-height:88px; width:100% }
+.sk-policy-fields { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,160px),1fr)); gap:0 12px }
+.sk-policy-fields label,.sk-policy-fields :is(input,select) { min-width:0 }
+.sk-policy-dialog .sk-ack { display:flex; align-items:flex-start; gap:8px; font-size:13px }
+.sk-policy-dialog .sk-ack input { width:16px; height:16px; flex:none }
+.mcp-panel p,.mcp-settings p { margin:8px 0; overflow-wrap:anywhere; font-size:13px }
+.mcp-grant { margin-top:12px; padding:12px 0 4px; border-top:1px solid var(--line); overflow-wrap:anywhere }
+.mcp-grant button { margin-left:10px }
+.mcp-stages { display:flex; flex-wrap:wrap; gap:0 18px }
+.mcp-panel details { overflow-wrap:anywhere }
+.mcp-entry { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto; gap:8px 12px; border-top:1px solid var(--line); padding:12px 0 }
+.mcp-entry label:last-child { grid-column:1 / -1 }
+.mcp-entry button { align-self:end }
+.mcp-entry input { min-width:0; width:100% }
