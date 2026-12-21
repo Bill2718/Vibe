@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { cpSync, mkdtempSync, readFileSync, writeFileSync, rmSync, readdirSync } from 'node:fs'
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync, rmSync, readdirSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fromBufferPromise } from 'yauzl'
@@ -25,7 +25,9 @@ const temp = mkdtempSync(join(tmpdir(), 'Vibe 测试 '))
 try {
   const path = join(temp, 'server/migrations'),
     history = join(temp, 'deployed.json')
-  cpSync(join(root, 'server/migrations'), path, { recursive: true })
+  const migrationsDir = join(root, 'server/migrations')
+  mkdirSync(path, { recursive: true })
+  for (const file of readdirSync(migrationsDir)) copyFileSync(join(migrationsDir, file), join(path, file))
   const first = join(path, Object.keys(base.migrations)[0])
   writeFileSync(first, lf(first).replaceAll('\n', '\r\n'))
   const original = migrations(temp, history)
