@@ -17,11 +17,14 @@ import { files, hash, json, lf, root, run, sums, tar, deployId } from './common.
 export const base = json(join(import.meta.dirname, 'base.json'))
 export const baseName = 'Vibe-dist-' + base.id + '-dist-amd64.zip'
 export function prepare(dir, source, zip) {
-  if (!existsSync(zip) || hash(readFileSync(zip)) !== base.sha256)
+  const bytes = existsSync(zip) && readFileSync(zip)
+  if (!bytes || hash(bytes) !== base.sha256)
     throw Error('请安装匹配基础包 ' + baseName + ' 至 .local/windows-pack/' + base.id)
   if (deployId(source) !== base.deploy) throw Error('部署文件与 ' + base.id + ' 不一致，请更新基础包或恢复 deploy')
   mkdirSync(dir)
-  run(dir, tar, '-xf', zip)
+  // Windows tar.exe can lose non-ASCII characters in absolute archive paths.
+  writeFileSync(join(dir, 'base.zip'), bytes)
+  run(dir, tar, '-xf', 'base.zip')
   const checksum = lf(join(dir, 'SHA256SUMS'))
   const entries = checksum
     .trimEnd()
