@@ -1,3 +1,4 @@
+import {installSteps,pinComposition,requireComposition} from './composition-runs.ts'
 import { pinTools, runTools } from './mcp-grants.ts'
 import { policy } from './policies.ts'
 import { randomUUID } from 'node:crypto'
@@ -14,7 +15,7 @@ import { fingerprint } from './receipts.ts'
 const uuid = z.uuid()
 const sessionId = z.string().regex(/^[a-zA-Z0-9_-]{8,128}$/)
 const auth = z.strictObject({ sessionId })
-const start = auth.extend({
+const start = auth.extend({ compositionProtocol:z.literal(1).optional(),
   skill: z.literal('vibe-requirement'),
   action: z.enum(['new', 'edit']),
   record: id.nullable(),
@@ -104,7 +105,7 @@ async function create(c: PoolClient, s: Owner, system: System, input: unknown) {
     ],
   )
   await audit(c, uid, sid, 'requirement.start', { runId, version, target: t.record, sha256: snap.sha256 })
-  return { ...t, runId, sid, uid, version: String(version), sha256: snap.sha256, knowledgeRevision }
+  return { ...await pinComposition(c,s.sid,'req',runId,t.compositionProtocol), ...t, runId, sid, uid, version: String(version), sha256: snap.sha256, knowledgeRevision }
 }
 
 export async function ownedRun(c: PoolClient, s: Owner, runId: string, session: string) {
@@ -148,6 +149,7 @@ export async function verifySubmission(
   request: unknown,
 ) {
   await valid(c, s, system, r)
+  await requireComposition(c,r.id)
   const data = payload.parse(request)
   basis(r, data, info.searchId)
   check(
@@ -205,6 +207,7 @@ async function action(c: PoolClient, s: Owner, system: System, runId: string, op
     )
   }
   if (op === 'prepare') {
+    await requireComposition(c,runId)
     const { request, searchId } = auth.extend({ request: payload, searchId: uuid.optional() }).parse(input)
     basis(r, request, searchId)
     const {
@@ -219,8 +222,13 @@ async function action(c: PoolClient, s: Owner, system: System, runId: string, op
   return { ok: true }
 }
 
+export async function verifyRequirementStep(c:PoolClient,s:Owner,key:string,session:string){
+  const system=await authorize(c,s.uid,s.sid,'req',true)
+  await valid(c,s,system,await ownedRun(c,s,key,session))
+}
 export function installRequirements(api: Router) {
   const root = '/systems/:sid/requirement-runs'
+  installSteps(api,root,verifyRequirementStep)
   api.post('/systems/:sid/skills/runtime', async (req, res) => {
     const sid = id.parse(req.params.sid),
       uid = res.locals.user.id

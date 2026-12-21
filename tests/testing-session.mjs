@@ -4,7 +4,7 @@ import { mkdtemp, realpath, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { executeTesting } from '../plugin/testing-execution.mjs'
-import { validateTestingDraft } from '../plugin/testing-session.mjs'
+import { registerTesting, validateTestingDraft } from '../plugin/testing-session.mjs'
 
 const task = { record: 5, sha: 'a'.repeat(40), round: { id: 'round', hits: [{ ref: 'K1' }] } }
 const args = {
@@ -23,6 +23,24 @@ const draft = validateTestingDraft({ ...task, verified: true }, args)
 assert.equal(draft.devId, 5)
 assert.equal(draft.round, 'round')
 assert.deepEqual(draft.cases, args.cases)
+
+// Aggregate execution counts cannot be reused as individual business observations.
+{
+  const state = { testing: true, verified: true, sha: task.sha, record: 5,
+    execution: { exit: 0, counts: { pass: 3 } } }
+  let tool
+  registerTesting({ tools: { register: spec => { tool = spec } } }, {
+    tasks: new Map([['test', state]]), authorize: async () => {},
+    messagesOf: session => session.events, utterance: message => message
+  })
+  const session = {id:'test', events:['确认运行测试']}
+  const report = { ...args, refs: undefined }
+  const save = async () => JSON.parse(await tool.execute(report, {agent:{session}}))
+  assert.equal((await save()).saved, false)
+  assert.equal(state.report, undefined)
+  session.events.push('实际观测为成功拒绝，页面提示无权')
+  assert.match((await save()).draft.issues, /仅文件级/)
+}
 
 if (process.platform === 'darwin' && !process.argv.includes('--session-only')) {
   const parent = await realpath(await mkdtemp(join(tmpdir(), 'vibe-test-session-')))
@@ -73,6 +91,7 @@ const cookies = new Map([['browser', 'vibe=owner']])
 const tools = new Map()
 let guard
 let testRole = true
+let deliveryStatus = 'pending'
 let host
 const records = [
   { id: 5, kind: 'dev', parent: 4, version: 1, content: { git: { sha: task.sha } } },
@@ -95,6 +114,7 @@ const server = createServer(async (req, res) => {
         },
       ],
     })
+  if (req.url.endsWith('/delivery/5')) return send({ status: deliveryStatus, canVerify: true, sha: task.sha })
   if (req.url.endsWith('/requirements/1')) return send({ records })
   const row = records.find((item) => req.url.endsWith('/records/' + item.id))
   if (row)
@@ -143,6 +163,19 @@ try {
   const context = JSON.parse(await testing.execute({ action: 'context' }, exec))
   assert.equal(context.sha, task.sha)
   assert.equal(context.basis.length, 4)
+  assert.equal(context.delivery.status, 'pending')
+  for (const action of ['verify_delivery', 'list_tests', 'run_tests']) {
+    const result = JSON.parse(await testing.execute({action}, exec))
+    assert.equal(result.blocked, true)
+    assert.equal(result.status, 'pending')
+  }
+  deliveryStatus = 'verified'
+  const notLocal = JSON.parse(await testing.execute({action:'run_tests'}, exec))
+  assert.equal(notLocal.status, 'unverified')
+  assert.equal(notLocal.blocked, true)
+  testRole = false
+  await assert.rejects(testing.execute({ action: 'list_tests' }, exec), /测试角色/)
+  testRole = true
   const cases = [['本人撤回', '打开待办', '可以撤回']]
   await testing.execute({ action: 'plan', cases }, exec)
   const payload = { sid: 1, record: 5, id: session.id }

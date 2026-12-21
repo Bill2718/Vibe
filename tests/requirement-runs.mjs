@@ -1,3 +1,4 @@
+import { combination } from './composition-runs.mjs'
 import assert from 'node:assert/strict'
 import { randomUUID, createHash } from 'node:crypto'
 import { makeDraft } from '../plugin/session.mjs'
@@ -22,6 +23,7 @@ export async function formalTests({ api, member, client, db, mes, wms, uid }) {
   const who = await api('me')
   assert.equal(who.systems.find((x) => mes === 'systems/' + x.id).requirementSkillProtocol, 2)
   assert.equal(who.systems.find((x) => wms === 'systems/' + x.id).requirementSkillProtocol, undefined)
+  await combination({api,mes,open:open(),stage:'req',client})
   const task = open(),
     run = await api(root, task)
   const url = root + '/' + run.runId,

@@ -340,6 +340,9 @@ window.__ModuleLoader__.load({
                 height: '100%',
                 border: 0,
                 zIndex: 9999,
+                // Exclude the iframe from DSH's draggable title bar so Electron
+                // delivers hover and clicks to the workbench navigation.
+                WebkitAppRegion: 'no-drag',
                 pointerEvents: 'auto',
                 background: '#f6f7fa',
               },

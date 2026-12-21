@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { operate } from '../plugin/local-git.mjs'
 import { client, home, password, source } from '../scripts/local-client.mjs'
 
 const admin = client(),
@@ -68,6 +69,56 @@ assert.notEqual(ownerCopy.path, memberCopy.path)
 assert.equal(readFileSync(join(memberCopy.path, 'work.txt'), 'utf8'), 'first')
 await local(member, 'commits', bound.bindingId, 403)
 assert.equal((await local(admin, 'commits', bound.bindingId))[0].sha, first)
+// Exercise association against the real service and isolated local Git fixtures.
+const fixtureHome = join(home, 'client')
+const directSession = directLogin.headers.get('set-cookie').split(';')[0]
+const localOp = (action, body = {}) => operate({
+  target: new URL(directOrigin), home: fixtureHome, fixtures: process.env.VIBE_GIT_FIXTURES,
+  session: directSession, sid: id, action, body: { bindingId: bound.bindingId, ...body },
+})
+const custom = join(home, '现有仓库')
+execFileSync('git', ['clone', '--branch', 'main', source, custom], {stdio:'ignore'})
+writeFileSync(join(custom, 'unsaved.txt'), 'keep')
+process.env.VIBE_TEST_PICK_DIRECTORY = custom
+const selection = await localOp('pick')
+assert.equal(selection.kind, 'existing')
+assert.equal(selection.dirty, true)
+const linked = await localOp('associate', {token:selection.token})
+assert.equal(linked.path, custom)
+assert.equal(readFileSync(join(custom,'unsaved.txt'),'utf8'), 'keep')
+assert.equal((await localOp('status')).path, custom)
+await assert.rejects(localOp('associate', {token:selection.token}), /失效/)
+await assert.rejects(localOp('sync'), /未提交/)
+execFileSync('git',['switch','-qc','wrong-branch'],{cwd:custom})
+await assert.rejects(localOp('pick'), /分支与系统分支不同/)
+execFileSync('git',['switch','-q','main'],{cwd:custom})
+execFileSync('git',['remote','set-url','origin',source+'-other'],{cwd:custom})
+await assert.rejects(localOp('pick'), /地址不匹配/)
+execFileSync('git',['remote','set-url','origin',source],{cwd:custom})
+const empty = join(home, '空目录')
+mkdirSync(empty)
+process.env.VIBE_TEST_PICK_DIRECTORY = empty
+const emptySelection = await localOp('pick')
+assert.equal(emptySelection.kind,'empty')
+assert.equal((await localOp('associate',{token:emptySelection.token})).sha, first)
+assert.equal(readFileSync(join(empty,'work.txt'),'utf8'),'first')
+assert.equal(readFileSync(join(custom,'unsaved.txt'),'utf8'),'keep')
+const race = join(home,'下载确认期间新增文件')
+mkdirSync(race)
+process.env.VIBE_TEST_PICK_DIRECTORY = race
+const pending = await localOp('pick')
+writeFileSync(join(race,'keep.txt'),'keep')
+await assert.rejects(localOp('associate',{token:pending.token}), /不是 Git 仓库/)
+assert.equal(readFileSync(join(race,'keep.txt'),'utf8'),'keep')
+assert.equal((await localOp('status')).path, empty)
+const conflict = join(home,'非空目录')
+mkdirSync(conflict)
+writeFileSync(join(conflict,'important.txt'),'preserve')
+process.env.VIBE_TEST_PICK_DIRECTORY = conflict
+await assert.rejects(localOp('pick'), /不是 Git 仓库/)
+assert.equal(readFileSync(join(conflict,'important.txt'),'utf8'),'preserve')
+delete process.env.VIBE_TEST_PICK_DIRECTORY
+console.log('PASS associate existing dirty repository, persistent path, replay rejection, empty clone and conflict preservation')
 const second = commit('second')
 await admin(system + 'local/commits', { bindingId: bound.bindingId, q: second }, 422)
 writeFileSync(join(memberCopy.path, 'unsaved.txt'), 'local')

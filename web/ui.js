@@ -121,7 +121,7 @@ async function request(path, body, signal) {
     result.stageSessions = result.nativeSessions && res.headers.get('x-vibe-stages') === '1'
     result.managedRequirement = result.nativeSessions && res.headers.get('x-vibe-requirement') === '2'
     result.skillTrial = result.nativeSessions && res.headers.get('x-vibe-skill-trial') === '1'
-    result.trialModel = decodeURIComponent(res.headers.get('x-vibe-trial-model') || '')
+    result.localPaths = res.headers.get('x-vibe-local-paths') === '1'
     result.desktopSession = res.headers.get('x-vibe-desktop-session')
     if (['ready', 'missing'].includes(result.desktopSession))
       result.localGit = result.desktopSession === 'ready'

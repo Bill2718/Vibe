@@ -217,6 +217,13 @@ export function installQueries(api: express.Router) {
         else row.skillSource.tools = (await c.query(
           `SELECT alias,revision,state,elapsed FROM mcp_events WHERE sid=$1 AND run=$2 AND state IN ('success','empty') ORDER BY id`,
           [sid,row.skillSource.runId])).rows
+        if (row.skillSource) {
+          const methods = (await c.query(
+            `SELECT DISTINCT ON(position) position,attempt,version,state->>'key' AS key,
+             state->>'status' AS status,state->>'digest' AS digest FROM composition_steps
+             WHERE run_id=$1 ORDER BY position,attempt DESC`, [row.skillSource.runId])).rows
+          if (methods.length) row.skillSource.methods = methods
+        }
         if (!row.graphVersion) delete row.graphVersion
         if (!row.knowledge) delete row.knowledge
         else {

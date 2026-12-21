@@ -1,7 +1,5 @@
 import { randomUUID } from 'node:crypto'
 import { readFileSync } from 'node:fs'
-import { realpath } from 'node:fs/promises'
-import { join, sep } from 'node:path'
 import { template } from '../editor/templates.js'
 import { inspectSnapshot } from '../server/snapshot.mjs'
 import { operate } from './local-git.mjs'
@@ -39,20 +37,18 @@ export function designDraft(t, args, patch) {
   }
 }
 
-export async function localCopy(t, home, prepare = false, repo = t.system.repo) {
+export async function localCopy(t, home, repo = t.system.repo) {
   const copy = await operate({
     target: new URL(t.origin),
     session: t.cookie,
     user: String(t.uid),
     home,
     sid: t.sid,
-    action: prepare ? 'download' : 'status',
+    action: 'status',
     body: { bindingId: repo.bindingId },
   })
   if (!copy.path) return null
   ensure(copy.branch === repo.branch, '本地 Git 分支不符，请先检查本机副本')
-  const root = await realpath(join(home, 'repos'))
-  ensure((await realpath(copy.path)).startsWith(root + sep), '本机副本路径无效')
   return copy
 }
 // Keep an immutable baseline per authorized binding. Never silently omit a missing checkout.
@@ -65,10 +61,9 @@ export async function analysisCopies(t, scope, home) {
     if (!range.directories.length) continue
     const repo = repos[i]
     const key = 'R' + (i + 1)
-    const copy = await localCopy(t, home, !t.scope && t.prepareCopy, repo)
-    if (!copy && ranges.length === 1 && !t.copies) return []
-    ensure(copy, '请先下载 ' + (repo.name || key) + ' 的个人副本，再进行联合分析')
-    if (t.copies) ensure(t.copies[copies.length]?.copy.sha === copy.sha, key + ' 本机提交已变化，请重新进入核对')
+    const copy = await localCopy(t, home, repo)
+    ensure(copy, '请先在系统管理 → 代码仓库中为 ' + (repo.name || repo.source) + ' 选择本机目录')
+    if (t.copies) ensure(t.copies[copies.length]?.copy.sha === copy.sha && t.copies[copies.length]?.copy.path === copy.path, key + ' 本机目录或提交已变化，请重新进入核对')
     copies.push({ key, name: repo.name || new URL(repo.source).pathname.split('/').filter(Boolean).at(-1), ...range, copy })
   }
   return copies
@@ -133,10 +128,10 @@ export function sourceReference({ bindingId, path, from, to }) {
   return bindingId ? {bindingId, path:path.slice(path.indexOf('/') + 1), from, to} : {path, from, to}
 }
 async function checkScope(t, call) {
-  const scope = await call(t, prefix(t) + 'design-session')
+  const scope = await call(t, prefix(t) + 'design-session' + (t.withoutGit ? '' : '?useRepositories=1'))
   ensure(
     (scope.repositories ? scope.repositories.map(r => r.bindingId).join() === t.system.repos.map(r => r.bindingId).join() : scope.bindingId === (t.system.repo?.bindingId ?? null)) && (!t.scope || scope.scope === t.scope.scope),
-    '方案代码授权或仓库已变化，请重新进入',
+    '方案使用的仓库已变化，请重新进入',
   )
   return scope
 }
@@ -191,7 +186,7 @@ function keywords(text) {
   ].slice(0, 16)
 }
 async function investigate(t, action, call, signal) {
-  ensure(t.copy && t.budget > 0 && t.references.length < 65, '代码未授权、未下载或已达本轮检索上限')
+  ensure(t.copy && t.budget > 0 && t.references.length < 65, '本次未关联代码或已达本轮检索上限')
   if (commitTrace(t)) {
     const result = await jointSnapshot(t, action, signal, Math.min(t.budget, 32000))
     await checkScope(t, call)
@@ -228,7 +223,7 @@ export async function designContext(t, args, exec, call, preview, label) {
     reason: t.withoutGit
       ? '本人选择仅按需求'
       : !t.scope.directories.length
-        ? '未绑定仓库或未授权方案分析'
+        ? '未绑定仓库或代码分析未启用'
         : '此设备尚未下载个人副本',
   }
   if (t.copy) {

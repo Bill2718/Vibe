@@ -38,8 +38,8 @@ const create = () => {
     call: (args) => tools.get('vibe_design')(args, exec),
   }
 }
-const { parent, scope, upgrade, sha, git, commit } = await fixture(api, root, home)
-const start = async (options = {}, message = 'Vibe GUARD-0001 新建方案') => {
+const { parent, upgrade, sha, git, commit } = await fixture(api, root, home)
+const start = async (options = {}, message = 'Vibe GUARD-0001 新建方案，使用代码仓库') => {
   const a = create()
   a.say(message)
   const context = JSON.parse(await a.connect({ action: 'design', num: 1, ...options }))
@@ -57,8 +57,8 @@ const submit = { action: 'submit' }
 const { a, context } = await start()
 assert.equal(context.git.sha, sha)
 assert.match(JSON.stringify(context.git), /orchidFilter492/)
-assert.doesNotMatch(JSON.stringify(context.git), /OUTSIDE_SCOPE|SYNTHETIC_REDACT|DIRTY_ONLY/)
-assert.deepEqual(JSON.parse(await a.call({ action: 'investigate', path: 'outside.js' })).evidence, [])
+assert.doesNotMatch(JSON.stringify(context.git), /SYNTHETIC_REDACT|DIRTY_ONLY/)
+assert.match(await a.call({ action: 'investigate', path: 'outside.js' }), /OUTSIDE_SCOPE/)
 a.exec.agent.options.provider = 'other'
 await assert.rejects(a.call(draft), /官方 DeepSeek/)
 a.exec.agent.options.provider = 'deepseek-official'
@@ -66,8 +66,8 @@ await a.call(draft)
 a.say('不要提交方案')
 await assert.rejects(a.call(submit), /单独回复/)
 a.say('提交方案')
-await api(root + '/manage/analysis', { ...scope, design: false })
-await assert.rejects(a.call(submit), /授权/)
+assert.deepEqual((await api(root + '/design-session')).directories, [])
+await api(root + '/manage/analysis', { directories: ['.'], deepseek: true }, 404)
 await api(
   root + '/records',
   {
@@ -80,10 +80,9 @@ await api(
   },
   409,
 )
-const fallback = await start()
+const fallback = await start({}, 'Vibe GUARD-0001 新建方案')
 assert.ok(fallback.context.git.reason)
 assert.equal((await api(root + '/board/requirements/1')).records.length, 1)
-await api(root + '/manage/analysis', scope)
 const second = await start()
 await second.a.call(draft)
 second.a.say('提交方案')
@@ -91,7 +90,7 @@ await second.a.call(submit)
 await assert.rejects(a.call(submit), /方案已更新/)
 const newer = await upgrade()
 await assert.rejects(start({ version: 2 }, 'Vibe GUARD-0001 编辑方案 V2'), /明确指定/)
-const edit = await start({}, 'Vibe GUARD-0001 按需求 V2 修订方案')
+const edit = await start({}, 'Vibe GUARD-0001 按需求 V2 修订方案，使用代码仓库')
 assert.match(edit.context.requirement, /导出报表/)
 assert.match(edit.context.previousRequirement, /待接单/)
 await edit.a.call({ action: 'edit', changes: [{ from: '显示', to: '显示报表' }] })
@@ -107,8 +106,9 @@ commit()
 await assert.rejects(next.a.call({ action: 'context' }), /提交已变化/)
 await api(root + '/manage/bind', { source: 'https://fixture.invalid/new.git', branch: 'main' })
 assert.deepEqual((await api(root + '/design-session')).directories, [])
+await assert.rejects(next.a.call({ action: 'context' }), /仓库|范围|变化/)
 console.log(
-  'PASS scope, content filtering, fallback, explicit consent, stale draft, explicit rebase, SHA and rebind',
+  'PASS repository selection, content filtering, business-only default, explicit consent, stale draft, rebase, SHA and rebind',
 )
 
 const creds = { username: 'designer_' + randomUUID().slice(0, 8), password: randomUUID() }

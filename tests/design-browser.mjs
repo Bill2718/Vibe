@@ -16,7 +16,6 @@ const systemPath = 'systems/' + sid
 // The browser form cannot inspect an individual's clone. The separate native
 // design-session test checks the real checkout, commit and source references.
 await api(systemPath + '/manage/bind', { source: 'https://fixture.invalid/work-orders.git', branch: 'main' })
-await api(systemPath + '/manage/analysis', { deepseek: true, design: true, directories: ['src'] })
 
 const reqBody = {
   title: '工单筛选默认未完成',
@@ -65,9 +64,7 @@ const body = {
 const endpoint = systemPath + '/design-analysis'
 await api(endpoint, { ...body, num: req1.num + 1 }, 400)
 await api(endpoint, { ...body, base: 1 }, 409)
-await api(systemPath + '/manage/analysis', { deepseek: true, directories: ['src'] })
 await api(endpoint, body, 409)
-await api(systemPath + '/manage/analysis', { deepseek: true, design: true, directories: ['src'] })
 const denied = await api(endpoint, body, 409)
 assert.match(denied.error, /个人副本/)
 const limited = client()

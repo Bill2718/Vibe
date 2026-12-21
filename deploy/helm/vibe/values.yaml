@@ -8,6 +8,7 @@ image:
 skillPilots:
   requirement: false
   stages: false
+  compositions: false
 
 ingress:
   host: "" # vibe.example.com，不含协议、路径或端口

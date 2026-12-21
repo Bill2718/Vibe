@@ -40,8 +40,8 @@ const create = () => {
     call: (args) => execute('vibe_design', args),
   }
 }
-const { scope, git, commit } = await fixture(api, root, home)
-const start = async (options = {}, message = 'Vibe JOINT-0001 新建方案') => {
+const { git, commit } = await fixture(api, root, home)
+const start = async (options = {}, message = 'Vibe JOINT-0001 新建方案，使用代码仓库') => {
   const a = create()
   a.say(message)
   const context = JSON.parse(await a.connect({ action: 'design', num: 1, ...options }))
@@ -63,12 +63,12 @@ const web = git('rev-parse', '--show-toplevel')
 writeFileSync(join(web,'src/orders.js'), "// 工单筛选\nfetch('/api/orders/filter')")
 git('add','.')
 commit()
-const grant = { ...scope, development:true }
-await api(root+'/manage/analysis', grant)
 const add = async (name, content) => {
   const source = 'http://git.internal/' + name + '.git'
   const { bindingId } = await api(root+'/manage/bind', { operation:'add', source, name, branch:'main' })
-  const cwd = join(dirname(web),bindingId)
+  // Two independent worktrees outside the legacy repos/ tree, plus the original default checkout.
+  const cwd = join(home,'我的工作区',name)
+  writeFileSync(join(dirname(web),bindingId+'.path.json'),JSON.stringify({path:cwd}))
   mkdirSync(join(cwd,'src'),{recursive:true})
   const run = (...args) => execFileSync('git',args,{cwd,encoding:'utf8'}).trim()
   run('init','-qb','main')
@@ -79,17 +79,16 @@ const add = async (name, content) => {
   run('-c','user.name=Test','-c','user.email=test@example.invalid','commit','-qm',name)
   return {bindingId, cwd, run}
 }
+const before = await start()
+assert.equal(before.context.git.repositories?.length ?? 1, 1)
 const backend = await add('backend', "route('/api/orders/filter', () => emit('order.filtered'))")
 const moduleRepo = await add('module', "on('order.filtered', recalculateQueue)")
-const missing = await start()
-assert.equal(missing.context.git.repositories.length,1)
-for (const item of [backend,moduleRepo]) await api(root+'/manage/analysis',{...grant,bindingId:item.bindingId})
-await assert.rejects(missing.a.call({action:'context'}),/授权/)
+await assert.rejects(before.a.call({action:'context'}),/仓库|范围|变化/)
 const {a,context} = await start()
+assert.ok(!JSON.stringify(context.git).includes(home), 'local paths must stay on the device')
 assert.equal(context.git.repositories.length,3)
 assert.match(JSON.stringify(context.git.evidence),/recalculateQueue/)
-assert.doesNotMatch(JSON.stringify(context.git),/OUTSIDE_SCOPE/)
-assert.deepEqual(context.git.files,['R1/src/orders.js','R2/src/orders.js','R3/src/orders.js'])
+assert.ok(['R1/src/orders.js','R2/src/orders.js','R3/src/orders.js'].every(path => context.git.files.includes(path)))
 assert.match(await a.call({action:'investigate',path:'R2/src/orders.js'}),/order.filtered/)
 await a.call(draft)
 a.say('提交方案')
@@ -98,19 +97,19 @@ const scheme = (await api(root+'/board/requirements/1')).records.find(r=>r.kind=
 const proof = await api(root+'/design-analysis/evidence/'+scheme.id)
 assert.equal(proof.uses.length,3)
 assert.equal(new Set(proof.uses.map(u=>u.sha)).size,3)
-assert.ok(proof.uses.every(u=>u.references[0].path==='src/orders.js'))
+assert.ok(proof.uses.every(u=>u.references.some(r=>r.path==='src/orders.js')))
 const dev = create()
-dev.say('Vibe JOINT-0001 开发设计')
+dev.say('Vibe JOINT-0001 开发设计，使用代码仓库')
 await dev.connect({action:'develop',num:1})
 const result = JSON.parse(await dev.dev({action:'context'}))
 assert.match(JSON.stringify(result.代码),/recalculateQueue/)
-const ranges = await api(root+'/development-session')
+const ranges = await api(root+'/development-session?useRepositories=1')
 const commits = result.联合分析仓库.map((r,i)=>({bindingId:ranges.repositories[i].bindingId,sha:r.sha}))
 const entry = {kind:'devDesign', num:1,base:0,parent:scheme.id,
   content:{doc:{type:'blocknote',version:1,blocks:[{type:'paragraph',content:[{type:'text',text:'联合开发设计',styles:{}}]}]}},
   developmentSession:{scope:ranges.scope,sha:commits[0].sha,commits,references:commits.map(({bindingId})=>({bindingId,path:'src/orders.js',from:1,to:1}))}}
 await api(root+'/records',{...entry,developmentSession:{...entry.developmentSession,commits:commits.slice(0,2)}},409)
-await api(root+'/records',{...entry,developmentSession:{...entry.developmentSession,references:[{bindingId:backend.bindingId,path:'other.js',from:1,to:1}]}},400)
+await api(root+'/records',{...entry,developmentSession:{...entry.developmentSession,references:[{bindingId:backend.bindingId,path:'../other.js',from:1,to:1}]}},400)
 moduleRepo.run('-c','user.name=Test','-c','user.email=test@example.invalid','commit','--allow-empty','-qm','change')
 await assert.rejects(dev.dev({action:'context'}),/提交已变化/)
 const saved = await api(root+'/records',entry)
@@ -118,6 +117,6 @@ assert.deepEqual((await api(root+'/board/records/'+saved.id)).content.developmen
 await api(root+'/manage/bind',{operation:'primary',bindingId:backend.bindingId})
 const switched = await api(root+'/settings')
 assert.equal(switched.repo.bindingId,backend.bindingId)
-assert.deepEqual(switched.directories,['src'])
-assert.deepEqual((await api(root+'/development-session')).repositories.map(r => r.directories), [['src'],['src'],['src']])
-console.log('PASS joint design and development: UI route -> backend event -> module, scoped references, stale baseline and grants')
+assert.equal(switched.repositoryScopes, undefined)
+assert.deepEqual((await api(root+'/development-session?useRepositories=1')).repositories.map(r => r.directories), [['.'],['.'],['.']])
+console.log('PASS joint design and development: UI route -> backend event -> module, scoped references, stale baseline and repository changes')

@@ -27,11 +27,13 @@ const conversation = [
   { role: 'system', content: '只写业务需求' },
   { role: 'user', content: '新增倍速' },
 ]
+const selection = {provider:'deepseek-official',model:'host-selected'}
 const signal = new AbortController().signal
 const stream = (kind) => ({
   async *stream(request) {
     assert.equal(request.provider, 'deepseek-official')
-    assert.equal(request.model, 'deepseek-v4-flash')
+    assert.equal(request.model, 'host-selected')
+    assert.ok(!('maxTokens' in request) && !('temperature' in request) && !('reasoningEffort' in request))
     assert.deepEqual(request.tools, [])
     assert.equal(request.signal, signal)
     yield { type: 'reasoning-delta', text: 'ignored' }
@@ -40,9 +42,9 @@ const stream = (kind) => ({
     yield { type: 'finish', reason: { kind } }
   },
 })
-const generated = await deepseek(stream('stop'), conversation, {}, signal)
+const generated = await deepseek(stream('stop'), conversation, {}, signal, [], selection)
 assert.deepEqual(generated.parsed, { value: '新增倍速' })
-await assert.rejects(deepseek(stream('error'), conversation, {}, signal), /Incomplete/)
+await assert.rejects(deepseek(stream('error'), conversation, {}, signal, [], selection), /Incomplete/)
 console.log('PASS DeepSeek provider routing, streaming and incomplete output rejection')
 
 const tools = [{ name: 'search_git' }]
@@ -61,6 +63,7 @@ const calls = await deepseek(
   {},
   signal,
   tools,
+  selection,
 )
 assert.deepEqual(calls.parsed.calls, [{ name: 'search_git', args: { terms: ['区域'] } }])
 

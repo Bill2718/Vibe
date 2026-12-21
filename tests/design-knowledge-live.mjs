@@ -12,7 +12,6 @@ const { user, systems } = await api('me')
 const url = 'https://fixture.invalid/vibe-eam.git'
 if (systems[0].repo && systems[0].repo.source !== url) throw Error('Existing Git binding')
 const { bindingId } = await api(root + '/manage/bind', { source: url, branch: 'main' })
-await api(root + '/manage/analysis', { directories: ['src'], deepseek: true, design: true, development })
 const path = join(
   process.env.DSH_HOME,
   'profiles/desktop/.vibe/repos',
@@ -79,6 +78,7 @@ const open = async () => {
 const capture = async (name) => page.screenshot({ path: join(home, name + '.png') })
 const start = async (label) => {
   await frame.getByText(label, { exact: true }).first().click()
+  await frame.getByRole('button', { name: '使用代码仓库', exact: true }).click()
   await page.locator('#vibe-surface').waitFor({ state: 'detached' })
   await turn(1)
 }
@@ -144,7 +144,7 @@ try {
   assert.equal(content.doc.blocks.filter((b) => b.type === 'heading').length, 5)
   assert.match(JSON.stringify(content), /scopeRevision/)
   assert.match(JSON.stringify(content), /listWorkshopOrders|首个授权车间|第一[个项]授权车间|user\.workshops/)
-  assert.doesNotMatch(JSON.stringify(content), /OUTSIDE_DESIGN_SCOPE|蓝松柏/)
+  assert.doesNotMatch(JSON.stringify(content), /蓝松柏/)
   assert.ok(knowledge.references.length >= 2)
   assert.ok(knowledge.prior.references.some((r) => r.state === '已复核' && r.note.includes('撤权')))
   for (const { ref } of knowledge.references)
@@ -197,7 +197,7 @@ try {
       'initialWorkshopFilter',
     ])
       assert.ok(text.includes(term), term)
-    assert.ok(!/OUTSIDE_DESIGN_SCOPE|蓝松柏/.test(text), '开发设计中存在越界内容或联调标记')
+    assert.ok(!/蓝松柏/.test(text), '开发设计中存在越界内容或联调标记')
     for (const previous of [detail.knowledge.prior, detail.knowledge.requirementPrior])
       assert.ok(previous.references.some((r) => r.state === '已复核'))
     const titles = []

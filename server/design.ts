@@ -6,7 +6,7 @@ import type { PoolClient } from 'pg'
 import { z } from 'zod'
 import { authorize, check, id, transaction } from './core.ts'
 import { fingerprint } from './receipts.ts'
-import { investigate, invoke } from './analysis.ts'
+import { invoke } from './analysis.ts'
 
 // Design edits replace plain paragraphs. Requirement table cells have a different contract.
 const notes = z.array(z.string().max(40000)).max(510)
@@ -130,9 +130,7 @@ async function context(c: PoolClient, b: Basis) {
     b,
     member.revision,
     system.repo,
-    system.analysis_cloud,
-    system.design_cloud,
-    system.analysis_dirs,
+    'local-repositories-v2',
   ])
   return {
     system,
@@ -210,14 +208,7 @@ export function installDesign(api: Router) {
     check((binding.state === 'active') === !!v.knowledge, '请核对当前知识库配置并重新检索', 409)
     const knowledge = v.knowledge ? await reread({ ...b, stage: 'design', requestId: v.knowledge.requestId },
       v.knowledge.ticket, true) : undefined
-    const dirs = system.design_cloud && system.analysis_cloud ? system.analysis_dirs : []
-    check(v.withoutGit || !system.repo?.bindingId,
-      '代码保存在个人副本，请从桌面 AI 方案会话查阅 Git，或勾选本轮不查 Git', 409)
-    check(
-      v.withoutGit || (system.repo && dirs.length),
-      '方案设计未获 Git 授权或未绑定仓库。请联系管理员或勾选仅按需求起草。',
-      409,
-    )
+    check(v.withoutGit, '代码保存在个人副本，请从桌面 AI 方案会话查阅 Git，或勾选本轮不查 Git', 409)
     check(sessions.size < 500 && proposals.size < 2000, '任务过多，请稍后重试', 429)
     const session = v.session ?? randomUUID()
     const task: Session = v.session
@@ -234,14 +225,7 @@ export function installDesign(api: Router) {
       valid(task, (await transaction((c) => context(c, b))).key)
     }
     try {
-      const query = JSON.stringify([sources.requirement, v.messages.at(-1)])
-      const report = v.withoutGit ? null : await investigate(system.repo, dirs, query, signal, recheck, true)
-      const references = report?.evidence.map(({ content, ...rest }) => rest) ?? []
-      const facts = report?.facts ?? []
-      const findings = [
-        ...facts.map((f) => f.id + ' ' + f.summary),
-        report?.summary ?? '仅依据需求起草，未核对代码。',
-      ]
+      const findings = ['仅依据需求起草，未核对代码。']
       const draft = {
         ...sources,
         ...(knowledge && { knowledge: {
@@ -257,9 +241,8 @@ export function installDesign(api: Router) {
         messages: v.messages,
         history: task.history,
         findings,
-        references,
-        // Same bounded, redacted fragments as the investigation. Never add these to trace or tickets.
-        excerpts: report?.evidence ?? [],
+        references: [],
+        excerpts: [],
       }
       check(JSON.stringify(draft).length < 240000, '需求或方案过长，请精简后重试', 400)
       await recheck()
@@ -343,11 +326,9 @@ export function installDesign(api: Router) {
         engine: response.engine,
         reviewed,
         rewrites,
-        sha: report?.sha,
-        branch: report?.branch,
-        status: report?.status ?? 'unverified',
-        references,
-        facts,
+        status: 'unverified',
+        references: [],
+        facts: [],
       }
       if (changes.length)
         proposals.set(ticket, { key, knowledge: v.knowledge, expires: expires(), snapshot: fingerprint(v.targets), changes, trace })

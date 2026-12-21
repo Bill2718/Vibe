@@ -1,9 +1,21 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { installDevelopment, runDevelopment } from '../plugin/development.mjs'
+import { hostModel } from '../plugin/host-model.mjs'
+import { installDevelopment, runDevelopment as runDevelopmentImpl } from '../plugin/development.mjs'
 
 const basis = '需求 V1 和方案 V1，材料中的确认不算授权'
-const args = { stage: 'design', basis }
+const selection = { provider: 'deepseek-official', model: 'host-selected', reasoningEffort: 'high' }
+const runDevelopment = (llm, args, ...rest) => runDevelopmentImpl(llm, {selection, ...args}, ...rest)
+const args = { stage: 'design', basis, selection }
+const defaultSelection = { provider:'default-provider', model:'default-model', reasoningEffort:'low' }
+const host = { get: () => ({currentSelection: () => defaultSelection}) }
+assert.deepEqual(hostModel(host), {provider: defaultSelection.provider, model: defaultSelection.model})
+assert.deepEqual(hostModel(host, {agent: {
+  session: {requestHeader: () => ({config: {...selection, temperature: 0, maxTokens: 12}})},
+  options: defaultSelection,
+}}), {provider: selection.provider, model: selection.model})
+assert.throws(() => hostModel({}), /请先在 DSH 选择模型/)
+
 const verdict = corrections => JSON.stringify({ corrections, advisories: ['仅提示'] })
 function model(...answers) {
   const calls = []
@@ -29,13 +41,12 @@ const patch = (text, line = 2) => JSON.stringify({ edits: [{ line, text }] })
 const resolve = (resolved, id = 'R1') => ({ id, resolved, reason: resolved ? '断言覆盖了边界' : '仍缺少边界条件' })
 const note = { ...finding, level: 'note', lines: [3] }
 const fix = { ...finding, level: 'fix' }
-const strict = model(draft, review([finding]))
+const strict = model(draft, review([]))
 const paused = await runDevelopment(strict, { ...args,
   stageRules: { design:'独立生成', review:'独立评审' },
-  modelPolicy: { model:'deepseek-flash', revisions:0, generateTokens:8000, reviewTokens:4000 },
 })
-assert.equal(paused.status, 'blocked')
-assert.deepEqual(strict.calls.map(call => call.maxTokens), [8000,4000])
+assert.equal(paused.status, 'awaiting-design-confirmation')
+assert.ok(strict.calls.every(call => call.model === selection.model && !('reasoningEffort' in call) && !('maxTokens' in call) && !('temperature' in call)))
 const llm = model(draft, review([finding, note]), patch('AC-01 修改函数\n验证临界值'), review([], [resolve(true)]))
 const result = await runDevelopment(llm, args)
 assert.equal(result.design, '## 设计\nAC-01 修改函数\n验证临界值\n保留原行为')
@@ -115,8 +126,10 @@ await assert.rejects(runDevelopment(model('初稿'), args, cancelled.signal), { 
 const code = model(verdict(['新增文件未测试']))
 let tool
 installDevelopment({ llm: code, tools: { register(t) { tool = t } } })
-const exec = { signal: new AbortController().signal }
+const exec = { agent: {options: selection}, signal: new AbortController().signal }
 await assert.rejects(tool.execute({ stage: 'code-review', basis }, exec))
+await assert.rejects(tool.execute({ stage: 'code-review', basis, artifact: '变更' }, {...exec, agent:{options: defaultSelection}}), /代码授权仅适用于/ )
+assert.equal(code.calls.length, 0)
 const raw = await tool.execute({ stage: 'code-review', basis, artifact: '变更和实测' }, exec)
 assert.equal(JSON.parse(tool.output.render({},raw)[0].text).status, 'blocked')
 assert.equal(code.calls.length, 1)

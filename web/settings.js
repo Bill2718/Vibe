@@ -1,3 +1,6 @@
+import { knowledgeAccess } from './policies.js'
+import { mcpPanel } from './mcp.js'
+import { aiSettings } from './skills.js'
 import {
   $,
   esc,
@@ -10,7 +13,7 @@ import {
   button,
   empty,
   field,
-  modal,
+  modal, close,
   notify, desktopGuide,
   table,
   date,
@@ -20,53 +23,118 @@ const manage = (act, v) => api(route('manage/' + act), v)
 const line = (key, value) =>
   '<div class="line"><span>' + key + '</span><div>' + esc(value || '—') + '</div></div>'
 const title = (text, action = '') => '<div class="between"><h2>' + text + '</h2>' + action + '</div>'
-let selectedRepo
 const repositories = () => s.settings?.repos ?? s.system.repos ?? []
-const currentRepo = () => repositories().find(r => r.bindingId === selectedRepo) ?? repositories()[0]
-const resetWarning = '<p>仓库变更不影响企业知识库。新增和换绑的仓库需单独授权 AI 分析。</p>'
-const selectedScope = () => s.settings.repositoryScopes[currentRepo().bindingId] ?? {}
-function showLocalCopy(container, copy) {
-  container.innerHTML = copy?.path
-    ? line('本机路径', copy.path) +
-      line('本地分支', copy.branch || '未切换到分支') +
-      line('当前提交', copy.sha) +
-      line('最近更新', date(copy.updated, true)) +
-      (copy.dirty ? '<p class="muted">本地有未提交的改动，提交或处理改动后即可同步。</p>' : '') +
-      '<div class="tools">' +
-      button('同步代码', 'localSync', '', 'primary') +
-      button('复制路径', 'copyLocalPath', '', 'soft') +
-      '</div>'
-    : '<p class="muted">此设备尚未下载仓库。下载时使用本机 Git 凭据。</p>' +
-      button('下载代码', 'localDownload', '', 'primary')
-  container.localPath = copy?.path
+const repoName = r => r.name || r.source.split('/').filter(Boolean).at(-1).replace(/\.git$/, '')
+const findRepo = id => repositories().find(r => r.bindingId === id)
+const resetWarning = '<p class="muted">更换地址或分支后需重新关联目录，原文件保留。</p>'
+const repoIcons = {
+  book: '<path d="M5 19V6a3 3 0 0 1 3-3h11v14H8a2 2 0 0 0 0 4h11v-4M10 7h5"/>',
+  branch: '<circle cx="6" cy="18" r="3"/><circle cx="18" cy="6" r="3"/><path d="M6 3v12m12-6q0 8-9 9"/>',
+  folder: '<path d="M3 7V5a1 1 0 0 1 1-1h6l3 3h7a1 1 0 0 1 1 1v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7Z"/>',
+  copy: '<rect x="8" y="8" width="13" height="13" rx="2"/><path d="M15 5V4a1 1 0 0 0-1-1H5a2 2 0 0 0-2 2v9a1 1 0 0 0 1 1h1"/>',
 }
-async function localCopy(action) {
-  if (!s.localGit) return desktopGuide(action === 'sync' ? '同步代码' : '下载代码', '系统管理 › 代码仓库')
-  const container = $('#local-copy')
-  const { bindingId } = currentRepo()
-  container.innerHTML =
-    '<p class="muted" role="status">' +
-    { status: '正在检查本地副本…', download: '正在下载代码…', sync: '正在同步代码…' }[action] +
-    '</p>'
+const repoIcon = key => `<svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${repoIcons[key]}</svg>`
+function repositoryList(admin, enabled) {
+  const repos = repositories()
+  const add = admin && enabled ? button(repos.length ? '添加仓库' : '绑定仓库', 'addRepo', '', 'primary') : ''
+  if (!repos.length) return empty('尚未绑定仓库', s.settings?.legacyRepo ? '请配置 HTTP 或 HTTPS 地址。' : '由系统管理员添加仓库。', add)
+  return `<section class="panel repo-list">
+    <div class="between repo-heading"><div><h2>代码仓库</h2><span id="repo-count" class="muted"></span></div>${add}</div>
+    ${repos.map((r,i) => `<article class="repo-item" data-binding="${esc(r.bindingId)}">
+      <div class="repo-info">
+        <span class="repo-symbol">${repoIcon('book')}</span>
+        <div class="repo-description">
+          <div class="repo-name"><strong title="${esc(repoName(r))}">${esc(repoName(r))}</strong>
+            ${i ? '' : '<span class="repo-primary">主仓库</span>'}
+            <span class="repo-branch" title="分支 · ${esc(r.branch)}">${repoIcon('branch')}<code>${esc(r.branch)}</code></span>
+          </div>
+          <small title="${esc(r.source)}">${esc(r.source)}</small>
+        </div>
+      </div>
+      <div class="repo-local">
+        <span class="repo-state" role="status">${!enabled ? '系统已停用' : s.localGit ? '正在检查…' : '仅桌面端可关联'}</span>
+        <div class="repo-path"></div>
+      </div>
+      <div class="repo-actions"><span></span><button type="button" class="repo-more" data-action="repoMore" data-id="${esc(r.bindingId)}" aria-label="更多操作 · ${esc(repoName(r))}" title="更多操作">•••</button></div>
+    </article>`).join('')}</section>
+    ${!s.localGit && enabled ? '<p class="muted">请打开 DSH 桌面插件设置本机目录。 '+button('查看 DSH 操作步骤','gitGuide')+'</p>' : ''}
+    ${s.localGit && !s.localPaths && enabled ? '<p class="muted">请升级本机 Vibe 插件后选择目录。</p>' : ''}`
+}
+function showLocalCopy(row, copy, error = '') {
+  const id = row.dataset.binding
+  const repo = findRepo(id)
+  const path = $('.repo-path',row)
+  row.copy = copy
+  const mismatch = copy?.path && copy.branch !== repo.branch
+  path.innerHTML = error ? '<span class="error" role="alert">'+esc(error)+'</span>' :
+    copy?.path ? `${repoIcon('folder')}<span title="${esc(copy.path)}">${esc(copy.path)}</span>
+      <button type="button" data-action="copyLocalPath" data-id="${esc(id)}" title="复制路径" aria-label="复制路径">${repoIcon('copy')}</button>` : ''
+  const state = $('.repo-state',row)
+  state.textContent = error ? '检查失败' : mismatch ? '分支不符' : copy?.dirty ? '有改动' : copy?.path ? '已关联' : '未关联本机目录'
+  state.classList.toggle('attention', !!(error || mismatch || copy?.dirty))
+  state.classList.toggle('ready', !!copy?.path && !mismatch && !copy.dirty)
+  $('.repo-actions span',row).innerHTML = error ? button('重新检查','localStatus',id) :
+    copy?.path ? button('同步代码','localSync',id,'soft') : s.localPaths ? button('选择目录','pickRepo',id,'soft accent') : ''
+  $('#repo-count').textContent = '本机已关联 ' + [...document.querySelectorAll('.repo-item')].filter(el => el.copy?.path).length + ' / ' + repositories().length
+}
+async function localCopy(row, action) {
+  if (row.busy) return
+  row.busy = true
+  const bindingId = row.dataset.binding
+  $('.repo-state',row).textContent = action === 'sync' ? '同步中…' : '检查中…'
   try {
     const copy = await api(route('local/' + action), { bindingId })
-    if (container.isConnected) showLocalCopy(container, copy)
-  } catch (error) {
-    if (!container.isConnected) return
-    container.innerHTML =
-      '<p class="error" role="alert">' +
-      esc(error.message) +
-      '</p>' +
-      button('重新检查', 'localStatus', '', 'soft') +
-      (action === 'download' ? button('下载代码', 'localDownload', '', 'primary') : '') +
-      (action === 'sync' ? button('同步代码', 'localSync', '', 'primary') : '')
+    if (row.isConnected) {
+      showLocalCopy(row, copy)
+      if (action === 'sync') notify('同步完成')
+    }
+  } catch (err) {
+    if (row.isConnected) {
+      showLocalCopy(row, row.copy, action === 'sync' ? '' : err.message)
+      if (action === 'sync') notify(err.message)
+    }
+  } finally { row.busy = false }
+}
+async function pickRepo(id, row) {
+  if (!s.localPaths || row.busy) return
+  const r = findRepo(id)
+  const root = route('local/')
+  const result = await api(root + 'pick', { bindingId:id })
+  if (result.cancelled || !row.isConnected || root !== route('local/')) return
+  const empty = result.kind === 'empty'
+  modal(repoName(r) + ' · ' + (empty ? '下载代码' : '关联已有副本'),
+    line('仓库地址',r.source)+line('分支',r.branch)+line('本机目录',result.path)+
+    '<p>' + (empty ? '目录为空，使用本机 Git 下载到此目录。' :
+      '仓库地址和分支匹配，直接使用现有代码。' + (result.dirty ? '未提交的修改会保留。' : '')) + '</p>' +
+    (row.copy?.path && row.copy.path !== result.path ? '<p>原目录和文件会保留。</p>' : ''),
+    empty ? '下载并关联' : '确认关联', async () => {
+      await api(root + 'associate', {bindingId:id, token:result.token})
+      return empty ? '已下载并关联' : '已关联本机目录'
+    }, {pending:empty ? '正在下载…' : '正在关联…'})
+}
+function repoMore(id, btn) {
+  const r = findRepo(id)
+  const row = btn.closest('.repo-item')
+  const copy = row.copy
+  const admin = s.settings && s.system.enabled
+  const form = modal(repoName(r),line('仓库地址',r.source)+line('分支',r.branch)+
+    (copy?.path ? line('本机路径',copy.path)+line('本地分支',copy.branch)+line('当前提交',copy.sha)+line('最近更新',date(copy.updated,true)) : '')+
+    '<div class="tools">' +
+    (s.system.enabled && s.localPaths ? button(copy?.path ? '更改本机目录' : '选择目录','pickRepo',id,'soft') : '')+
+    (admin ? button('编辑系统仓库','bind',id) + (r !== repositories()[0] ? button('设为主仓库','makePrimary',id) : '') +
+      (r !== repositories()[0] || repositories().length === 1 ? button('移除仓库','removeRepo',id,'danger link') : '') : '')+'</div>')
+  const pick = $('[data-action=pickRepo]',form)
+  if (pick) pick.onclick = async e => {
+    e.stopPropagation()
+    close()
+    try { await pickRepo(id,row) } catch (err) { notify(err.message) }
   }
 }
-export function settings() {
+export function settings(ai) {
   const a = s.system,
     p = s.settings
   if (s.user.root) $('#adminTools').innerHTML = button('新建系统', 'newSystem', '', 'primary')
-  const tabs = { profile: '系统档案', git: '代码仓库', knowledge: '企业知识库', members: '成员与角色' }
+  const tabs = { profile: '系统档案', git: '代码仓库', knowledge: '企业知识库', ...(p && a.enabled ? { ai: 'AI 运行记录' } : {}), members: '成员与角色' }
   const requested = s.tab === 'graph' ? 'knowledge' : s.tab
   const tab = p || ['git', 'knowledge'].includes(requested) ? requested || 'profile' : 'profile'
   let html =
@@ -74,7 +142,7 @@ export function settings() {
       ? '<div class="segment settings-tabs">' +
         Object.entries(tabs)
           .filter(([key]) => p || key !== 'members')
-          .map(([k, v]) => button(v, 'tab', k, tab === k ? 'selected' : ''))
+          .map(([k, v]) => button(v, 'tab', k, tab === k || (k === 'knowledge' && ['access', 'dictionary'].includes(tab)) ? 'selected' : ''))
           .join('') +
         '</div>'
       : ''
@@ -110,55 +178,17 @@ export function settings() {
         button(a.enabled ? '停用系统' : '启用系统', 'toggleSystem', '', a.enabled ? 'danger link' : 'link')
     }
   }
-  if (tab === 'git') {
-    const repos = repositories()
-    const r = currentRepo()
-    const primary = r === repos[0]
-    html += r
-      ? '<section class="block">' +
-        title('Git 仓库', a.enabled && p ? button('添加仓库', 'addRepo', '', 'primary') : '') +
-        (repos.length > 1
-          ? '<label>选择仓库<select id="repo-select">' +
-            repos.map((item, i) => option(item.bindingId,
-              (i ? '' : '主仓库 · ') + (item.name || item.source) + ' · ' + item.branch, r.bindingId)).join('') +
-            '</select></label>'
-          : '') +
-        (r.name ? line('仓库名称', r.name) : '') +
-        line('仓库地址', r.source) +
-        line('绑定分支', r.branch) +
-        (r.source.startsWith('http:') ? '<p class="muted">HTTP 明文传输代码和凭据，请仅在可信网络中使用。</p>' : '') +
-        (a.enabled && p ? '<div class="tools">' + button('重新绑定', 'bind') +
-          (!primary ? button('设为主仓库', 'makePrimary') : '') +
-          (!primary || repos.length === 1 ? button('移除仓库', 'removeRepo', '', 'link danger') : '') + '</div>' : '') +
-        '<p class="muted">企业知识库独立于仓库配置。AI 方案和开发设计会同时检索各仓库在对应阶段获授权的目录。</p>' +
-        (s.analysisEnabled && a.enabled && p
-          ? title('AI 代码外发范围', button('配置技术阶段授权', 'analysisScope', '', 'soft')) +
-            line('当前仓库 · 方案设计', selectedScope().design ? selectedScope().directories.join('、') : '未授权') +
-            line('当前仓库 · 代码开发', selectedScope().development ? selectedScope().directories.join('、') : '未授权') +
-            (repos.length > 1 ? line('联合分析范围', ['design', 'development'].map((key,i) =>
-              ['方案 ', '开发 '][i] + repos.filter(x => p.repositoryScopes[x.bindingId]?.[key]).length + '/' + repos.length + ' 个仓库').join(' · ')) : '')
-          : '') +
-        '</section><section class="block">' +
-        title('本地副本') +
-        (s.localGit && a.enabled
-          ? '<div id="local-copy"></div>'
-          : '<p class="muted">' +
-            (a.enabled
-                ? '请打开 DSH 桌面插件，使用本机 Git 凭据下载或同步代码。'
-                : '启用系统后可下载代码。') +
-            '</p>' + (a.enabled ? '<div class="tools">' + button('查看 DSH 操作步骤', 'gitGuide', '', 'soft') + '</div>' : '')) +
-        '</section>'
-      : empty(
-          '尚未绑定仓库',
-          p?.legacyRepo
-            ? '旧仓库使用本地路径，请配置可供成员访问的 HTTP 或 HTTPS 地址。'
-            : '由系统管理员配置仓库地址和分支。',
-          a.enabled && p ? button('绑定仓库', 'bind', '', 'primary') : '',
-        )
+  if (tab === 'git') html += repositoryList(p, a.enabled)
+  if (p && a.enabled && ['knowledge', 'access', 'dictionary'].includes(tab)) {
+    html += '<div class="kb-pages">' + Object.entries({ knowledge: '知识库连接', access: 'AI 使用授权', dictionary: '业务字典' })
+      .map(([k, v]) => button(v, 'tab', k, tab === k ? 'soft selected' : 'link')).join('') + '</div>'
+    if (tab === 'access' && ai) html += knowledgeAccess(ai)
+    if (tab === 'dictionary' && ai) html += '<div class="panel sk-library">' + mcpPanel(ai) + '</div>'
   }
   if (tab === 'knowledge') {
     html += '<div class="knowledge-layout"><section class="block" id="knowledge">正在读取知识库配置…</section></div>'
   }
+  if (tab === 'ai' && ai) html += aiSettings(ai)
   if (tab === 'members') {
     html +=
       '<div class="subbar">' +
@@ -187,11 +217,8 @@ export function settings() {
   }
   $('#workspace').innerHTML = '<div class="settings">' + html + '</div>'
   if ($('#knowledge')) void knowledgePanel($('#knowledge'), !!p)
-  if ($('#repo-select')) $('#repo-select').onchange = e => {
-    selectedRepo = e.target.value
-    settings()
-  }
-  if ($('#local-copy')) void localCopy('status')
+  if (tab === 'git' && s.localGit && a.enabled)
+    for (const row of document.querySelectorAll('.repo-item')) void localCopy(row,'status')
 }
 export function accounts() {
   $('#adminTools').innerHTML = button('新建账号', 'user', '', 'primary')
@@ -245,38 +272,37 @@ function systemForm(a) {
 }
 function editRepo(r) {
   return modal(
-    r ? '重新绑定' : repositories().length ? '添加仓库' : '绑定仓库',
-    field('仓库名称', 'name', r?.name, 'maxlength="80" placeholder="如前端、后端、订单模块"') +
-      field('仓库地址', 'source', r?.source, 'required maxlength="500" type="url" maxlength="1000" placeholder="http://git.example.com/team/project.git"') +
+    r ? '编辑系统仓库' : repositories().length ? '添加仓库' : '绑定仓库',
+    field('仓库用途', 'name', r?.name, 'maxlength="80" placeholder="如前端、后端、订单模块"') +
+      field('仓库地址', 'source', r?.source, 'required type="url" maxlength="1000" placeholder="http://git.example.com/team/project.git"') +
       field('分支', 'branch', r?.branch || 'main', 'required maxlength="160"') +
-      '<p class="muted">支持 HTTP 和 HTTPS。HTTP 明文传输代码和凭据，仅限可信网络。请勿在地址中填写账号或令牌。成员使用个人 Git 凭据访问，读写权限由 Git 仓库管理。</p>' +
-      (repositories().length ? resetWarning : ''),
+      '<p class="muted">优先使用 HTTPS，不要在地址中填写账号或令牌。</p>' +
+      (r ? resetWarning : ''),
     '保存配置',
     async v => {
-      const saved = await manage('bind', { ...v, operation: r ? 'replace' : 'add', bindingId: r?.bindingId })
-      selectedRepo = saved.bindingId
+      await manage('bind', { ...v, operation: r ? 'replace' : 'add', bindingId: r?.bindingId })
       return '仓库配置已保存'
     },
     { cls: 'repo-dialog' },
   )
 }
-function changeRepo(operation) {
-  const r = currentRepo()
+function changeRepo(operation, id) {
+  const r = findRepo(id)
   const remove = operation === 'remove'
   return modal(remove ? '移除仓库' : '设为主仓库',
     line('仓库地址', r.source) + line('分支', r.branch) +
       (remove ? '<p>移除后保留本地副本和历史记录，无法继续同步或交付该绑定。</p>' : '') +
-      (remove ? resetWarning : '<p>主仓库优先作为编码目标，切换不改变联合分析范围。</p>'),
+      (remove ? '' : '<p>主仓库优先作为编码目标，切换不改变联合分析范围。</p>'),
     remove ? '确认移除' : '确认切换',
     async () => {
       await manage('bind', { operation, bindingId: r.bindingId })
-      selectedRepo = undefined
       return remove ? '已移除仓库' : '已切换主仓库'
     }, { destructive: true })
 }
 export const settingsActions = {
   tab: (k) => {
     s.tab = k
+    if (['ai', 'access', 'dictionary'].includes(k)) return s.refresh()
     settings()
   },
   newSystem: () => systemForm(),
@@ -396,48 +422,17 @@ export const settingsActions = {
       { destructive: true },
     )
   },
-  analysisScope: () =>
-    modal(
-      '方案与开发 · AI 代码外发范围',
-      line('当前仓库', currentRepo().name || currentRepo().source) +
-        line('分支', currentRepo().branch) +
-        '<p>启用相应技术阶段后，桌面 DSH 可将授权目录内的文件名及相关源码片段发送至 DeepSeek。请排除机密、个人信息和禁止外发的文件。</p>' +
-        field(
-          '允许的相对目录，每行一个',
-          'scope',
-          selectedScope().directories?.join('\n'),
-          'rows="5" placeholder="例如 src 或 tests"',
-          true,
-        ) +
-        '<label><input type="checkbox" name="design" ' +
-        (selectedScope().design ? 'checked' : '') +
-        '> 授权方案设计使用上述范围</label>' +
-        '<label><input type="checkbox" name="development" '+(selectedScope().development?'checked':'')+'> 授权开发会话将范围内的实现与测试文件、差异及运行结果发送至 DeepSeek。确认设计后在隔离副本编码、自测</label>' +
-        '<p class="muted">输入 . 代表全部可检索目录。留空关闭当前仓库的代码分析，重新绑定后需重新授权。</p>',
-      '保存范围',
-      async (v) => {
-        await manage('analysis', {
-          bindingId: currentRepo().bindingId,
-          deepseek: true,
-          design: v.design === 'on', development:v.development==='on',
-          directories: v.scope
-            .split('\n')
-            .map((x) => x.trim())
-            .filter(Boolean),
-        })
-        return '已更新分析范围'
-      },
-    ),
-  bind: () => editRepo(currentRepo()),
+  bind: id => editRepo(findRepo(id)),
   addRepo: () => editRepo(),
-  makePrimary: () => changeRepo('primary'),
-  removeRepo: () => changeRepo('remove'),
-  localStatus: () => localCopy('status'),
-  localDownload: () => localCopy('download'),
-  localSync: () => localCopy('sync'),
-  gitGuide: () => desktopGuide('下载代码或同步代码', '系统管理 › 代码仓库'),
-  copyLocalPath: async () => {
-    const path = $('#local-copy')?.localPath
+  makePrimary: id => changeRepo('primary',id),
+  removeRepo: id => changeRepo('remove',id),
+  repoMore,
+  pickRepo: (id,btn) => pickRepo(id,btn.closest('.repo-item')),
+  localStatus: (id,btn) => localCopy(btn.closest('.repo-item'),'status'),
+  localSync: (id,btn) => localCopy(btn.closest('.repo-item'),'sync'),
+  gitGuide: () => desktopGuide('选择目录或同步代码', '系统管理 › 代码仓库'),
+  copyLocalPath: async (id,btn) => {
+    const path = btn.closest('.repo-item').copy?.path
     if (path) {
       await navigator.clipboard.writeText(path)
       notify('已复制本机路径')
@@ -516,7 +511,7 @@ async function knowledgePanel(panel, admin) {
   setup.innerHTML = title(bound ? '修改连接配置' : '连接 WeKnora') +
     '<p class="muted">填写服务地址和账号，测试连接后从列表中选择知识库。</p>' +
     '<form id="knowledge-connect-form">' +
-    field('服务器地址', 'origin', connection?.origin || '', 'required maxlength="500" type="url" placeholder="https://weknora.example.com"') +
+    field('服务器地址', 'origin', connection?.origin || '', 'required type="url" placeholder="https://weknora.example.com"') +
     field('登录用户', 'email', connection?.email || '', 'required maxlength="254" type="text" placeholder="用户名或邮箱" autocomplete="username"') +
     field('登录密码', 'password', '', 'type="password" maxlength="4096" autocomplete="current-password" ' +
       (connection?.hasPassword ? 'placeholder="留空使用已保存密码"' : 'required')) +

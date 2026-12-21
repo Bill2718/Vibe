@@ -3,7 +3,7 @@ import {execFileSync} from 'node:child_process'
 import {mkdtempSync,writeFileSync,rmSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
-import {runDevelopment} from '../plugin/development.mjs'
+import {runDevelopment as runDevelopmentImpl} from '../plugin/development.mjs'
 import {delivery,packet,snapshot,validateSteps,validateScope} from '../plugin/skills/vibe-development/scripts/execution.mjs'
 
 const cwd=mkdtempSync(join(tmpdir(),'vibe-execution-'))
@@ -11,6 +11,7 @@ const git=(...args)=>execFileSync('git',args,{cwd,encoding:'utf8'}).trim()
 const write=(name,text)=>writeFileSync(join(cwd,name),text)
 const step={id:'DEV-01',depends:[],tasks:['T-01'],acceptance:['AC-01'],files:['lib.js','new.test.js'],
   change:'修正边界',test:'node --test',expected:'返回约定值',onFailure:'核对单位'}
+const runDevelopment = (llm,args,...rest) => runDevelopmentImpl(llm,{selection:{provider:"deepseek-official",model:"host-selected"},...args},...rest)
 const calls=[]
 const llm={ async *stream(request){
   calls.push(request)

@@ -68,8 +68,6 @@ export async function bind(
 ) {
   const value = change.parse(input)
   const repos = publicRepos(raw)
-  const original = repos.map(r => r.bindingId).sort()
-  const primary = repos[0]
   const index = value.operation === 'add' ? repos.length :
     'bindingId' in value ? repos.findIndex(r => r.bindingId === value.bindingId) : 0
   check(index >= 0, '仓库配置已变更，请刷新', 409)
@@ -79,20 +77,6 @@ export async function bind(
     await c.query('UPDATE systems SET repo=$1 WHERE id=$2', [
       first ? { ...first, additional } : null, sid,
     ])
-    if (primary?.bindingId !== first?.bindingId) {
-      await c.query(
-        `UPDATE systems SET
-          analysis_dirs=ARRAY(SELECT jsonb_array_elements_text(repository_scopes->$2::text->'directories')),
-          analysis_cloud=coalesce(jsonb_array_length(repository_scopes->$2::text->'directories')>0,false),
-          design_cloud=coalesce((repository_scopes->$2::text->>'design')::boolean,false),
-          development_cloud=coalesce((repository_scopes->$2::text->>'development')::boolean,false)
-         WHERE id=$1`,
-        [sid, first?.bindingId ?? null],
-      )
-    }
-    if (original.join() !== repos.map(r => r.bindingId).sort().join()) {
-      if (previous) await c.query('UPDATE systems SET repository_scopes=repository_scopes - $2::text WHERE id=$1', [sid, previous.bindingId])
-    }
     await audit(c, uid, sid, 'repository.' + action, { bindingId: repo.bindingId, branch: repo.branch })
     return repo
   }

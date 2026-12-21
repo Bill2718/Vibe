@@ -86,13 +86,13 @@ docker compose --env-file "$envfile" -f deploy/compose.yaml exec app cat /var/li
 1. 将 Vibe-Plugin 完整解压到固定目录，保留所有依赖。
 2. 在 DSH「插件 → 添加插件」粘贴解压目录下 `plugin` 子目录的绝对路径，点击「安装 → 立即启用」。不要移动或删除解压目录。详见[安装与自检](plugin-install.md)。
 3. 打开「Vibe 工作台」并登录。插件自动注册 vibe-requirement、vibe-design、vibe-development、vibe-testing。系统测试从开发记录进入测试会话，回工作台读取报告，预览并采用后人工确认提交。详见[企业知识库与问答](guide/enterprise-knowledge.md)及[交付测试](guide/code-delivery.md)。
-4. 验收时使用测试项目，检查浏览器和桌面能看到相同需求。在有需求权限的账号下点「AI 新建需求」，确认新会话带入系统信息，再明确要求提交并到浏览器核对版本。方案和开发还需分别授权目录，首次进入时插件直接调用本机 Git 准备缺失的个人 Git 副本。
+4. 验收时使用测试项目，检查浏览器和桌面能看到相同需求。在有需求权限的账号下点「AI 新建需求」，确认新会话带入系统信息，再明确要求提交并到浏览器核对版本。请逐个关联本机目录，验证已有副本不会重复下载。
 
 升级时先按[迁移指南](migrations.md)备份并升级共享服务，再完全退出 DSH，解压新版到新目录并重新链接。保留旧包以便回退。旧地址会自动沿用。重启前的会话需重新从工作台进入。若登录正常但没有 AI 入口，请检查服务和插件版本、用户角色、模型配置及下列管理员覆盖设置。
 
 桌面优先使用管理员指定的 `VIBE_SERVER_URL`（界面只读），其次读取当前 desktop 配置下的 `.vibe/server-url`，已有地址可沿用。未配置时自动引导，避免连到本机演示数据。
 
-桌面 `VIBE_ANALYSIS`（分析和内置技能）与 `VIBE_SESSIONS`（原生对话工具）独立默认开启。共享服务默认启用 `VIBE_ANALYSIS`。管理员可将相应变量设为 `0` 并重启对应进程来关闭。项目角色、目录及各阶段授权仍需单独配置。
+桌面 `VIBE_ANALYSIS`（分析和内置技能）与 `VIBE_SESSIONS`（原生对话工具）独立默认开启。共享服务默认启用 `VIBE_ANALYSIS`。管理员可将相应变量设为 `0` 并重启对应进程来关闭。项目角色继续生效，代码副本目录在个人电脑选择。
 
 升级后按[连接说明](guide/enterprise-knowledge.md)配置 WeKnora。新版本的桌面专项回归可运行 `bash scripts/test-testing-electron.sh`。
 
@@ -116,13 +116,13 @@ DSH Web 端口如为自定义值，应同时设置 `VIBE_WEB_PORT`。打开 DSH�
 
 ### 桌面原生会话
 
-启用 [需求会话](guide/requirement-session.md) 和 [方案会话](guide/design-session.md) 时，用同一版本的仓库链接插件并保留同级 editor 和 server 目录。需要方案代码上下文时，由管理员针对绑定仓库授权目录并单独勾选方案设计。桌面从各自的本地副本读取，服务端不需要访问桌面套接字或用户代码。
+启用 [需求会话](guide/requirement-session.md) 和 [方案会话](guide/design-session.md) 时，用同一版本的仓库链接插件并保留同级 editor 和 server 目录。需要方案代码上下文时，由使用者在本次会话中确认使用代码仓库。桌面从各自的本地副本读取，服务端不需要访问桌面套接字或用户代码。
 
 macOS 验收命令为 `npm run test:design-session`。需已安装 DeepSeek Harness 桌面客户端，且隔离测试配置可调用官方 DeepSeek。脚本会使用真实模型，向其提供合成测试数据。使用独立的数据库、个人仓库和 DSH 配置，退出时清理，截图留在 .local/design-session-screens。
 
 ### 开发会话
 
-先备份并升级共享服务，确认已完成迁移 014。重启桌面宿主后按[开发会话](guide/development-session.md)授权目录，首次进入时自动准备个人副本。开发会话由桌面调用官方 DeepSeek。自测使用 macOS 的 /usr/bin/sandbox-exec 和 DSH 自带的 Node.js 24。
+先备份并升级共享服务，确认已完成迁移 014。重启桌面宿主后按[开发会话](guide/development-session.md)关联各仓库已有副本或下载到空目录。开发会话由桌面调用官方 DeepSeek。自测使用 macOS 的 /usr/bin/sandbox-exec 和 DSH 自带的 Node.js 24。
 
 `npm run test:development-session` 在隔离的 DSH 配置和临时数据库中使用真实模型，创建合成需求、方案和本机 Git 副本。会产生模型用量，测试结束后保留 .local/development-session-screens 下的截图、合成提交补丁和记录。只运行工作区边界测试可执行 `mkdir -p .local && node tests/development-session-guards.mjs`。
 
@@ -164,11 +164,11 @@ macOS 验收命令为 `npm run test:design-session`。需已安装 DeepSeek Harn
 
 ### 方案知识参考
 
-迁移 011 将 requirement_knowledge 更名为 record_knowledge，保留需求历史并支持方案记录。安排服务和插件同步升级，数据库变更后旧进程不可继续使用旧表名。已启用的知识库会同时约束需求、方案和开发设计提交。model 授权也适用于方案模型调用。Git 代码仍保存在个人副本，按方案用途单独授权，详见[方案会话](guide/design-session.md)。
+迁移 011 将 requirement_knowledge 更名为 record_knowledge，保留需求历史并支持方案记录。安排服务和插件同步升级，数据库变更后旧进程不可继续使用旧表名。已启用的知识库会同时约束需求、方案和开发设计提交。model 授权也适用于方案模型调用。Git 代码仍保存在个人副本，在会话开始时确认使用，详见[方案会话](guide/design-session.md)。
 
 ### 开发设计知识参考
 
-沿用迁移 011。同步升级服务、网页与桌面插件。使用 AI 开发设计需要连接允许模型参考、开发角色及 Git 的代码开发目录授权。手工编写可单独使用知识库。详见[开发设计会话](guide/development-session.md#核对开发设计知识参考)。
+沿用迁移 011。同步升级服务、网页与桌面插件。使用 AI 开发设计需要连接允许模型参考、开发角色及已关联的本机 Git 副本。手工编写可单独使用知识库。详见[开发设计会话](guide/development-session.md#核对开发设计知识参考)。
 
 ### 编码与自测知识参考
 

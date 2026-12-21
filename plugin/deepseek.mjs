@@ -1,16 +1,11 @@
 import { randomUUID } from 'node:crypto'
 
-export async function deepseek(llm, conversation, schema, signal, tools = []) {
-  const provider = 'deepseek-official'
-  const model = 'deepseek-v4-flash'
+export async function deepseek(llm, conversation, schema, signal, tools = [], selection) {
+  const { provider, model } = selection
   const stream = llm.stream({
-    provider,
-    model,
+    provider, model,
     signal,
     tools,
-    temperature: 0,
-    maxTokens: 4000,
-    reasoningEffort: 'off',
     system:
       conversation[0].content +
       (tools.length ? '\n可先调用只读工具。完成调查后再输出 JSON。' : '') +

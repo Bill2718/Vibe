@@ -7,8 +7,6 @@ export async function fixture(api, root, home, { editable = false } = {}) {
   const { user } = await api('me')
   const url = 'https://fixture.invalid/work-orders.git'
   const { bindingId } = await api(root + '/manage/bind', { source: url, branch: 'main' })
-  const scope = { deepseek: true, design: true, directories: ['src'] }
-  await api(root + '/manage/analysis', scope)
   const instance = createHash('sha256').update(process.env.VIBE_SERVER_URL).digest('hex').slice(0, 24)
   const path = join(home, 'repos', instance, String(user.id), root.split('/')[1], bindingId)
   mkdirSync(join(path, 'src'), { recursive: true })
@@ -57,5 +55,5 @@ export async function fixture(api, root, home, { editable = false } = {}) {
       num: 1,
       content: { ...req.content, detail: '新版本额外要求导出报表' },
     })
-  return { parent, sha, git, scope, commit, upgrade }
+  return { parent, sha, git, bindingId, commit, upgrade }
 }

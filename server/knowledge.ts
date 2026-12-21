@@ -135,7 +135,9 @@ async function sources(sid: number) {
   }
 }
 
-async function remote(x: Source, search: boolean, signal: AbortSignal, query?: string, resource?: string, limit = 5) {
+const retrievalLimit = 5
+const excerptLimit = 600
+async function remote(x: Source, search: boolean, signal: AbortSignal, query?: string, resource?: string, limit = retrievalLimit) {
   const url = x.origin + '/api/v1/' + (resource ?? 'knowledge-bases/' + x.kb)
   const init: RequestInit & { signal: AbortSignal } = {
     signal,
@@ -377,7 +379,7 @@ export async function retrieve(
   row: Awaited<ReturnType<typeof current>>,
   query: string,
   model: boolean,
-  limits: { hits: number; chars: number; allowModel: boolean },
+  limits: { allowModel: boolean },
 ) {
   check(!model || limits.allowModel, '此阶段仅允许人工检索知识，请在编辑器中核对', 403)
   const x = await configuredSource(sid, row)
@@ -398,15 +400,15 @@ export async function retrieve(
           chunk_index: z.number().int().nullish(),
         }),
       )
-      .parse(await remote(x, true, signal, query, undefined, limits.hits))
+      .parse(await remote(x, true, signal, query, undefined, retrievalLimit))
     const unique = new Map(hits.filter((h) => h.content.trim()).map((h) => [h.id, h]))
-    return [...unique.values()].slice(0, limits.hits).map((h, i) => ({
+    return [...unique.values()].slice(0, retrievalLimit).map((h, i) => ({
       ref: 'K' + (i + 1),
       document: h.knowledge_id,
       chunk: h.id,
       position: h.chunk_index,
       title: h.knowledge_title?.slice(0, 180) || '知识文档',
-      excerpt: h.content.slice(0, limits.chars).replace(/[\ud800-\udbff]$/, ''),
+      excerpt: h.content.slice(0, excerptLimit).replace(/[\ud800-\udbff]$/, ''),
       digest: createHash('sha256').update(h.content).digest('hex'),
     }))
   } catch (err) {
@@ -441,7 +443,7 @@ export async function sourceExcerpt(
     )
     return {
       title: String(doc.title).slice(0, 180),
-      excerpt: part.content.slice(0, 600),
+      excerpt: part.content.slice(0, excerptLimit),
       changed: createHash('sha256').update(part.content).digest('hex') !== ref.digest,
     }
   } catch {

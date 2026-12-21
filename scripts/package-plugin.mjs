@@ -42,6 +42,7 @@ try {
     'server/snapshot.mjs',
     'node_modules/typescript',
     'node_modules/yaml',
+    'docs/migrations.md',
     'docs/guide/enterprise-knowledge.md',
     'docs/guide/code-delivery.md',
     'docs/guide/testing.md',
@@ -59,7 +60,7 @@ try {
   }
   for (const script of ['install-desktop.mjs', 'check-desktop-package.mjs', 'set-server.mjs'])
     copy(join(root, 'scripts', script), join(stage, script))
-  writeFileSync(join(stage, 'README.md'), readFileSync(join(root, 'docs/plugin-install.md'), 'utf8').replaceAll('](guide/', '](docs/guide/'))
+  writeFileSync(join(stage, 'README.md'), readFileSync(join(root, 'docs/plugin-install.md'), 'utf8').replaceAll('](guide/', '](docs/guide/').replaceAll('](migrations.md)', '](docs/migrations.md)'))
   copy(join(root, 'scripts/install.command'), join(stage, 'install.command'))
   writeFileSync(join(stage, 'set-server.cmd'), '@echo off\r\nchcp 65001 >nul\r\ncall "%~dp0install.cmd" --set-server\r\nif not errorlevel 1 pause\r\n')
   writeFileSync(join(stage, 'install.cmd'), readFileSync(join(root, 'scripts/install.cmd'), 'utf8').replace(/\r?\n/g, '\r\n'))

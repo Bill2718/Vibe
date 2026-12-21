@@ -1,3 +1,4 @@
+import {installSteps,pinComposition,requireComposition} from './composition-runs.ts'
 import { pinTools, runTools } from './mcp-grants.ts'
 import { policy } from './policies.ts'
 import { randomUUID } from 'node:crypto'
@@ -15,7 +16,7 @@ const stage = stages.exclude(['req'])
 type Stage = z.infer<typeof stage>
 const parentKind = { design: 'req', devDesign: 'design', dev: 'devDesign', test: 'dev' }
 const auth = z.strictObject({ sessionId: z.string().regex(/^[a-zA-Z0-9_-]{8,128}$/) })
-const start = auth.extend({ policyProtocol: z.literal(1).optional(), stage, num: id, parent: id, base: z.int().nonnegative(), retest: id.optional() })
+const start = auth.extend({ compositionProtocol:z.literal(1).optional(), policyProtocol: z.union([z.literal(1),z.literal(2)]).optional(), stage, num: id, parent: id, base: z.int().nonnegative(), retest: id.optional() })
 export const stageProof = auth.extend({ runId: z.uuid(), revision: z.int().positive() })
 type Owner = { sid: number; uid: number; login: string }
 type Client = PoolClient
@@ -61,8 +62,8 @@ async function create(c: Client, s: Owner, input: unknown) {
   const snapshot = await policy(c, s.sid, t.stage)
   const knowledgeRevision = await knowledge(c, s.sid)
   check(!knowledgeRevision || snapshot.config.allowModel, '本阶段知识仅供人工检索，请使用表单核对', 403)
-  if (snapshot.custom && (t.stage === 'devDesign' || t.stage === 'dev'))
-    check(t.policyProtocol, '本系统已配置开发参数，请升级 Vibe 插件', 409)
+  if (t.stage === 'devDesign' || t.stage === 'dev')
+    check(t.policyProtocol === 2, '请升级 Vibe 插件以使用 DSH 模型配置', 409)
   const snap = await assemble(c, t.stage, item.version, !!t.retest)
   const runId = randomUUID()
   await c.query(
@@ -88,7 +89,7 @@ async function create(c: Client, s: Owner, input: unknown) {
     ],
   )
   await audit(c, s.uid, s.sid, 'skill.start', { runId, stage: t.stage, version: item.version, parent: t.parent })
-  return { ...t, policy: snapshot, runId, sid: s.sid, uid: s.uid, version: String(item.version), sha256: snap.sha256 }
+  return { ...await pinComposition(c,s.sid,t.stage,runId,t.compositionProtocol), ...t, policy: snapshot, runId, sid: s.sid, uid: s.uid, version: String(item.version), sha256: snap.sha256 }
 }
 async function owned(c: Client, s: Owner, key: string, session: string) {
   const {
@@ -141,6 +142,7 @@ export async function checkStageRecord(
     return
   }
   await valid(c, r)
+  await requireComposition(c,r.id)
   matches(r, request)
   check(
     r.revision === proof.revision && (r.stage === 'test' || r.preview === fingerprint(request)),
@@ -183,6 +185,7 @@ async function action(c: Client, s: Owner, runId: string, op: string, input: unk
     return {runId,ok:true,...(mcp.length && {mcp})}
   }
   if (op === 'prepare') {
+    await requireComposition(c,runId)
     const { request } = auth.extend({ request: z.record(z.string(), z.unknown()).optional() }).parse(input)
     if (r.stage === 'test') check(!request, '请通过测试表单采用报告', 400)
     else matches(r, request)
@@ -195,8 +198,15 @@ async function action(c: Client, s: Owner, runId: string, op: string, input: unk
   }
   return { ok: true }
 }
+export async function verifyStageStep(c:PoolClient,s:Owner,key:string,session:string){
+  const system=await authorize(c,s.uid,s.sid,undefined,true)
+  const run=await owned(c,s,key,session)
+  check(system.roles.includes(role(run.stage)))
+  await valid(c,run)
+}
 export function installStages(api: Router) {
   const root = '/systems/:sid/stage-runs'
+  installSteps(api,root,verifyStageStep)
   api.post('/systems/:sid/skills/stages', async (req, res) => {
     const s = { sid: id.parse(req.params.sid), uid: res.locals.user.id, login: res.locals.token }
     const change = z

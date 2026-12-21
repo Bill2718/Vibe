@@ -1,8 +1,10 @@
+import { installHistory } from './composition-runs.ts'
+import { installMethods } from './methods.ts'
 import { installTrials, cleanTrials } from './skill-runs.ts'
-import { installRequirements } from './requirement-runs.ts'
+import { installRequirements, verifyRequirementStep } from './requirement-runs.ts'
 import { installMcp } from './mcp.ts'
 import { installPolicies } from './policies.ts'
-import {installStages} from './stage-runs.ts'
+import { installStages, verifyStageStep } from './stage-runs.ts'
 import { installSkills, pilot, stagePilot } from './skills.ts'
 import { installDelivery } from './delivery.ts'
 import { installRecordKnowledge } from './record-knowledge.ts'
@@ -76,8 +78,9 @@ if (process.env.VIBE_TRUST_GATEWAY === '1') app.set('trust proxy', 1)
 app.use((req, res, next) => {
   const upload =
     req.is('application/octet-stream') &&
-    (/^\/vibe\/api\/systems\/\d+\/uploads\/(req|design|devDesign|test)$/.test(req.path) ||
-      /^\/vibe\/api\/(?:systems\/\d+\/)?skills\/import(?:\/(?:req|design|devDesign|dev|test))?$/.test(req.path))
+    (/^\/vibe\/api\/(?:systems\/\d+\/)?methods\/[a-z0-9-]+\/upload$/.test(req.path) ||
+      /^\/vibe\/api\/systems\/\d+\/uploads\/(req|design|devDesign|test)$/.test(req.path) ||
+      /^\/vibe\/api\/(?:systems\/\d+\/)?skills\/(?:import|(?:import|upload)\/(?:req|design|devDesign|dev|test))$/.test(req.path))
   if (
     !origins.some((url) => url.host === req.headers.host) ||
     (!['GET', 'HEAD'].includes(req.method) &&
@@ -162,6 +165,8 @@ api.use(async (req, res, next) => {
 installPolicies(api)
 installMcp(api)
 installSkills(api)
+installMethods(api)
+installHistory(api,verifyRequirementStep,verifyStageStep)
 installTrials(api)
 installRequirements(api)
 installStages(api)
@@ -203,6 +208,7 @@ api.get('/me', async (req, res) => {
     [user.id],
   )
   for (const system of systems) {
+    if(process.env.VIBE_COMPOSITIONS==='1') system.compositionProtocol=1
     if(pilot && system.managed_req) system.requirementSkillProtocol=2
     delete system.managed_req
     if (!stagePilot || !system.skillStages) delete system.skillStages
@@ -337,6 +343,7 @@ api.get('/systems/:sid/development-session/mine', async (req, res) => {
 })
 api.get('/systems/:sid/development-session', async (req, res) => {
   const system = await authorize(db, res.locals.user.id, id.parse(req.params.sid), 'dev')
+  check(req.query.useRepositories === '1', '请升级桌面插件并确认本次使用的代码仓库', 409)
   res.set('Cache-Control', 'no-store').json(developmentScope(system))
 })
 api.get('/systems/:sid/design-session/mine', async (req, res) => {
@@ -357,7 +364,7 @@ api.get('/systems/:sid/design-session/mine', async (req, res) => {
 })
 api.get('/systems/:sid/design-session', async (req, res) => {
   const system = await authorize(db, res.locals.user.id, id.parse(req.params.sid), 'design')
-  res.set('Cache-Control', 'no-store').json(designScope(system))
+  res.set('Cache-Control', 'no-store').json(designScope(system, req.query.useRepositories === '1'))
 })
 api.get('/systems/:sid/settings', async (req, res) => {
   const sid = id.parse(req.params.sid)
@@ -379,10 +386,6 @@ api.get('/systems/:sid/settings', async (req, res) => {
         maintainers,
         repo: publicRepo(s.repo),
         repos: publicRepos(s.repo),
-        repositoryScopes: s.repository_scopes,
-        directories: s.analysis_dirs,
-        design: s.design_cloud,
-        development: s.development_cloud,
         legacyRepo: !!s.repo && !publicRepo(s.repo),
       }
     }),
@@ -433,38 +436,6 @@ api.post('/systems/:sid/manage/:action', async (req, res) => {
           else await c.query('DELETE FROM members WHERE sid=$1 AND uid=$2', [sid, uid])
           await audit(c, me, sid, 'member.roles', { uid, before: previous?.roles ?? [], after: list })
           break
-        }
-        case 'analysis': {
-          check(analysisEnabled, '功能未启用', 404)
-          check(publicRepo(s.repo) && s.enabled, '请先绑定仓库', 409)
-          const directoryList = z
-            .array(
-              z
-                .string()
-                .trim()
-                .max(180)
-                .regex(
-                  /^(?:\.|[^./\\:\x00-\x1f][^/\\:\x00-\x1f]*(?:\/[^./\\:\x00-\x1f][^/\\:\x00-\x1f]*)*)$/,
-                ),
-            )
-            .max(24)
-          const repos = publicRepos(s.repo)
-          const bindingId = z.uuid().parse(req.body.bindingId ?? repos[0].bindingId)
-          check(repos.some(r => r.bindingId === bindingId), '仓库已变化，请刷新', 409)
-          const directories = directoryList.parse(req.body.directories)
-          check(!directories.length || req.body.deepseek === true, '请确认授权 DeepSeek 读取所选代码', 400)
-          const setting = {
-            directories,
-            design: !!directories.length && req.body.design === true,
-            development: !!directories.length && req.body.development === true,
-          }
-          await c.query('UPDATE systems SET repository_scopes=jsonb_set(repository_scopes,ARRAY[$2::text],$3) WHERE id=$1',
-            [sid, bindingId, setting])
-          if (bindingId === repos[0].bindingId) await c.query(
-            'UPDATE systems SET analysis_dirs=$2,analysis_cloud=$3,design_cloud=$4,development_cloud=$5 WHERE id=$1',
-            [sid, directories, !!directories.length, setting.design, setting.development],
-          )
-          return { ok: true }
         }
         default:
           throw new Problem(404, '未找到操作')

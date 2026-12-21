@@ -48,6 +48,8 @@ spec:
               value: {{ printf "https://%s" $host | quote }}
             - name: VIBE_REQUIREMENT_PILOT
               value: {{ ternary "1" "0" .Values.skillPilots.requirement | quote }}
+            - name: VIBE_COMPOSITIONS
+              value: {{ ternary "1" "0" .Values.skillPilots.compositions | quote }}
             - name: VIBE_STAGE_PILOT
               value: {{ ternary "1" "0" .Values.skillPilots.stages | quote }}
             - name: VIBE_TRUST_GATEWAY

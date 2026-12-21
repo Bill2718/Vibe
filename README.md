@@ -22,25 +22,27 @@ Web 和桌面插件按相同角色权限显示需求、方案、开发和测试�
 
 ## 桌面插件下载安装
 
-**[下载精简版桌面插件 ZIP](https://github.com/Bill2718/Vibe/releases/download/v0.5.0-rc.2-offline.13/Vibe-Plugin-0.5.0-rc.2.enterprise.8-universal.zip)** · [SHA256SUMS](https://github.com/Bill2718/Vibe/releases/download/v0.5.0-rc.2-offline.13/SHA256SUMS) · [详细安装与升级说明](docs/plugin-install.md)
+**[下载精简版桌面插件 ZIP](https://github.com/Bill2718/Vibe/releases/download/v0.5.0-rc.2-offline.14/Vibe-Plugin-0.5.0-rc.2.enterprise.10-universal.zip)** · [SHA256SUMS](https://github.com/Bill2718/Vibe/releases/download/v0.5.0-rc.2-offline.14/SHA256SUMS) · [详细安装与升级说明](docs/plugin-install.md)
 
-适用于已部署 [v0.5.0-rc.2-offline.13](https://github.com/Bill2718/Vibe/releases/tag/v0.5.0-rc.2-offline.13) 服务的团队。请先安装 DeepSeek Harness（DSH）桌面版，并向管理员获取服务地址。插件已包含五个技能入口。
+适用于已部署 [v0.5.0-rc.2-offline.14](https://github.com/Bill2718/Vibe/releases/tag/v0.5.0-rc.2-offline.14) 服务的团队。请先安装 DeepSeek Harness（DSH）桌面版，并向管理员获取服务地址。插件已包含五个技能入口。GIE Harness 和原版 DSH 使用同一个 ZIP，无需修改快捷方式起始位置。
 
 1. 启动一次 DSH，再完全退出。将新版插件解压到独立目录，保留整个目录。
 2. Windows 双击 `install.cmd`，macOS 双击 `install.command`，Linux 执行 `sh install.command`。手动添加方式见[插件安装指南](docs/plugin-install.md)。
 3. 重新打开 DSH，进入「Vibe 工作台」，填写管理员提供的服务地址，点击「保存并连接」后登录。
 
-**从 offline.12 升级**　先备份 PostgreSQL、附件和私有配置，保留旧版安装包。把原 `vibe.env` 复制到新目录并核对模板。服务端首次启动自动执行[迁移 022–028](docs/migrations.md)。验证登录、历史成果、附件和知识库后，再更新插件并重开会话。如需回到旧库结构，先停写，再配套恢复旧版程序、数据库、附件和配置。
+**从 offline.13 升级**　请先保存工作并停写。迁移 031 会停止未完成且未过期的受管详细设计和代码开发运行，升级后请新建会话。升级前备份 PostgreSQL、附件和私有配置，保留旧版安装包。把原 `vibe.env` 复制到新目录并核对模板。服务端首次启动自动执行[迁移 029–031](docs/migrations.md)。验证登录、历史成果、附件和知识库后，再更新插件并重开会话。如需回到旧库结构，先停写，再配套恢复旧版程序、数据库、附件和配置。
 
-**五阶段 Skills**　[下载五包合集](https://github.com/Bill2718/Vibe/releases/download/v0.5.0-rc.2-offline.13/Vibe-Skills.zip)供管理员按需导入。需求、方案、详细设计、开发和测试的受管试点默认关闭。Compose 中分别用 `VIBE_REQUIREMENT_PILOT=1` 和 `VIBE_STAGE_PILOT=1` 启用需求和后续阶段。Helm 对应 `skillPilots.requirement`、`skillPilots.stages`。启用前核对[系统选用版本、试用和 AI 权限](docs/guide/skills.md)。
+**多 Skill 试点**　[配置单项文件、阶段顺序和必选项](docs/guide/skills.md)。本版支持 `VIBE_COMPOSITIONS=1` 或 Helm `skillPilots.compositions=true`，默认关闭，需同时开启相应受管阶段。请配套使用本版插件和服务端。
+
+**五阶段 Skills**　在「Skills 管理」按阶段查看、下载或上传。需求、方案、详细设计、开发和测试的受管试点默认关闭。Compose 中分别用 `VIBE_REQUIREMENT_PILOT=1` 和 `VIBE_STAGE_PILOT=1` 启用需求和后续阶段。Helm 对应 `skillPilots.requirement`、`skillPilots.stages`。启用前核对[系统配置和 AI 权限](docs/guide/skills.md)。
 
 本版统一使用[企业知识库](docs/guide/enterprise-knowledge.md)。在「系统管理 → 企业知识库」填写 WeKnora 地址、登录账号（用户名或邮箱）和密码，测试连接后选择已有库。知识问答、需求、方案、开发与测试共用该绑定。知识管理员直接在 WeKnora 维护文档。升级时先部署服务端，再安装同版插件并重新打开会话。
 
-方案与开发独立配置 Git。每个系统可绑定多个 HTTP 或 HTTPS 仓库，并按各仓库授权目录分析代码。详情见[代码仓库配置](docs/git-operations.md)。HTTP 仅限可信内网。
+每个系统可绑定多个 HTTP 或 HTTPS 仓库。成员为每个仓库选择本机目录，已有副本直接关联，空目录才下载。详情见[代码仓库配置](docs/git-operations.md)。HTTP 仅限可信内网。
 
 ## Windows 一键打包服务端
 
-**下方工具仅配套 offline.12 源码。** offline.13 已变更依赖及部署模板，旧工具会拒绝打包。新版请直接下载下方 Dist，或按[完整构建步骤](docs/build-dist.md)制作。
+**下方工具仅配套 offline.12 源码。** 自 offline.13 起已变更依赖及部署模板，旧工具会拒绝打包。新版请直接下载下方 Dist，或按[完整构建步骤](docs/build-dist.md)制作。
 
 **[下载 Windows 一键打包工具 ZIP](https://github.com/Bill2718/Vibe/releases/download/v0.5.0-rc.2-offline.11/Vibe-Windows-Dist-Toolkit.zip)** · [工具校验文件](https://github.com/Bill2718/Vibe/releases/download/v0.5.0-rc.2-offline.11/Vibe-Windows-Dist-Toolkit.zip.sha256) · [配套源码 ZIP](https://github.com/Bill2718/Vibe/archive/refs/tags/v0.5.0-rc.2-offline.12.zip) · [详细说明](docs/windows-dist.md)
 
@@ -56,8 +58,8 @@ Web 和桌面插件按相同角色权限显示需求、方案、开发和测试�
 
 | 选择 | 获取部署包 |
 | --- | --- |
-| **直接部署 Dist** | [下载服务端离线包 ZIP（Linux AMD64）](https://github.com/Bill2718/Vibe/releases/download/v0.5.0-rc.2-offline.13/Vibe-dist-v0.5.0-rc.2-offline.13-dist-amd64.zip) · [SHA256SUMS](https://github.com/Bill2718/Vibe/releases/download/v0.5.0-rc.2-offline.13/SHA256SUMS) |
-| **下载源码，自行打包** | [下载同版源码 ZIP](https://github.com/Bill2718/Vibe/archive/refs/tags/v0.5.0-rc.2-offline.13.zip) 或选择指定版本。在联网构建机解压后进入源码根目录，执行 `bash scripts/package-offline.sh`，取 `output/releases/<标签>/` 中的 ZIP 和校验文件。详见[源码打包](docs/build-dist.md) |
+| **直接部署 Dist** | [下载服务端离线包 ZIP（Linux AMD64）](https://github.com/Bill2718/Vibe/releases/download/v0.5.0-rc.2-offline.14/Vibe-dist-v0.5.0-rc.2-offline.14-dist-amd64.zip) · [SHA256SUMS](https://github.com/Bill2718/Vibe/releases/download/v0.5.0-rc.2-offline.14/SHA256SUMS) |
+| **下载源码，自行打包** | [下载同版源码 ZIP](https://github.com/Bill2718/Vibe/archive/refs/tags/v0.5.0-rc.2-offline.14.zip) 或选择指定版本。在联网构建机解压后进入源码根目录，执行 `bash scripts/package-offline.sh`，取 `output/releases/<标签>/` 中的 ZIP 和校验文件。详见[源码打包](docs/build-dist.md) |
 
 **两种方式共用以下步骤。** 将 ZIP 和校验文件带到内网，按[部署手册](docs/one-click.md)校验并解压到新目录。编辑包内的 [vibe.env](deploy/offline/vibe.env.example)，确认目标集群后在解压目录执行。
 
@@ -78,14 +80,14 @@ bash deploy.sh
 
 ## 下载和安装
 
-精简版 [v0.5.0-rc.2-offline.13](https://github.com/Bill2718/Vibe/releases/tag/v0.5.0-rc.2-offline.13) 包含配套的服务端和桌面插件。团队只需部署一套共享服务。
+精简版 [v0.5.0-rc.2-offline.14](https://github.com/Bill2718/Vibe/releases/tag/v0.5.0-rc.2-offline.14) 包含配套的服务端和桌面插件。团队只需部署一套共享服务。
 
 | 使用场景 | 下载文件 | 安装说明 |
 | --- | --- | --- |
-| 内网 Kubernetes 服务 | [服务端离线包](https://github.com/Bill2718/Vibe/releases/download/v0.5.0-rc.2-offline.13/Vibe-dist-v0.5.0-rc.2-offline.13-dist-amd64.zip) | [内网离线部署](#内网离线部署) |
-| Docker Compose、二次开发 | [同版源码 ZIP](https://github.com/Bill2718/Vibe/archive/refs/tags/v0.5.0-rc.2-offline.13.zip) | [部署应用和 PostgreSQL](docs/deployment.md#服务器部署) |
-| 员工电脑接入已有服务 | [精简版桌面插件](https://github.com/Bill2718/Vibe/releases/download/v0.5.0-rc.2-offline.13/Vibe-Plugin-0.5.0-rc.2.enterprise.8-universal.zip)，已包含五个技能入口 | [下载插件并登录](#桌面插件下载安装) |
-| 阅读或复用技能 | [下载五包合集](https://github.com/Bill2718/Vibe/releases/download/v0.5.0-rc.2-offline.13/Vibe-Skills.zip) · [源码](skills/) | [导入、试用与回退](docs/guide/skills.md) |
+| 内网 Kubernetes 服务 | [服务端离线包](https://github.com/Bill2718/Vibe/releases/download/v0.5.0-rc.2-offline.14/Vibe-dist-v0.5.0-rc.2-offline.14-dist-amd64.zip) | [内网离线部署](#内网离线部署) |
+| Docker Compose、二次开发 | [同版源码 ZIP](https://github.com/Bill2718/Vibe/archive/refs/tags/v0.5.0-rc.2-offline.14.zip) | [部署应用和 PostgreSQL](docs/deployment.md#服务器部署) |
+| 员工电脑接入已有服务 | [精简版桌面插件](https://github.com/Bill2718/Vibe/releases/download/v0.5.0-rc.2-offline.14/Vibe-Plugin-0.5.0-rc.2.enterprise.10-universal.zip)，已包含五个技能入口 | [下载插件并登录](#桌面插件下载安装) |
+| 阅读或复用技能 | [源码](skills/) | [查看、下载与上传](docs/guide/skills.md) |
 
 升级时请先备份并更新共享服务，再按[升级说明](docs/plugin-install.md)更新桌面插件。
 

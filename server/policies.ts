@@ -10,17 +10,7 @@ import { spec, stages } from './skill-pack.ts'
 const baseline = JSON.parse(readFileSync(new URL('../skills/policy-v1.json', import.meta.url), 'utf8'))
 const entries = z.enum([...stages.options, 'qa'])
 type Entry = z.infer<typeof entries>
-const limits = z.strictObject({
-  allowModel: z.boolean(),
-  hits: z.int().min(1).max(5),
-  chars: z.int().min(50).max(600),
-})
-const model = z.enum(['deepseek-v4-flash', 'deepseek-flash', 'deepseek-v4-pro'])
-const development = limits.extend({
-  model,
-  generateTokens: z.int().min(1024).max(10500),
-  reviewTokens: z.int().min(1024).max(6000),
-})
+const limits = z.strictObject({ allowModel: z.boolean() })
 const message = z
   .string()
   .trim()
@@ -36,21 +26,19 @@ const schemas = {
   req: limits,
   design: limits,
   test: limits,
-  dev: development,
-  devDesign: development.extend({ revisions: z.int().min(0).max(2) }),
+  dev: limits,
+  devDesign: limits,
   qa: limits.extend({ opening: message, guidance: message }),
 }
 function defaults(stage: Entry) {
   return schemas[stage].parse({
     ...baseline.knowledge,
     ...(stage === 'qa' && baseline.qa),
-    ...((stage === 'devDesign' || stage === 'dev') && baseline.development),
-    ...(stage === 'devDesign' && { revisions: baseline.revisions }),
   })
 }
 const initial = new Map(entries.options.map((stage) => [stage, defaults(stage)]))
 function resolve(stage: Entry, row?: { revision: number; config: unknown }) {
-  const config = row ? schemas[stage].parse(row.config) : initial.get(stage)!
+  const config = row ? schemas[stage].strip().parse(row.config) : initial.get(stage)!
   return {
     revision: row?.revision ?? 0,
     config,
@@ -85,8 +73,7 @@ export function installPolicies(api: Router) {
             actions: stage === 'qa' ? ['ask'] : spec[stage][2].split(' '),
             ...resolve(stage, rows[0]),
             defaults: initial.get(stage),
-            ...(admin && { history: rows }),
-            ...(stage === 'dev' || stage === 'devDesign' ? { models: model.options } : {}),
+            ...(admin && { history: rows.map(row => ({ ...row, config: resolve(stage, row).config })) }),
           }
         }
         const { rows } = await c.query(

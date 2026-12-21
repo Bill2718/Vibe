@@ -28,6 +28,7 @@ const open = async () => page.getByText('Vibe 工作台', { exact: true }).first
 const capture = async (name) => page.screenshot({ path: '.local/design-session-screens/' + name + '.png' })
 const start = async (label) => {
   await frame.getByText(label, { exact: true }).first().click()
+  await frame.getByRole('button', { name: '使用代码仓库', exact: true }).click()
   await page.locator('#vibe-surface').waitFor({ state: 'detached' })
   await turn(1)
 }
@@ -75,7 +76,7 @@ try {
     assert.equal(proof.parent, parent.id)
     assert.equal(proof.uses[0].sha, sha)
     assert.ok(proof.uses[0].references.some((r) => r.path === 'src/orders.js' && r.from <= 2 && r.to >= 2))
-    assert.doesNotMatch(JSON.stringify(proof), /orchidFilter492|DIRTY_ONLY|OUTSIDE_SCOPE|SYNTHETIC_REDACT/)
+    assert.doesNotMatch(JSON.stringify(proof), /orchidFilter492|DIRTY_ONLY|SYNTHETIC_REDACT/)
   }
   await board()
   await start('AI 新建方案')
@@ -91,7 +92,7 @@ try {
     ['业务设计', '技术设计', '界面说明', '实施任务', '测试建议'],
   )
   assert.match(JSON.stringify(v1), /orchidFilter492/)
-  assert.doesNotMatch(JSON.stringify(v1), /DIRTY_ONLY|OUTSIDE_SCOPE|SYNTHETIC_REDACT/)
+  assert.doesNotMatch(JSON.stringify(v1), /DIRTY_ONLY|SYNTHETIC_REDACT/)
   await capture('02-v1')
   console.log(
     'PASS Desktop native V1 with five chapters, parent',

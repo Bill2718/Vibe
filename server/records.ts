@@ -15,21 +15,19 @@ import { publicRepos } from './git.ts'
 
 type ScopeSystem = {
   repo: Record<string, string> | null
-  repository_scopes: Record<string, { directories: string[], design: boolean, development: boolean }>
 }
-function analysisScope(system: ScopeSystem, stage: 'design' | 'development') {
+function analysisScope(system: ScopeSystem, stage: 'design' | 'development', useRepositories: boolean) {
   const repos = publicRepos(system.repo)
-  const repositories = repos.map(({ bindingId }) => {
-    const setting = system.repository_scopes[bindingId]
-    return { bindingId, directories: analysisEnabled && setting?.[stage] ? setting.directories : [] }
-  })
+  const repositories = repos.map(({ bindingId }) => ({
+    bindingId, directories: analysisEnabled && useRepositories ? ['.'] : [],
+  }))
   const first = repositories.find(r => r.directories.length) ?? repositories[0]
   const directories = first?.directories ?? []
   return { bindingId: first?.bindingId ?? null, directories, repositories,
-    scope: fingerprint(repos.length > 1 ? [stage, repos, repositories] : [repos[0] ?? null, directories]) }
+    scope: fingerprint(['local-repositories-v2', stage, repos.map(({ bindingId, source, branch }) => ({ bindingId, source, branch })), repositories]) }
 }
-export const designScope = (system: ScopeSystem) => analysisScope(system, 'design')
-export const developmentScope = (system: ScopeSystem) => analysisScope(system, 'development')
+export const designScope = (system: ScopeSystem, useRepositories = false) => analysisScope(system, 'design', useRepositories)
+export const developmentScope = (system: ScopeSystem) => analysisScope(system, 'development', true)
 
 const commitList = z.array(z.strictObject({
   bindingId: z.uuid(), sha: z.string().regex(/^[a-f0-9]{40}(?:[a-f0-9]{24})?$/),
@@ -255,14 +253,15 @@ export async function record(sid: number, uid: number, input: unknown, token: st
       : null
     if (e.designSession) {
       check(kind === 'design' && !e.designAnalysis, '方案依据类型错误', 400)
-      const scope = designScope(system)
       const trace = e.designSession
-      check(scope.scope === trace.scope, '代码授权或仓库已变更，请重新打开方案', 409)
+      const business = designScope(system)
+      const scope = trace.scope === business.scope ? business : designScope(system, true)
+      check(scope.scope === trace.scope, '仓库已变更，请重新打开方案', 409)
       validateTrace(scope, trace)
       const repos = publicRepos(system.repo)
       designEvidence = {
         parent: e.parent,
-        uses: (trace.commits ?? [{ bindingId: scope.bindingId, sha: trace.sha }]).map(({ bindingId, sha }) => {
+        uses: (trace.commits ?? [{ bindingId: trace.sha ? scope.bindingId : null, sha: trace.sha }]).map(({ bindingId, sha }) => {
           const repo = repos.find(r => r.bindingId === bindingId)
           const references = trace.references.filter(r => !r.bindingId || r.bindingId === bindingId)
           return { skill: 'vibe-design', engine: 'desktop-session', reviewed: false, source: 'client-reported',
@@ -275,7 +274,7 @@ export async function record(sid: number, uid: number, input: unknown, token: st
       const scope = developmentScope(system)
       check(
         stage === 'dev' && scope.directories.length && scope.scope === e.developmentSession.scope,
-        '开发授权已变化，请重新进入',
+        '开发仓库或会话范围已变化，请重新进入',
         409,
       )
       validateTrace(scope, e.developmentSession)

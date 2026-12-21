@@ -1,7 +1,5 @@
 {
-  "knowledge": { "allowModel": true, "hits": 5, "chars": 600 },
-  "development": { "model": "deepseek-v4-flash", "generateTokens": 10500, "reviewTokens": 6000 },
-  "revisions": 2,
+  "knowledge": { "allowModel": true },
   "qa": {
     "opening": "请先询问用户的业务问题。每次提问或追问先用 vibe_knowledge 工具检索当前系统企业知识库，必要时换关键词再次搜索。",
     "guidance": "仅使用相关知识作为依据，引用返回的文档名称与来源。未命中或存在冲突时明确说明。"

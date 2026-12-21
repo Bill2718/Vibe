@@ -11,29 +11,31 @@
   <a href="#development">Development</a>
 </p>
 
-Vibe is a self-hosted web application with an optional plugin for [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness). It connects requirements, designs, Git commits and test reports within each system. The Gantt view compares planned and actual dates across all requirements. Administrators configure repository URLs and branches. Members with explicit source access download their own copies through the desktop plugin using their local Git credentials.
+Vibe is a self-hosted web application with an optional plugin for [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness). It connects requirements, designs, Git commits and test reports within each system. The Gantt view compares planned and actual dates across all requirements. Administrators configure repository URLs and branches. Members choose one local directory per repository in the desktop plugin. Matching checkouts are reused. Only empty directories are cloned using local Git credentials.
 
 ![Gantt view showing planned and actual dates for four requirements](docs/acceptance/screens/gantt.png)
 
 ## Downloads
 
-[v0.5.0-rc.2-offline.13](https://github.com/Bill2718/Vibe/releases/tag/v0.5.0-rc.2-offline.13) · **[Lightweight desktop plugin](https://github.com/Bill2718/Vibe/releases/download/v0.5.0-rc.2-offline.13/Vibe-Plugin-0.5.0-rc.2.enterprise.8-universal.zip)** · **[Offline server for Linux AMD64](https://github.com/Bill2718/Vibe/releases/download/v0.5.0-rc.2-offline.13/Vibe-dist-v0.5.0-rc.2-offline.13-dist-amd64.zip)** · [SHA256SUMS](https://github.com/Bill2718/Vibe/releases/download/v0.5.0-rc.2-offline.13/SHA256SUMS)
+[v0.5.0-rc.2-offline.14](https://github.com/Bill2718/Vibe/releases/tag/v0.5.0-rc.2-offline.14) · **[Lightweight desktop plugin](https://github.com/Bill2718/Vibe/releases/download/v0.5.0-rc.2-offline.14/Vibe-Plugin-0.5.0-rc.2.enterprise.10-universal.zip)** · **[Offline server for Linux AMD64](https://github.com/Bill2718/Vibe/releases/download/v0.5.0-rc.2-offline.14/Vibe-dist-v0.5.0-rc.2-offline.14-dist-amd64.zip)** · [SHA256SUMS](https://github.com/Bill2718/Vibe/releases/download/v0.5.0-rc.2-offline.14/SHA256SUMS)
 
-For Linux AMD64 Kubernetes, download the server ZIP and SHA256SUMS above, or extract the [source ZIP](https://github.com/Bill2718/Vibe/archive/refs/tags/v0.5.0-rc.2-offline.13.zip) and run `bash scripts/package-offline.sh` on a connected builder. Take both files from `output/releases/<tag>/`. See [build requirements](docs/build-dist.md).
+For Linux AMD64 Kubernetes, download the server ZIP and SHA256SUMS above, or extract the [source ZIP](https://github.com/Bill2718/Vibe/archive/refs/tags/v0.5.0-rc.2-offline.14.zip) and run `bash scripts/package-offline.sh` on a connected builder. Take both files from `output/releases/<tag>/`. See [build requirements](docs/build-dist.md).
 
 PostgreSQL defaults to `sslmode=disable` for trusted networks that permit unencrypted connections. Use `sslmode=verify-full` when TLS is required. Existing settings and external Secrets remain unchanged.
 
 For either path, [verify and extract the package](docs/one-click.md), edit `vibe.env`, run `bash deploy.sh --check`, then `bash deploy.sh`. Upgrade the shared service before installing the matching Vibe-Plugin desktop archive. See the [Compose and plugin guide](docs/deployment.md).
 
-From offline.12, back up PostgreSQL, attachments and private configuration together. Retain the existing `vibe.env` and compare it with the new template. The server applies [migrations 022–028](docs/migrations.md) on startup. Verify sign-in, prior records, attachments and knowledge access before reopening sessions in plugin `0.5.0-rc.2.enterprise.8`. If rollback requires the previous schema, stop writes and restore the matching database, files, configuration and binaries.
+Before upgrading from offline.13, save work, stop writes and back up PostgreSQL, attachments and private configuration together. Retain the existing `vibe.env` and compare it with the new template. The server applies [migrations 029–031](docs/migrations.md) on startup. Migration 031 stops unfinished, unexpired managed detailed design and development runs. Start new sessions after the upgrade. Verify sign-in, prior records, attachments and knowledge access before reopening sessions in plugin `0.5.0-rc.2.enterprise.10`. If rollback requires the previous schema, stop writes and restore the matching database, files, configuration and binaries.
 
-[Download the five Skills](https://github.com/Bill2718/Vibe/releases/download/v0.5.0-rc.2-offline.13/Vibe-Skills.zip) for optional import in [Skills administration](docs/guide/skills.md). Managed stages are opt-in. In Compose, set `VIBE_REQUIREMENT_PILOT=1` for requirements and `VIBE_STAGE_PILOT=1` for later stages. The Helm values are `skillPilots.requirement` and `skillPilots.stages`. Check each system’s selected version and AI permissions before enabling a pilot.
+**Multiple Skills per stage** are opt-in in this release. Use the matching plugin and service. Enable `VIBE_COMPOSITIONS=1` or Helm `skillPilots.compositions=true` alongside the managed stage pilot. See the [configuration guide](docs/guide/skills.md).
+
+Use [Skills administration](docs/guide/skills.md) to view, download or upload one stage at a time. Managed stages are opt-in. In Compose, set `VIBE_REQUIREMENT_PILOT=1` for requirements and `VIBE_STAGE_PILOT=1` for later stages. The Helm values are `skillPilots.requirement` and `skillPilots.stages`. Check each system’s selected version and AI permissions before enabling a pilot.
 
 This release uses a single [WeKnora connection per system](docs/guide/enterprise-knowledge.md) for Q&A, requirements, design, development and testing. Enter the server URL, username or email, and password, test the connection and select an existing library. Maintain documents directly in WeKnora. Reopen existing DSH sessions after upgrading both components.
 
 ## Windows packaging for offline.12 only
 
-The legacy offline.11 base is incompatible with offline.13. For offline.13 use the Linux AMD64 server ZIP above or the [full build](docs/build-dist.md).
+The legacy offline.11 base is incompatible with offline.13. For offline.14 use the Linux AMD64 server ZIP above or the [full build](docs/build-dist.md).
 
 **[Windows one-click Dist toolkit](https://github.com/Bill2718/Vibe/releases/download/v0.5.0-rc.2-offline.11/Vibe-Windows-Dist-Toolkit.zip)** · [Toolkit SHA-256](https://github.com/Bill2718/Vibe/releases/download/v0.5.0-rc.2-offline.11/Vibe-Windows-Dist-Toolkit.zip.sha256) · [Matching source ZIP](https://github.com/Bill2718/Vibe/archive/refs/tags/v0.5.0-rc.2-offline.12.zip)
 

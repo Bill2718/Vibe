@@ -33,8 +33,8 @@ const admin = client()
 await admin('login', { username: 'admin', password })
 const { id: sid } = await admin('systems', { code: 'MES', name: '合成制造系统', description: '' })
 const root = 'systems/' + sid
-const { parent, scope, sha, git } = await fixture(admin, root, home, { editable: true })
-await admin(root + '/manage/analysis', { ...scope, development: true })
+const { parent, sha, git } = await fixture(admin, root, home, { editable: true })
+const useRepositories = (await admin(root + '/settings')).repos.map(r => r.bindingId)
 const paths = {
   design: 'references/verify.md',
   devDesign: 'references/design-review.md',
@@ -47,9 +47,9 @@ const configs = {}
 for (const stage of ['devDesign', 'dev']) {
   const path = root + '/policies/' + stage
   const { config } = await admin(path)
-  configs[stage] = { ...config, model: stage === 'dev' ? 'deepseek-flash' : 'deepseek-v4-pro',
-    generateTokens: stage === 'dev' ? 4000 : 9000, reviewTokens: stage === 'dev' ? 3000 : 5000 }
-  await admin(path, { revision: 0, config: configs[stage] })
+  configs[stage] = config
+  const disabled = await admin(path, { revision: 0, config: {allowModel: false} })
+  await admin(path, { revision: disabled.revision, config: configs[stage] })
 }
 for (const item of (await admin(root + '/skills')).items.slice(1)) {
   const { stage } = item
@@ -65,12 +65,27 @@ for (const item of (await admin(root + '/skills')).items.slice(1)) {
   await admin(path + '/stages', { stage, version, enabled: true, revision: 0 })
   enabled[stage] = String(version)
 }
+const composite = process.env.VIBE_COMPOSITIONS === '1'
 const response = await fetch(origin + '/vibe/api/login', {
   method: 'POST',
   headers: { origin, 'content-type': 'application/json', 'x-vibe': '1' },
   body: JSON.stringify({ username: 'admin', password }),
 })
 const cookie = response.headers.get('set-cookie').split(';')[0]
+if(composite){
+  const {ZipFile}=await import('yazl')
+  const {buffer}=await import('node:stream/consumers')
+  const zip=new ZipFile(), body=buffer(zip.outputStream)
+  zip.addBuffer(Buffer.from('---\nname: trace-ac\ndescription: Map acceptance criteria\n---\nCheck AC-01 and AC-02.'),'SKILL.md')
+  zip.end()
+  const upload=await fetch(origin+'/vibe/api/'+root+'/methods/new/upload?revision=0&defaultRevision=0',{
+    method:'POST',headers:{origin,cookie,'content-type':'application/octet-stream','x-vibe':'1'},body:await body
+  })
+  assert.equal(upload.status,200)
+  for(const stage of Object.keys(paths))await admin(root+'/compositions/'+stage,{
+    revision:0,defaultRevision:0,items:[{key:'trace-ac',required:true}]
+  })
+}
 let global
 const providers = new Map()
 const tools = new Map()
@@ -107,7 +122,7 @@ async function post(path, body) {
 }
 async function open(stage, params) {
   const kind = stage === 'test' ? 'testing' : stage === 'design' ? 'design' : 'development'
-  const { id, root, prompt } = await post(kind + '-session', params)
+  const { id, root, prompt } = await post(kind + '-session', kind === 'testing' ? params : {...params, useRepositories})
   const agent = {
     session: { id, header: { cwd: root }, events: [] },
     ctx: {
@@ -134,7 +149,7 @@ async function open(stage, params) {
       data: { source: { kind, rpcId: randomUUID() }, content: [{ type: 'text', text }] },
     })
 
-  agent.options = { provider: 'deepseek-official' }
+  agent.options = { provider: 'deepseek-official', model: 'host-selected', reasoningEffort: 'high' }
   const tool = kind === 'development' ? 'vibe_dev' : kind === 'testing' ? 'vibe_test' : 'vibe_design'
   const act = (action, args = {}) =>
     tools.get(tool)({ action, ...args }, { agent, signal: new AbortController().signal })
@@ -144,6 +159,16 @@ async function open(stage, params) {
   assert.equal(data.skillSource.version, enabled[stage])
   assert.ok((data.skill ?? data.技能).includes('MEStest-' + stage))
   assert.equal(providers.size, 0)
+  if(composite){
+    assert.equal(data.composition.items[0].key,'trace-ac')
+    const slot={position:1,attempt:1}
+    const progress=JSON.parse(await act('method_progress'))
+    assert.equal(progress.ready,false)
+    const read=JSON.parse(await act('method_read',slot))
+    assert.match(read.method.files['SKILL.md'],/AC-01/)
+    const done=JSON.parse(await act('method_result',{...slot,summary:'核对验收范围',evidence:['范围对应 AC-01 与 AC-02，测试结果另行验证']}))
+    assert.equal(done.ready,true)
+  }
   await checkDictionary(data,act)
   return { act, say, id, data }
 }
@@ -169,10 +194,10 @@ const answers = [
 const models = []
 ctx.llm = {
   async *stream(request) {
-    const cfg = configs[models.length < 2 ? 'devDesign' : 'dev']
     assert.equal(request.provider, 'deepseek-official')
-    assert.equal(request.model, cfg.model)
-    assert.equal(request.maxTokens, models.length % 2 ? cfg.reviewTokens : cfg.generateTokens)
+    assert.equal(request.model, 'host-selected')
+    assert.ok(!('reasoningEffort' in request))
+    assert.ok(!('maxTokens' in request) && !('temperature' in request))
     models.push(request.system)
     const value = answers.shift()
     assert.ok(value)
@@ -185,10 +210,14 @@ const latest = async (kind) => {
   assert.ok(record, kind)
   const { skillSource } = await admin(root + '/board/records/' + record.id)
   assert.equal(skillSource.stage, kind)
+  if(composite){
+    assert.equal(skillSource.methods[0].status,'completed')
+    assert.equal(skillSource.methods[0].key,'trace-ac')
+  }
   checkToolSource(skillSource)
   assert.equal(String(skillSource.version), enabled[kind])
   assert(!skillSource.sessionId)
-  assert.equal(skillSource.policy.revision, configs[kind] ? 1 : 0)
+  assert.equal(skillSource.policy.revision, configs[kind] ? 2 : 0)
   if (configs[kind]) assert.deepEqual(skillSource.policy.config, configs[kind])
   return record
 }
@@ -213,7 +242,7 @@ try {
       num: 1,
       base: 1,
       requestId: randomUUID(),
-      designSession: { scope: (await admin(root + '/design-session')).scope, sha, references: [] },
+      designSession: { scope: (await admin(root + '/design-session?useRepositories=1')).scope, sha, references: [] },
       content: { business: '业务', technical: '技术', ui: '界面', tasks: '任务', verify: '验证' },
     },
     409,

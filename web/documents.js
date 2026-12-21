@@ -19,7 +19,7 @@ import {
   data,
   menus,
   modal,
-  dlg,
+  dlg, close,
   table,
   date,
   feedback, desktopGuide, openDsh,
@@ -455,6 +455,7 @@ function paper(r) {
   `<details class="req-knowledge"><summary>${esc(forms[k].name)}${k==='test'?'（采纳来源）':''} · Skill #${r.skillSource.version} · ${esc(r.skillSource.sha256.slice(0,12))}</summary>
   <p>运行号 ${esc(r.skillSource.runId)} · 运行修订 ${r.skillSource.revision} · 知识版本 ${r.skillSource.knowledgeRevision ?? '未绑定'}<br>
   ${policySummary(r.skillSource.policy)}<br>
+  ${(r.skillSource.methods||[]).map(m=>esc(m.key)+' #'+m.version+' · '+esc(({completed:'工具加载，已提交结论',skipped:'人工跳过，待补充',omitted:'可选未采用'})[m.status]||m.status)+' · '+esc(m.digest.slice(0,12))+'<br>').join('')}
   ${r.skillSource.tools?.length?'只读工具查询　'+r.skillSource.tools.map(t=>esc(t.alias)+' R'+t.revision+'（'+(t.state==='empty'?'未命中':'已返回')+'）').join('、')+'<br>':''}正文摘要 ${esc(r.skillSource.sha256)}<br>包摘要 ${esc(r.skillSource.digest)}<br>引用文件 ${r.skillSource.files.map(f=>esc(f.path)).join('、')}</p></details>`}
  ${k === 'devDesign' && c.developmentSession?.references ? '<div class="git-trace"><strong>开发设计 Git 依据</strong>' +
     developmentEvidence(c.developmentSession) + '</div>' : ''}
@@ -1153,10 +1154,29 @@ export const docActions = {
       form = collect(btn.form, 'req')
       if (JSON.stringify(form.doc).includes('/uploads/')) throw Error('含附件的表单请先保存，再从需求详情进入 AI 编辑')
     }
+    const repos = s.system.repos ?? [s.system.repo].filter(Boolean)
+    if (design && !design.choice && repos.length && s.analysisEnabled && s.nativeDevelopment) {
+      if (!s.localPaths) throw Error('请升级 Vibe 桌面插件再使用本机仓库')
+      const open = async use => {
+        close(true)
+        await docActions.aiReq(id, btn, { ...design, choice: true, withoutGit: !use,
+          useRepositories: use ? repos.map(r => r.bindingId) : undefined })
+      }
+      const prompt = modal('本次会话使用代码仓库？',
+        repos.map(r => '<p>' + esc(r.name || r.source) + ' · ' + esc(r.branch) + '</p>').join('') +
+        '<p class="muted">DSH 会将相关文件名和已提交的代码片段发给 DeepSeek。' +
+        (design.development ? '编码时还会发送差异及自测结果。' : '') + '</p>',
+        '使用代码仓库', async () => { await open(true); return false },
+        { extra: design.development ? '' : '<button type="button" class="soft" id="no-repo">仅按需求</button>' })
+      const skip = $('#no-repo', prompt)
+      if (skip) skip.onclick = () => open(false).catch(feedback)
+      return
+    }
+    if (design?.development && !design.useRepositories?.length) throw Error('请检查系统仓库和服务端代码分析功能')
     opening = btn.disabled = true
     const original = btn.textContent
-    btn.textContent = design ? '正在检查授权和个人副本…' : '正在打开 DSH…'
-    const task = {sid:s.system.id, form, num:row?.num, record:row?.id,...design,...(design ? {prepareCopy:true} : {})}
+    btn.textContent = design ? '正在检查本机副本…' : '正在打开 DSH…'
+    const task = {sid:s.system.id, form, num:row?.num, record:row?.id,...design}
     try {
       await openDsh(design?.development?'development-session':design?'design-session':managed?'requirement-managed':'requirement-session',task)
     } finally {

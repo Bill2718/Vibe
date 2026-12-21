@@ -18,7 +18,7 @@ socket.close()
 const origin = 'http://127.0.0.1:' + port
 const password = process.env.VIBE_ADMIN_PASSWORD
 const server = spawn(process.execPath, ['server/main.ts'], {
-  env: { ...process.env, VIBE_PORT: String(port) },
+  env: { ...process.env, VIBE_COMPOSITIONS:"1", VIBE_PORT: String(port) },
   stdio: ['ignore', 'pipe', 'inherit'],
 })
 const exited = once(server, 'exit')
@@ -115,6 +115,18 @@ try {
   await member(m + '/versions/' + version + '/export')
   await member(path, undefined, 403)
   await member(m + '/import/req', single, 403)
+  const uploadScope = 'systems/' + (await system('SINGLE')).id + '/skills'
+  const upload = '/upload/req?revision=0&defaultRevision=1'
+  await member(m + upload, single, 403)
+  await api(uploadScope + upload, zip, 400)
+  await api(uploadScope + upload, Buffer.from('bad'), 400)
+  await api(uploadScope + upload.replace('/req?', '/design?'), single, 400)
+  assert.equal((await api(uploadScope)).items[0].custom, false)
+  const saved = await api(uploadScope + upload, single)
+  await api(uploadScope + upload, single, 409)
+  assert.equal((await api(uploadScope)).items[0].version, saved.version)
+  assert.equal((await api(uploadScope)).drafts.length, 0)
+  console.log('PASS single upload rejects bundles, wrong stage, damaged files, stale edits and unauthorized writes')
   await member(w, undefined, 403)
   await api(mes + '/manage/member', { uid, roles: ['admin'] })
   await member('skills/drafts', { version: base }, 403)
@@ -136,7 +148,7 @@ try {
   assert.equal((await api(m)).history.length, 3)
   assert.equal(
     (await db.query("SELECT count(*)::int n FROM management_audit WHERE action='skill.select'")).rows[0].n,
-    4,
+    5, // Four explicit selections and one direct upload.
   )
   console.log('PASS member, admin, root permissions, deduplication, default update, restore, rollback and audit')
   const bare = await archive([{ stage: 'req', files: { 'SKILL.md': pack.files['SKILL.md'] } }])
@@ -162,8 +174,8 @@ try {
   try {
     await c.query('BEGIN')
     await seedSkills(c, false)
-    assert.equal((await c.query('SELECT count(*)::int n FROM skill_versions')).rows[0].n, 7)
-    await c.query('TRUNCATE stage_runs,requirement_runs,skill_runs,skill_versions,skill_drafts,skill_selections')
+    assert.equal((await c.query('SELECT count(*)::int n FROM skill_versions')).rows[0].n, 8)
+    await c.query('TRUNCATE composition_events,composition_steps,composition_runs,stage_runs,requirement_runs,skill_runs,skill_versions,skill_drafts,skill_selections')
     await seedSkills(c, false)
     assert.equal((await c.query('SELECT count(*)::int n FROM skill_versions')).rows[0].n, 5)
     assert.equal((await c.query('SELECT count(*)::int n FROM skill_selections')).rows[0].n, 0)
@@ -178,6 +190,8 @@ try {
   await policyTests({api,member,mes,wms,db})
   const {mcpTests}=await import('./mcp.mjs')
   await mcpTests({api,member,mes,wms,db,client})
+  const {methodTests}=await import('./methods.mjs')
+  await methodTests({api,db,member})
 } finally {
   server.kill()
   await exited

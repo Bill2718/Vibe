@@ -13,7 +13,7 @@ const root = 'systems/' + id
 const versions = async () => (await api(root + '/board/requirements/1')).records
 const read = async (record) => (await api(root + '/board/records/' + record.id)).content
 const local = join(process.env.DSH_HOME, 'profiles/desktop/.vibe')
-const { parent, git, scope, commit, upgrade } = await fixture(api, root, local)
+const { parent, git, commit, upgrade } = await fixture(api, root, local)
 const repo = git('rev-parse', '--show-toplevel')
 writeFileSync(
   join(repo, 'src/orders.js'),
@@ -23,7 +23,6 @@ git('add', 'src/orders.js')
 commit()
 const sha = git('rev-parse', 'HEAD')
 writeFileSync(join(repo, 'src/orders.js'), '// DIRTY_ONLY')
-await api(root + '/manage/analysis', { ...scope, development: true })
 const design = await api(root + '/records', {
   kind: 'design',
   num: 1,
@@ -57,6 +56,7 @@ const capture = async (name) =>
   page.screenshot({ path: '.local/development-session-screens/' + name + '.png', timeout: 60000 })
 const start = async (label) => {
   await frame.getByText(label, { exact: true }).first().click()
+  await frame.getByRole('button', { name: '使用代码仓库', exact: true }).click()
   await page.locator('#vibe-surface').waitFor({ state: 'detached' })
   await turn(1)
 }
@@ -99,7 +99,7 @@ try {
   const detail = await read(td)
   assert.equal(detail.developmentSession.sha, sha)
   assert.match(JSON.stringify(detail), /orchidFilter492/)
-  assert.doesNotMatch(JSON.stringify(detail), /DIRTY_ONLY|OUTSIDE_SCOPE|导出报表/)
+  assert.doesNotMatch(JSON.stringify(detail), /DIRTY_ONLY|导出报表/)
   await capture('02-saved')
   console.log('PASS reviewed development design', td.id, 'parent', design.id, 'base', sha)
   await open()

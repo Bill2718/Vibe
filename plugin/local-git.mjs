@@ -1,12 +1,36 @@
 import { gitDisplay } from './git-display.mjs'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
-import { createHash } from 'node:crypto'
-import { lstat, mkdir, mkdtemp, rename, rm, stat } from 'node:fs/promises'
-import { join } from 'node:path'
+import { createHash, randomUUID } from 'node:crypto'
+import { lstat, mkdir, mkdtemp, rename, rm, stat, realpath, readFile, writeFile, readdir } from 'node:fs/promises'
+import { join, dirname, isAbsolute, sep } from 'node:path'
 
 const run = promisify(execFile)
 const busy = new Set()
+const selections = new Map()
+
+async function chooseDirectory(fixtures) {
+  if (fixtures && process.env.VIBE_TEST_PICK_DIRECTORY)
+    return process.env.VIBE_TEST_PICK_DIRECTORY
+  let executable, args
+  if (process.platform === 'darwin') {
+    executable = '/usr/bin/osascript'
+    args = ['-e', 'POSIX path of (choose folder with prompt "请选择此仓库的本机目录")']
+  } else if (process.platform === 'win32') {
+    executable = 'powershell.exe'
+    args = ['-NoProfile', '-STA', '-Command', 'Add-Type -AssemblyName System.Windows.Forms; $dialog = New-Object System.Windows.Forms.FolderBrowserDialog; if ($dialog.ShowDialog() -eq "OK") { [Console]::OutputEncoding=[Text.Encoding]::UTF8; Write-Output $dialog.SelectedPath }']
+  } else {
+    executable = 'zenity'
+    args = ['--file-selection', '--directory', '--title=请选择此仓库的本机目录']
+  }
+  try {
+    return (await run(executable, args, {timeout: 300000})).stdout.replace(/[\r\n]+$/, '')
+  } catch (error) {
+    if ((process.platform === 'darwin' && /-128/.test(error.stderr)) || (process.platform === 'linux' && error.code === 1)) return ''
+    throw new LocalError(422, '无法打开本机目录选择器，请检查桌面环境。')
+  }
+}
+
 const fullSha = /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/i
 class LocalError extends Error {
   constructor(status, message) {
@@ -36,7 +60,8 @@ async function access(target, session, user, sid, bindingId, action) {
   const system = data.systems.find((item) => item.id === sid)
   requireLocal(system?.enabled && Number.isSafeInteger(data.user.id), '系统不可用或已撤销权限', 403)
   requireLocal(action !== 'commits' || system.roles.includes('dev'), '需要开发角色才能查询提交', 403)
-  const repo = (system.repos ?? [system.repo]).find(r => r?.bindingId === bindingId)
+  const repos = system.repos ?? [system.repo]
+  const repo = repos.find(r => r?.bindingId === bindingId)
   requireLocal(repo && repo.bindingId === bindingId, '仓库配置已更改，请刷新工作台')
   const url = URL.parse(repo.source)
   requireLocal(
@@ -49,7 +74,7 @@ async function access(target, session, user, sid, bindingId, action) {
       /^[a-zA-Z0-9_][\w./-]{0,159}$/.test(repo.branch),
     '请管理员核对仓库配置',
   )
-  return { uid: data.user.id, repo }
+  return { uid: data.user.id, repo, ids: repos.map(r => r.bindingId) }
 }
 
 async function git(cwd, args, source) {
@@ -78,6 +103,7 @@ async function git(cwd, args, source) {
           https_proxy: process.env.https_proxy,
           NO_PROXY: process.env.NO_PROXY,
           no_proxy: process.env.no_proxy,
+          GIT_OPTIONAL_LOCKS: '0',
           LANG: 'C',
           GH_PROMPT_DISABLED: '1',
           GIT_TERMINAL_PROMPT: '0',
@@ -113,7 +139,7 @@ export async function operate({ target, home, fixtures, session, user, sid, acti
     400,
   )
   const verify = () => access(target, session, user, sid, bindingId, action)
-  const { uid, repo } = await verify()
+  const { uid, repo, ids } = await verify()
   const recheck = async () => {
     const current = await verify()
     requireLocal(
@@ -123,7 +149,9 @@ export async function operate({ target, home, fixtures, session, user, sid, acti
   }
   const instance = createHash('sha256').update(target.origin).digest('hex').slice(0, 24)
   const parent = join(home, 'repos', instance, String(uid), String(sid))
-  const path = join(parent, bindingId)
+  const defaultPath = join(parent, bindingId)
+  const mapping = join(parent, bindingId + ".path.json")
+  let path = defaultPath
   const branch = repo.branch
   let source = repo.source
   // Only isolated non-desktop tests use synthetic repositories.
@@ -132,49 +160,113 @@ export async function operate({ target, home, fixtures, session, user, sid, acti
     requireLocal(match, '测试环境不访问外部仓库', 422)
     source = join(fixtures, match[1])
   }
-  requireLocal(!busy.has(path), '本机已有仓库操作正在进行，请稍后重试')
-  busy.add(path)
-  try {
-    const exists = await lstat(path).catch((e) => {
-      if (e.code !== 'ENOENT') throw e
+  const saved = await readFile(mapping, 'utf8').then(JSON.parse).catch(e => {
+    if (e.code === 'ENOENT') return null
+    throw e
+  })
+  if (saved) path = saved.path
+  const inspect = async (directory = path) => {
+    requireLocal(isAbsolute(directory) && await realpath(directory) === directory, '本地副本路径已变化，请重新选择')
+    requireLocal(await lstat(join(directory, '.git')).then(info => info.isDirectory()).catch(() => false), '此目录含有其他文件或不是 Git 仓库，请另选目录')
+    const command = (...args) => git(directory, args, source)
+    const origin = await command('config', '--get', 'remote.origin.url').catch(() => '')
+    const normalize = value => value.replace(/\/+$/, '').replace(/\.git$/, '')
+    requireLocal(origin === source || (/^https?:\/\//.test(origin) && /^https?:\/\//.test(source) && normalize(origin) === normalize(source)), '本地仓库地址不匹配')
+    const actual = await command('branch', '--show-current')
+    const sha = await command('rev-parse', 'HEAD')
+    const dirty = !!(await command('status', '--porcelain', '--untracked-files=normal'))
+    const updated = (await stat(join(directory, '.git', 'logs', 'HEAD')).catch(() => stat(join(directory, '.git', 'HEAD')))).mtime.toISOString()
+    return { path: directory, sha, branch: actual, updated, dirty }
+  }
+  const classify = async directory => {
+    requireLocal(await realpath(directory) === directory, '目录已变化，请重新选择')
+    requireLocal(!directory.split(sep).some(part => part.toLowerCase() === '.git'), '请选择仓库工作目录，不能选择 Git 内部目录')
+    const entries = await readdir(parent).catch(error => {
+      if (error.code === 'ENOENT') return []
+      throw error
     })
+    for (const entry of entries) {
+      // Removed or replaced bindings no longer reserve a personal folder.
+      const otherId = entry.replace(/\.path\.json$/, '')
+      if (otherId === bindingId || !ids.includes(otherId)) continue
+      if (otherId === entry && entries.includes(entry + '.path.json')) continue
+      if (/^[0-9a-f-]{36}\.path\.json$/.test(entry)) {
+        const other = JSON.parse(await readFile(join(parent, entry), 'utf8'))
+        requireLocal(other.path !== directory, '此目录已关联其他仓库，请另选目录')
+      } else if (/^[0-9a-f-]{36}$/.test(entry)) {
+        requireLocal(await realpath(join(parent, entry)).catch(() => null) !== directory, '此目录已关联其他仓库，请另选目录')
+      }
+    }
+    if (!(await readdir(directory)).length) return { kind: 'empty', dirty: false }
+    const copy = await inspect(directory)
+    requireLocal(copy.branch === branch, '本地分支与系统分支不同，请先切换到 ' + branch)
+    return { kind: 'existing', dirty: copy.dirty }
+  }
+  const owner = createHash('sha256').update(JSON.stringify([target.origin, uid, sid, bindingId, source, branch, session])).digest('hex')
+  if (action === 'pick') {
+    const chosen = await chooseDirectory(fixtures)
+    if (!chosen) return { cancelled: true }
+    const directory = await realpath(chosen)
+    const info = await classify(directory)
+    await recheck()
+    const token = randomUUID()
+    for (const [key, value] of selections) if (value.expires < Date.now()) selections.delete(key)
+    while (selections.size >= 64) selections.delete(selections.keys().next().value)
+    selections.set(token, { owner, directory, kind: info.kind, expires: Date.now()+300000 })
+    return {path:directory, token, ...info}
+  }
+  if (action === 'associate') {
+    const selected = selections.get(body.token)
+    requireLocal(selected && selected.owner === owner && selected.expires >= Date.now(), '目录选择已失效，请重新选择')
+    selections.delete(body.token)
+    path = selected.directory
+    requireLocal(!busy.has(path) && !busy.has(mapping), '本机已有仓库操作正在进行')
+    busy.add(path)
+    busy.add(mapping)
+    try {
+      const info = await classify(path)
+      requireLocal(info.kind === selected.kind, '目录内容已变化，请重新选择')
+      if (info.kind === 'empty') {
+        await recheck()
+        requireLocal(await realpath(path) === path && !(await readdir(path)).length, '目录内容已变化，请重新选择')
+        // Git only accepts an empty directory and cleans up its own files on a failed clone.
+        await git(dirname(path), ['clone', '--single-branch', '--no-local', '--branch', branch, '--', source, path], source)
+      }
+      const copy = await inspect()
+      requireLocal(copy.branch === branch, '本地分支与系统分支不同')
+      await recheck()
+      await mkdir(parent, {recursive:true, mode:0o700})
+      const temporary = mapping + '.' + randomUUID()
+      await writeFile(temporary, JSON.stringify({path}), {mode:0o600, flag:'wx'})
+      try { await rename(temporary, mapping) } finally { await rm(temporary, {force:true}) }
+      return copy
+    } finally { busy.delete(path); busy.delete(mapping) }
+  }
+  requireLocal(!busy.has(path) && !busy.has(mapping), '本机已有仓库操作正在进行，请稍后重试')
+  busy.add(path)
+  busy.add(mapping)
+  try {
+    const exists = await lstat(path).catch(e => { if (e.code !== 'ENOENT') throw e })
     if (!exists) {
-      if (action === 'status') return {}
-      requireLocal(action === 'download', '请先在系统管理的代码仓库中下载到本机')
+      if (action === 'status' && !saved) return {}
+      requireLocal(!saved && action === 'download', '请先在系统管理的代码仓库中选择本机目录')
       await mkdir(parent, { recursive: true, mode: 0o700 })
+      requireLocal(await realpath(parent) === join(await realpath(home), 'repos', instance, String(uid), String(sid)), '本地副本路径已变化，请重新选择')
       const tmp = await mkdtemp(join(parent, '.download-'))
       try {
-        await git(
-          parent,
-          ['clone', '--single-branch', '--no-local', '--branch', branch, '--', source, tmp],
-          source,
-        )
-        requireLocal(
-          (await git(tmp, ['branch', '--show-current'], source)) === branch,
-          '请选择分支，不支持标签',
-        )
+        await git(parent, ['clone', '--single-branch', '--no-local', '--branch', branch, '--', source, tmp], source)
+        requireLocal((await git(tmp, ['branch', '--show-current'], source)) === branch, '请选择分支，不支持标签')
         await recheck()
         await rename(tmp, path)
-      } catch (error) {
-        await rm(tmp, { recursive: true, force: true })
-        throw error
-      }
+      } finally { await rm(tmp, {recursive:true, force:true}) }
+      path = await realpath(path)
     } else requireLocal(exists.isDirectory(), '本地副本目录异常，请检查本机路径')
-    const command = (...args) => git(path, args, source)
-    const inspect = async () => {
-      requireLocal((await lstat(join(path, '.git'))).isDirectory(), '请检查本地仓库目录')
-      requireLocal(
-        (await command('config', '--get', 'remote.origin.url')) === source,
-        '本地仓库来源已修改，请先恢复 origin',
-      )
-      const actual = await command('branch', '--show-current')
-      const sha = await command('rev-parse', 'HEAD')
-      const dirty = !!(await command('status', '--porcelain', '--untracked-files=normal'))
-      const updated = (
-        await stat(join(path, '.git', 'logs', 'HEAD')).catch(() => stat(join(path, '.git', 'HEAD')))
-      ).mtime.toISOString()
-      return { path, sha, branch: actual, updated, dirty }
+    if (!saved) {
+      const expected = join(await realpath(home), 'repos', instance, String(uid), String(sid), bindingId)
+      requireLocal(await realpath(path) === expected, '本地副本路径已变化，请重新选择')
+      path = expected
     }
+    const command = (...args) => git(path, args, source)
     let copy = await inspect()
     if (action === 'sync' || action === 'commits')
       requireLocal(copy.branch === branch, '请先切回已配置的分支 ' + branch)
@@ -214,7 +306,8 @@ export async function operate({ target, home, fixtures, session, user, sid, acti
     await recheck()
     return copy
   } finally {
-    busy.delete(path)
+    busy.delete(saved ? path : defaultPath)
+    busy.delete(mapping)
   }
 }
 

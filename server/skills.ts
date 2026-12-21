@@ -308,6 +308,27 @@ export function installSkills(api: Router) {
     }),
   )
   router.post(
+    '/upload/:stage',
+    express.raw({ type: 'application/octet-stream', limit: '5mb', inflate: false }),
+    handle(true, async (c, s, req) => {
+      const stage = stages.parse(req.params.stage)
+      const expected = z.string().regex(/^\d+$/).transform(Number)
+      const rev = expected.parse(req.query.revision)
+      const base = expected.parse(req.query.defaultRevision)
+      const [pack] = await unpack(req.body, stage)
+      check(!pack.issues.length, pack.issues.join('，'), 400)
+      await c.query('SELECT pg_advisory_xact_lock(868603)')
+      const current = (await catalog(c, s)).items.find(item => item.stage === stage)!
+      check(current.revision === rev && (current.custom || current.defaultRevision === base), conflict, 409)
+      const version = await saveVersion(c, s.sid, s.uid, pack)
+      if (version !== current.version) {
+        await selectVersions(c, s, [{ stage, version, revision: rev }])
+        await audit(c, s.uid, s.sid, 'skill.publish', { stage, version, digest: pack.digest })
+      }
+      return { stage, version }
+    }),
+  )
+  router.post(
     ['/import', '/import/:stage'],
     express.raw({ type: 'application/octet-stream', limit: '25mb', inflate: false }),
     handle(true, async (c, s, req) => {

@@ -1,3 +1,4 @@
+import {methodActions,methodFields,methodAction,requireMethodsReady,methodGaps} from './skill-runtime.mjs'
 import { mcpFields, queryMcp } from './skill-runtime.mjs'
 import { loadTesting, registerTesting } from './testing-session.mjs'
 import { commitTrace } from './design-session.mjs'
@@ -211,6 +212,15 @@ export function installSessions(ctx, endpoint, home, desktopSessions) {
       t.system = system
       return
     }
+    if ((t.design || t.development) && system?.enabled) {
+      const ids = (system.repos ?? [system.repo].filter(Boolean)).map(r => r.bindingId)
+      if (t.useRepositories?.length) {
+        check(Array.isArray(t.useRepositories) && ids.length === t.useRepositories.length &&
+          ids.every((id, i) => id === t.useRepositories[i]), '仓库列表已变化，请重新打开')
+      } else if (t.development) {
+        check(false, '请确认本次使用代码仓库，或在 Vibe 对话中明确说明“使用代码仓库”')
+      } else t.withoutGit = true
+    }
     if (t.development) {
       check(user.id === t.uid && system?.enabled && system.roles.includes('dev'), '当前账号无开发权限')
       if (t.proposal && !t.pending)
@@ -322,11 +332,29 @@ export function installSessions(ctx, endpoint, home, desktopSessions) {
     if (t.skillRun) t.skillAgent = new WeakRef(agent)
     return result
   }
+  const boundTool = task => task.testing ? 'vibe_test' : task.development ? 'vibe_dev' : task.design ? 'vibe_design' : 'vibe_requirement'
+  // Mask only this agent's model-facing tools. The dispatch guard below remains authoritative.
+  const masks = new WeakMap()
+  const syncTools = ({ agent }) => {
+    const task = tasks.get(agent.session?.id)
+    const name = task && boundTool(task)
+    const previous = masks.get(agent)
+    if (previous?.name !== name) {
+      previous?.dispose()
+      masks.delete(agent)
+      if (name && agent.ctx?.tools?.restrict) {
+        const dispose = agent.ctx.tools.restrict({ allow: [name] })
+        masks.set(agent, { name, dispose })
+      }
+    }
+  }
+  ctx.on?.('agent/created', syncTools)
+  ctx.on?.('agent/inbox/claimed', syncTools)
   ctx.tools.guard((exec) => {
     const session = exec.agent?.session
     const task = tasks.get(session?.id)
     if (task)
-      return exec.name === (task.testing ? 'vibe_test' : task.development ? 'vibe_dev' : task.design ? 'vibe_design' : 'vibe_requirement')
+      return exec.name === boundTool(task)
         ? undefined
         : '当前会话仅允许绑定的 Vibe 工具'
     if (session?.header?.cwd === trialRoot) return '试用已结束，请从 Skills 管理重新进入'
@@ -345,7 +373,7 @@ export function installSessions(ctx, endpoint, home, desktopSessions) {
     ctx.tools.register({
       name: 'vibe_connect',
       description:
-        '在普通对话里连接 Vibe、查询我的需求或进入需求会话。用户明确提到 Vibe 方可调用。进入 new/edit 后用 vibe_requirement。做方案或编辑方案使用 design，按编号读取实际父需求和授权 Git；查询我提交的方案用 designs。开发设计或编码自测用 develop 绑定后调用 vibe_dev，查询我的开发记录用 developments。',
+        '在普通对话里连接 Vibe、查询我的需求或进入需求会话。用户明确提到 Vibe 方可调用。进入 new/edit 后用 vibe_requirement。做方案或编辑方案使用 design，按编号读取实际父需求，用户明确说“使用代码仓库”时才读取 Git；查询我提交的方案用 designs。开发设计或编码自测用 develop 绑定后调用 vibe_dev，查询我的开发记录用 developments。',
       parameters: {
         type: 'object',
         required: ['action'],
@@ -394,6 +422,8 @@ export function installSessions(ctx, endpoint, home, desktopSessions) {
             })),
           })
         }
+        if (['design', 'develop'].includes(action) && /(?:^|[，。；、：\s])使用代码仓库(?:$|[，。；、：\s])/.test(prompt) && !/不查代码|仅按需求|不使用代码仓库/.test(prompt))
+          t.useRepositories = (system.repos ?? [system.repo].filter(Boolean)).map(r => r.bindingId)
         if (action === 'develop') {
           check(
             Number.isSafeInteger(num) &&
@@ -407,6 +437,7 @@ export function installSessions(ctx, endpoint, home, desktopSessions) {
           )
           Object.assign(t, { development: true, num, coding: /编码|自测/.test(prompt) })
           await bind(t, session.id)
+          syncTools(exec)
           return '已绑定 ' + label(t) + '，请调用 vibe_dev 的 context 获取实际需求、方案、代码和开发设计。'
         }
         if (/方案/.test(prompt) && action === 'mine') action = 'designs'
@@ -441,6 +472,7 @@ export function installSessions(ctx, endpoint, home, desktopSessions) {
             withoutGit: /仅按需求|不查代码|不查 Git/i.test(prompt),
           })
           await bind(t, session.id)
+          syncTools(exec)
           checkDesignProvider(t, exec)
           await enterStage(ctx,exec,t,call,true)
           return designContext(t, { action: 'context' }, exec, call, preview, label)
@@ -467,10 +499,12 @@ export function installSessions(ctx, endpoint, home, desktopSessions) {
           t.record = records.find((row) => row.kind === 'req')?.id
         } else check(action === 'new' && /新建|新增|提一个需求/.test(prompt), '请明确说“Vibe 新建需求”')
         await bind(t, session.id)
+        syncTools(exec)
         try {
           return await context(t, exec.agent)
         } catch (error) {
           tasks.delete(session.id)
+          syncTools(exec)
           throw error
         }
       },
@@ -487,9 +521,10 @@ export function installSessions(ctx, endpoint, home, desktopSessions) {
         additionalProperties: false,
         properties: {
           ...mcpFields,
+          ...methodFields,
           action: {
             type: 'string',
-            enum: ['context', 'mcp', 'draft', 'edit', 'submit', 'knowledge', ...(design ? ['investigate'] : ['lookup','preview'])],
+            enum: [...methodActions, 'context', 'mcp', 'draft', 'edit', 'submit', 'knowledge', ...(design ? ['investigate'] : ['lookup','preview'])],
           },
           decisions: { type: 'array', items: { type: 'object', required: ['ref','target','note'],
                   properties: { ref: str, target: { type: 'string', enum: [...(design ? ['业务设计','技术设计','界面说明','实施任务','测试建议'] : ['需求背景','需求目标','详细需求','验收标准']),'不适用','冲突已处理'] }, note: str } } },
@@ -543,6 +578,8 @@ export function installSessions(ctx, endpoint, home, desktopSessions) {
             await enterStage(ctx,exec,t,call,args.action==='context')
             if (t.stageRun && ['draft','edit','knowledge'].includes(args.action)) t.draft=null
           }
+          if (design && methodActions.includes(args.action)) return await methodAction(t,args,call)
+          if (design && ['draft','edit','submit'].includes(args.action) && !t.pending) await requireMethodsReady(t,call)
           if (design && ['context', 'investigate'].includes(args.action))
             return designContext(t, args, exec, call, preview, label)
           const managed = t.skillRun?.managed
@@ -558,6 +595,8 @@ export function installSessions(ctx, endpoint, home, desktopSessions) {
           }
           if (args.action==='mcp') return await queryMcp(t,args,call)
           if (args.action==='preview') check(managed && t.content,'请先生成或载入需求正文')
+          if (!design && methodActions.includes(args.action)) return await methodAction(t,args,call)
+          if (!design && ['draft','edit','submit','preview'].includes(args.action) && !t.pending) await requireMethodsReady(t,call)
           if (!design && args.action === 'lookup') return JSON.stringify(await lookup(t, args))
           if (args.action === 'knowledge') {
             check(!t.pending && !submit && t.system.knowledgeRevision, '当前无法检索知识库')
@@ -631,7 +670,7 @@ export function installSessions(ctx, endpoint, home, desktopSessions) {
             if (t.stageRun) prepared.stageProof=await prepareStage(t,call,prepared)
             t.draft=prepared
             t.draftTurn = messages.length
-            return '未提交，完整预览如下：\n' + preview(content) +
+            return '未提交，完整预览如下：\n' + preview(content) + (methodGaps(t)?'\n'+methodGaps(t):'') +
               (knowledge ? '\n知识参考\n' + (knowledge.reason ? '未命中 · ' + knowledge.reason :
                 knowledge.decisions.map(d => d.ref + ' ' + kb.hits.find(h => h.ref === d.ref).title +
                   ' · ' + d.target + ' · ' + d.note).join('\n')) : '')
@@ -750,7 +789,7 @@ export function installSessions(ctx, endpoint, home, desktopSessions) {
         development,
         coding,
         parent,
-        prepareCopy: !!desktopSessions && (design || development) && input.prepareCopy === true,
+        useRepositories: (design || development) && !withoutGit ? input.useRepositories : undefined,
         withoutGit: withoutGit === true,
         origin,
         cookie,
@@ -769,7 +808,7 @@ export function installSessions(ctx, endpoint, home, desktopSessions) {
         return
       }
       const prompt = testing
-        ? t.planOnly ? '请调用 vibe_test 的 context 读取所选开发记录。当前 Web 仅支持编写用例。允许 context 和 plan，若 context 明确提供 mcp 可按需查授权字典。调用 plan 回填用例，禁止实际执行或推断结果。' : '请用 vibe_test 的 context 加载所选开发记录的测试依据，先核对交付再整理用例。'
+        ? t.planOnly ? '请调用 vibe_test 的 context 读取所选开发记录。当前 Web 仅支持编写用例。允许 context 和 plan，若 context 明确提供 mcp 可按需查授权字典。调用 plan 回填用例，禁止实际执行或推断结果。' : '仅使用 vibe_test，先调用 context 查看 delivery。未交付时只设计用例并说明阻塞，不尝试执行或换用其他工具。已交付时先 verify_delivery，再 list_tests，等待用户确认运行。'
         : development
         ? 'Vibe ' +
           t.number +
@@ -799,7 +838,8 @@ export function installSessions(ctx, endpoint, home, desktopSessions) {
             (t.form ? '（含未提交表单，请以其为修订起点）' : '') +
             '。请调用 vibe_requirement 的 context 加载需求技能与任务，按技能开始，不要输出工具细节。'
       res.end(
-        JSON.stringify({ root: testing ? testingRoot : development ? devRoot : design ? designRoot : root, id: sessionId, prompt }),
+        JSON.stringify({ root: testing ? testingRoot : development ? devRoot : design ? designRoot : root, id: sessionId,
+          prompt: prompt + ((t.stageRun ?? t.skillRun)?.composition?.items?.length ? ' 本次已配置专业 Skill 组合，调用 context 后优先遵循 compositionInstructions；根据当前方法所需的授权资料开展工作，全部处理完成后生成正式成果。' : '') }),
       )
     } catch (error) {
       res.writeHead(400).end(JSON.stringify({ error: error.message }))

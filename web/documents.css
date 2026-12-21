@@ -14,10 +14,10 @@
   opacity: 0.54;
   mask-image: linear-gradient(transparent, #000 17%, #000 75%, transparent);
 }
-.login > .x {
+.login > .dsh-return {
   position: absolute;
-  right: 20px;
-  top: 18px;
+  right: var(--controls-right, 20px);
+  top: calc(12px + var(--controls-top, 0px));
 }
 .login form {
   padding: 38px 40px 40px;

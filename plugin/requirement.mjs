@@ -1,3 +1,4 @@
+import { hostModel } from './host-model.mjs'
 import { design, designName, provider, resource } from './skill-provider.mjs'
 import { deepseek } from './deepseek.mjs'
 import { mkdirSync, rmSync } from 'node:fs'
@@ -52,6 +53,8 @@ async function designResponse(ctx, skill, stage, payload, signal) {
             maxItems: targets.length,
           },
         })
+  const selection = hostModel(ctx)
+  if (selection.provider !== 'deepseek-official') throw Error('代码授权仅适用于官方 DeepSeek，请切换模型后重试')
   return deepseek(
     ctx.llm,
     [
@@ -64,6 +67,7 @@ async function designResponse(ctx, skill, stage, payload, signal) {
     schema,
     AbortSignal.any([signal, AbortSignal.timeout(verify ? 45000 : 120000)]),
     inspect && !payload.final ? tools : [],
+    selection,
   )
 }
 export function installAnalysisBridge(ctx, desktopDir) {

@@ -1,3 +1,4 @@
+import { combination } from './composition-runs.mjs'
 import assert from 'node:assert/strict'
 import { randomUUID, createHash } from 'node:crypto'
 export async function stageTests({ api, member, mes, wms, db }) {
@@ -21,6 +22,7 @@ export async function stageTests({ api, member, mes, wms, db }) {
   assert.deepEqual(Object.keys(me.skillStages).sort(), ['design', 'dev', 'devDesign', 'test'])
   await api(root, { ...open, stage: 'dev' }, 409)
   await api(root, { ...open, base: 1 }, 409)
+  await combination({api,mes,open,stage:'design'})
   const run = await api(root, open)
   const url = root + '/' + run.runId + '/'
   const preview = await api(mes + '/skills/versions/' + run.version + '/preview?action=runtime')

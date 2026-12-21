@@ -79,15 +79,9 @@ export function mountDesignAnalysis(form, { num, getBase }) {
     </div>`
   const get = (selector) => $(selector, panel)
   const choice = get('.analysis-without-git')
-  if (!state.system.repo || state.system.repo.bindingId) {
-    choice.checked = true
-    choice.disabled = true
-    choice.parentElement.append(state.system.repo
-      ? '。查阅个人 Git 副本请从桌面 AI 方案会话进入。'
-      : '。当前系统尚未绑定仓库。')
-  } else {
-    choice.parentElement.append('。查阅 Git 时还会发送已授权的文件名和相关代码片段。')
-  }
+  choice.checked = true
+  choice.disabled = true
+  choice.parentElement.append('。查阅本机代码请从桌面 AI 方案会话进入。')
   const input = $('textarea', panel)
   const scope = get('.analysis-scope')
   const status = get('.analysis-status')
@@ -147,11 +141,6 @@ export function mountDesignAnalysis(form, { num, getBase }) {
     }
   }
   scope.onfocus = updateScope
-  get('.analysis-without-git').onchange = () => {
-    controller?.abort()
-    session = undefined
-    clear()
-  }
   stop.onclick = () => controller?.abort()
   clearTicket.onclick = () => {
     clearEvidence()
@@ -178,7 +167,7 @@ export function mountDesignAnalysis(form, { num, getBase }) {
     controller = call
     busy(true)
     clear()
-    status.textContent = choice.checked ? '正在分析所选需求和参考资料，本轮不查 Git…' : '正在分析所选需求和本地 Git…'
+    status.textContent = '正在分析所选需求和参考资料…'
     const prompt =
       input.value.trim() ||
       { create: '按所选版本生成方案', revise: '修订选定段落', review: '检查验收覆盖及设计遗漏' }[mode]
@@ -194,7 +183,7 @@ export function mountDesignAnalysis(form, { num, getBase }) {
           messages: [...messages, prompt].slice(-12),
           targets: targetInput(targets),
           scope: allowed.map(({ id }) => id),
-          withoutGit: choice.checked,
+          withoutGit: true,
         },
         { signal: call.signal },
       )

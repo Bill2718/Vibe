@@ -2,6 +2,7 @@
 
 [项目首页](../README.md) · [English](../README.en.md) · [验收截图](acceptance/README.md)
 
+[2026-12-20 全流程复测](acceptance/qa-20261220/retest.md) · [逐页评价与操作记录](acceptance/qa-20261220/pages.md) · [修改方案](acceptance/qa-20261220/plan.md)
 
 第一次使用可从[本机示例](getting-started.md)开始。已有团队服务时，直接[安装桌面插件](plugin-install.md)。下方按任务查阅，设计稿和历史验收记录单独列出。
 
@@ -22,7 +23,8 @@
 | --- | --- |
 | 在本机启动或停止，找到管理员账号 | [快速开始](getting-started.md) |
 | 建立自己的系统，分配人员，下载并同步代码库 | [系统、角色与 Git](guide/administration.md) |
-| 设置五个阶段的 Skills、AI 配置与运行记录 | [Skills 管理](guide/skills.md) |
+| 设置五个阶段的 Skills、启停与试用记录 | [Skills 管理](guide/skills.md) |
+| 管理知识授权、公共问答和查看正式运行记录 | [企业知识库](guide/enterprise-knowledge.md) |
 | 查某份报告依据的需求版本，登记修复与复测 | [版本与交付](guide/workflow.md) |
 | 从 DSH 会话新建需求、局部修订、查询和提交 | [需求会话](guide/requirement-session.md) |
 | 写需求、编辑测试项表格、粘贴截图或上传文件 | [文档与附件](guide/editor.md) |

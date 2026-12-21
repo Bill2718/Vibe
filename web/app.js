@@ -1,4 +1,5 @@
-import { skillPage, loadSkills, skillActions } from './skills.js'
+import { methodProgressButton, methodProgressActions } from './method-progress.js'
+import { skillPage, loadSkills, loadAISettings, skillActions } from './skills.js'
 import {
   $,
   esc,
@@ -42,9 +43,14 @@ window.addEventListener('beforeunload', (e) => {
 })
 
 const brand = '<div class="brand"><img src="vibe.svg" alt=""><strong>Vibe</strong><span>研发管理</span></div>'
+// Only DSH desktop shares its title bar with the embedded workbench.
+if (window.parent !== window && location.protocol === 'dsh-app:') {
+  const platform = navigator.userAgentData?.platform || navigator.platform
+  document.documentElement.dataset.windowControls = /^Mac/i.test(platform) ? 'left' : 'right'
+}
 const exit =
   window.parent !== window
-    ? '<button class="x" title="返回 DSH" aria-label="返回 DSH" data-action="exit">×</button>'
+    ? '<button class="dsh-return" aria-label="返回 DSH" data-action="exit"><span aria-hidden="true">←</span>返回 DSH</button>'
     : ''
 const activeKey = () => 'vibe.system.' + s.user.id
 let seq = 0
@@ -65,6 +71,7 @@ s.expired = () => {
     accounts: [],
     page: 'req',
     skillSystem: false,
+    skillTarget: null,
     filter: null,
     byId: null,
     tab: 'profile',
@@ -100,9 +107,18 @@ s.expired = () => {
 function shell() {
   const a = s.system
   const roleNames = s.user.root ? '全部阶段权限' : a?.roles.map((r) => roles[r]).join('、')
+  const platformSkills = s.page === 'skills' && !s.skillSystem
+  const choosing = s.page === 'skills' && s.skillSystem && !s.skillTarget
   const identity =
     s.page === 'users'
       ? '<h1>账号管理</h1><p>平台账号与登录权限</p>'
+      : platformSkills
+        ? '<h1>Skills 管理</h1><p>平台默认配置供所有系统共用，系统专属配置优先。</p>'
+      : choosing
+        ? `<h1><select aria-label="选择目标系统" id="system" required>
+          <option value="" disabled selected>请选择目标系统</option>
+          ${s.systems.filter(sys => sys.enabled).map(sys => option(sys.id, sys.name + ' · ' + sys.code)).join('')}
+          </select></h1><p>系统专属 Skills</p>`
       : a
         ? `<h1><select aria-label="切换系统" id="system" title="${esc(a.name)}">
  ${s.systems.map((sys) => option(sys.id, sys.name + (sys.enabled ? '' : ' · 已停用'), a.id)).join('')}</select></h1>
@@ -115,12 +131,12 @@ function shell() {
  <details id="account">
  <summary aria-label="个人菜单"><span class="avatar">${esc(Array.from(s.user.name)[0])}</span><span class="username">${esc(s.user.name)}</span></summary>
  <div class="popover"><div class="who"><b>${esc(s.user.name)}</b><small>${esc(s.user.username)}${s.user.root ? ' · 超级管理员' : ''}</small>
- ${a ? '<small>' + esc(a.name) + '<br>' + esc(roleNames) + '</small>' : ''}</div>
+ ${a && !platformSkills && !choosing ? '<small>' + esc(a.name) + '<br>' + esc(roleNames) + '</small>' : ''}</div>
  ${s.user.root ? navButton(['users', '账号管理']) : ''}${button('修改密码', 'password')}${button('退出登录', 'logout')}</div>
  </details>${exit}</div></div></header>
  <main aria-label="${menus[s.page] || '账号管理'}">
  <div id="listing"><div class="context"><div class="frame"><div class="identity">${identity}</div>
- <div id="metrics"></div>${a?.enabled && s.page !== 'users' ? button('知识问答', 'knowledgeAsk') : ''}<div id="adminTools"></div></div></div>
+ <div id="metrics"></div>${!platformSkills && !choosing && a?.enabled && s.page !== 'users' ? button('知识问答', 'knowledgeAsk') : ''}${!choosing && s.page !== 'users' && s.page !== 'skills' ? methodProgressButton() : ''}<div id="adminTools"></div></div></div>
  <div id="workspace" class="frame"></div></div>
  <div id="reader" hidden></div></main>`
   const current = $('[data-action=nav].active')
@@ -137,6 +153,7 @@ function shell() {
       resetTime(s.view === 'gantt' ? 'gantt' : 'results')
       localStorage.setItem(activeKey(), e.target.value)
       if (s.page === 'skills') {
+        if (s.skillSystem) s.skillTarget = Number(e.target.value)
         $('#workspace').textContent = '正在读取所选系统的 Skills…'
         $('.identity p').textContent = ''
       }
@@ -177,10 +194,11 @@ s.refresh = async (saved = '') => {
     s.system = s.systems.find((a) => a.id === last) || s.systems[0]
     if (s.system) localStorage.setItem(activeKey(), s.system.id)
     if (!s.system?.enabled && s.page !== 'users' && s.page !== 'skills') s.page = 'admin'
+    if (s.skillTarget !== s.system?.id) s.skillTarget = null
     const page = s.page
     const business = !['skills', 'admin', 'users'].includes(page)
     const results = business && ['results', 'devDesign'].includes(s.view)
-    const [calendar, content] = await Promise.all([
+    const [calendar, content, ai] = await Promise.all([
       !results && !['skills', 'users'].includes(page) && s.system?.enabled ? api(route('schedule')) : null,
       page === 'skills' ? loadSkills() : page === 'users'
         ? api('users')
@@ -191,6 +209,7 @@ s.refresh = async (saved = '') => {
           : !results
             ? []
             : api(route('board/records')).then(unpackBoard),
+      page === 'admin' && ['ai', 'access', 'dictionary'].includes(s.tab) && s.system?.enabled && can('admin') ? loadAISettings(s.tab) : null,
     ])
     if (ticket !== seq) return
     s.timePage = null
@@ -210,7 +229,7 @@ s.refresh = async (saved = '') => {
       accounts()
     } else if (page === 'admin') {
       s.settings = content
-      if (s.system) settings()
+      if (s.system) settings(ai)
       else
         $('#workspace').innerHTML = empty(
           '还没有可用的系统',
@@ -239,6 +258,7 @@ s.refresh = async (saved = '') => {
   }
 }
 const actions = {
+  ...methodProgressActions,
   ...skillActions,
   ...settingsActions,
   ...docActions,
@@ -252,6 +272,10 @@ const actions = {
   nav: async (page) => {
     if (!['skills', 'admin', 'users'].includes(page) && !s.system?.enabled) throw new Error('请先选择已启用的系统')
     resetTime()
+    if (page !== s.page) {
+      s.skillTarget = null
+      s.skillSystem = false
+    }
     s.page = page
     s.filter = null
     s.tab = 'profile'

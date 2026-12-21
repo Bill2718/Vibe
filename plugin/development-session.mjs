@@ -1,3 +1,5 @@
+import { hostModel } from './host-model.mjs'
+import {methodActions,methodFields,methodAction,requireMethodsReady,methodGaps,methodResults} from './skill-runtime.mjs'
 import { mcpFields, queryMcp } from './skill-runtime.mjs'
 import { enterStage,prepareStage,stageCall } from './skill-runtime.mjs'
 import { readFileSync } from 'node:fs'
@@ -22,12 +24,12 @@ export async function authorizeDev(t, call, home) {
   const design = records.find((r) => r.kind === 'design' && r.id === t.parent)
   const req = records.find((r) => r.kind === 'req' && r.id === design?.parent)
   check(design && req, '请先提交对应方案')
-  const scope = await call(t, path(t) + 'development-session')
+  const scope = await call(t, path(t) + 'development-session?useRepositories=1')
   check(
     scope.directories.length,
-    '请管理员在 Git 设置授权代码开发目录',
+    '请检查系统仓库和服务端代码分析功能',
   )
-  check(!t.scope || scope.scope === t.scope.scope, '开发授权已变化')
+  check(!t.scope || scope.scope === t.scope.scope, '开发仓库已变化')
   const copies = await analysisCopies(t, scope, home)
   const copy = copies[0]?.copy
   check(copy && (!t.copy || copy.sha === t.copy.sha), '请先下载个人副本，基线变化后需重新进入')
@@ -76,7 +78,7 @@ export async function loadDev(t, call, preview) {
     方案: design.text,
     分支: t.copy.branch,
     提交: t.copy.sha,
-    授权目录: t.scope.directories,
+    检索目录: t.scope.directories,
     ...(t.trace.commits ? {联合分析仓库: jointBasis(t), 编码目标: t.copies[0].key + '，仅此仓库可写，编码操作使用仓内相对路径。设计需按仓库追踪调用、接口契约与影响范围。'} : {}),
   }
 }
@@ -182,9 +184,10 @@ export function registerDev(ctx, { tasks, authorize, call, commit, home, message
       additionalProperties: false,
       properties: {
           ...mcpFields,
+          ...methodFields,
         action: {
           type: 'string',
-          enum: ['context', 'mcp', 'design', 'save', 'plan', 'read', 'edit', 'test', 'submit'],
+          enum: [...methodActions, 'context', 'mcp', 'design', 'save', 'plan', 'read', 'edit', 'test', 'submit'],
         },
         files: {
           type: 'array',
@@ -211,14 +214,16 @@ export function registerDev(ctx, { tasks, authorize, call, commit, home, message
         checkDesignProvider(t, exec)
         if(t.split) {
           const allowedActions=t.coding?['context','plan','read','edit','test','submit']:['context','design','save']
-          check(action==='mcp' || allowedActions.includes(action),t.coding?'请另开详细设计会话修订设计':'请从工作台另开编码与自测会话')
+          check(action==='mcp' || methodActions.includes(action) || allowedActions.includes(action),t.coding?'请另开详细设计会话修订设计':'请从工作台另开编码与自测会话')
           if(t.stageSaved)return t.stageSaved
           if(t.pending)check(action===(t.coding?'submit':'save'),'请重试原提交')
         }
         await enterStage(ctx,exec,t,call,action==='context' && !args.path)
+        if(methodActions.includes(action))return await methodAction(t,args,call)
+        if(['design','save','submit'].includes(action)&&!t.pending)await requireMethodsReady(t,call)
         if (action === 'mcp') return await queryMcp(t,args,call)
         const signal = AbortSignal.any([exec.signal, AbortSignal.timeout(570000)])
-        const model = (args) => runDevelopment(ctx.llm, {...args,modelPolicy:t.modelPolicy,stageRules:t.stageRules,checkRun:t.stageRun?()=>stageCall(t,call,'check'):undefined}, signal)
+        const model = (args) => runDevelopment(ctx.llm, {...args,selection:hostModel(ctx,exec),stageRules:t.stageRules,checkRun:t.stageRun?()=>stageCall(t,call,'check'):undefined}, signal)
         if (!t.source) {
           const terms = unique([
             t.title.slice(0, 20),
@@ -302,6 +307,7 @@ export function registerDev(ctx, { tasks, authorize, call, commit, home, message
                 : '未配置'),
             版本: t.base,
             技能: t.stageContext?.skill ?? skill,
+            composition:t.stageContext?.composition,compositionInstructions:t.stageContext?.compositionInstructions,
             mcp:t.stageContext?.mcp,
             skillSource:t.stageContext?.skillSource,
             说明:
@@ -441,7 +447,7 @@ export function registerDev(ctx, { tasks, authorize, call, commit, home, message
               verify,
             }),
             basis:
-              basis() +
+              basis() + methodResults(t) + '\n' + methodGaps(t) +
               '\n原开发设计 ' +
               (previous ?? '无') +
               '\n本次说明 ' +
@@ -471,7 +477,7 @@ export function registerDev(ctx, { tasks, authorize, call, commit, home, message
           } else
             t.feedback =
               result.design + '\n需解决上次评审问题 ' + JSON.stringify(result.reviews.at(-1).corrections)
-          return JSON.stringify(result)
+          return JSON.stringify({...result,...(methodGaps(t)&&{专业方法缺口:methodGaps(t)})})
         }
         if (action === 'plan') {
           check(
@@ -610,6 +616,7 @@ export function registerDev(ctx, { tasks, authorize, call, commit, home, message
         const { staged, tracked, added } = JSON.parse(result.artifact)
         return JSON.stringify({
           ...t.report,
+          ...(methodGaps(t)&&{专业方法缺口:methodGaps(t)}),
           知识核对: review.decisions?.map((d) => ({
             ...d,
             title: t.codeKB.evidence.本轮.find((h) => h.ref === d.ref).title,

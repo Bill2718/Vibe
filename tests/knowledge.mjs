@@ -368,41 +368,42 @@ try {
   await configure('A',true)
   const path = root+'policies/req'
   const cfg = (await admin(path)).config
-  const limited = { ...cfg,hits:2,chars:70 }
+  const limited = { ...cfg,allowModel:false }
   const info = { ...input,requestId:crypto.randomUUID(),revision:4,query:'限额验证',model:true }
   duringSearch = () => admin(path,{revision:0,config:limited})
   await admin(lookup,info,409)
   duringSearch = undefined
-  const limitedHits = await admin(lookup,info)
-  assert.equal(requestedLimit,2)
-  assert.equal(limitedHits.hits.length,2)
-  assert(limitedHits.hits.every(h => h.excerpt.length===70))
+  const limitedHits = await admin(lookup,{...info,model:false})
+  assert.equal(requestedLimit,5)
+  assert.equal(limitedHits.hits.length,5)
+  assert(limitedHits.hits.every(h => h.excerpt.length===600))
   const ask = root+'knowledge/ask'
   const question = {revision:4,query:info.query}
   assert.equal((await admin(ask,question)).hits.length,5)
   const qaPath = root+'policies/qa'
   const qcfg = (await admin(qaPath)).config
-  await admin(qaPath,{revision:0,config:{...qcfg,hits:1}})
+  await admin(qaPath,{revision:0,config:{...qcfg,opening:'请描述问题'}})
   await admin(ask,question,409)
-  assert.equal((await admin(ask,{...question,policyRevision:1})).hits.length,1)
+  assert.equal((await admin(ask,{...question,policyRevision:1})).hits.length,5)
   await admin(qaPath,{revision:1,config:{...qcfg,allowModel:false}})
   await admin(ask,{...question,policyRevision:2},403)
-  await admin(path,{revision:1,config:{...limited,allowModel:false}})
+  await admin(path,{revision:1,config:cfg})
+  await admin(path,{revision:2,config:limited})
   const beforeDenied = calls
   await admin(lookup,info,403)
   assert.equal(calls,beforeDenied)
   const manual = await member(lookup,{...info,model:false})
   const candidate = { ...req,requestId:info.requestId,knowledge:{ticket:manual.ticket,
     decisions:manual.hits.map(({ref})=>({ref,target:'详细需求',note:'核实'}))} }
-  await admin(path,{revision:2,config:limited})
+  await admin(path,{revision:3,config:cfg})
   await member(records,candidate,409)
   const fresh = await member(lookup,{...info,model:false})
   candidate.knowledge.ticket=fresh.ticket
   const done = await member(records,candidate)
-  await admin(path,{revision:3,config:null})
+  await admin(path,{revision:4,config:limited})
   assert.deepEqual(await member(records,candidate),done)
-  assert.equal((await member(root+'board/records/'+done.id)).knowledge.policyRevision,3)
-  console.log('PASS per-entry knowledge limits, in-flight revoke, manual-only, stale ticket, QA revision and replay')
+  assert.equal((await member(root+'board/records/'+done.id)).knowledge.policyRevision,4)
+  console.log('PASS fixed knowledge limits, in-flight revoke, manual-only, stale ticket, QA revision and replay')
   await writeFile(process.env.VIBE_WEKNORA_FILE, 'invalid')
   await admin(manage + 'unbind', { revision: 4 })
   assert.equal((await admin(root + 'knowledge')).state, 'unbound')

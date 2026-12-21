@@ -2,24 +2,15 @@ import { handleDelivery } from './delivery.mjs'
 import { handleGit } from './local-git.mjs'
 import { installKnowledgeSessions } from './knowledge-session.mjs'
 import { createHash } from 'node:crypto'
-import { realpathSync } from 'node:fs'
-import { homedir } from 'node:os'
+import { desktopLaunch, desktopProfile } from './desktop-runtime.mjs'
 import { request as http } from 'node:http'
 import { request as https } from 'node:https'
 import { join } from 'node:path'
 import { connection } from './connection.mjs'
 
 export const name = 'vibe-workbench'
-const desktop =
-  !process.env.VIBE_HOME &&
-  [process.env.DSH_HOME, join(homedir(), '.dsh')].some((home) => {
-    if (!home) return false
-    try {
-      return realpathSync(process.cwd()) === realpathSync(join(home, 'profiles/desktop'))
-    } catch {
-      return false
-    }
-  })
+const launch = desktopLaunch()
+const desktop = !!launch
 const enabled = (name) => (process.env[name] === undefined ? desktop : process.env[name] === '1')
 const analysis = enabled('VIBE_ANALYSIS')
 const native = enabled('VIBE_SESSIONS')
@@ -31,7 +22,7 @@ export const inject = [
 ]
 
 export async function apply(ctx) {
-  const home = join(process.env.VIBE_HOME || process.cwd(), '.vibe')
+  const home = join(desktop ? desktopProfile(launch, ctx) : process.env.VIBE_HOME || process.cwd(), '.vibe')
   if (native || analysis) {
     const { installSkills } = await import('./skill-provider.mjs')
     installSkills(ctx)
@@ -40,7 +31,7 @@ export async function apply(ctx) {
     const { installDevelopment } = await import('./development.mjs')
     const { installAnalysisBridge } = await import('./requirement.mjs')
     installDevelopment(ctx)
-    installAnalysisBridge(ctx, join(process.cwd(), '.vibe'))
+    installAnalysisBridge(ctx, home)
   }
   // Desktop forwards its own session cookie. Keep the corresponding Vibe
   // session in memory and forward it only to the administrator-configured origin.
@@ -63,6 +54,7 @@ export async function apply(ctx) {
       path: '/vibe',
       handler(req, res) {
         const port = desktop ? req.socket.localPort : Number(process.env.VIBE_WEB_PORT || 4670)
+        const listener = desktop && ctx.webServer.port
         const host = '127.0.0.1:' + port
         const cookies = (req.headers.cookie || '').split(';').map((value) => value.trim())
         const target = config.target
@@ -83,7 +75,7 @@ export async function apply(ctx) {
             ? createHash('sha256').update(desktopCookie).digest('hex')
             : null
         const read = ['GET', 'HEAD'].includes(req.method)
-        if (req.headers.host !== host || (!read && (
+        if ((listener > 0 && Number(listener) !== port) || req.headers.host !== host || (!read && (
           (desktop && site && site !== 'same-origin') || (origin !== localOrigin && !key)
         ))) {
           res.writeHead(403, { 'content-type': 'application/json' }).end(JSON.stringify({ error: '请求来源无效，请从 DSH 工作台重新打开。' }))
@@ -120,10 +112,10 @@ export async function apply(ctx) {
         if (delivery && local) return handleDelivery(req, res, {
           target, session, user: headers['x-vibe-user'], sid: Number(delivery[1]),
           recordId: Number(delivery[2]), action: delivery[3],
-          home: desktop ? join(process.cwd(), '.vibe') : process.env.VIBE_GIT_HOME,
+          home: desktop ? home : process.env.VIBE_GIT_HOME,
           fixtures: desktop ? undefined : process.env.VIBE_GIT_FIXTURES,
         })
-        const match = /^\/vibe\/api\/systems\/([1-9]\d*)\/local\/(status|download|sync|commits)$/.exec(
+        const match = /^\/vibe\/api\/systems\/([1-9]\d*)\/local\/(status|download|sync|commits|pick|associate)$/.exec(
           req.url,
         )
         if (match && local) {
@@ -133,7 +125,7 @@ export async function apply(ctx) {
             user: headers['x-vibe-user'],
             sid: Number(match[1]),
             action: match[2],
-            home: desktop ? join(process.cwd(), '.vibe') : process.env.VIBE_GIT_HOME,
+            home: desktop ? home : process.env.VIBE_GIT_HOME,
             fixtures: desktop ? undefined : process.env.VIBE_GIT_FIXTURES,
           })
         }
@@ -173,10 +165,9 @@ export async function apply(ctx) {
               reply.headers['x-vibe-stages'] = '1'
               reply.headers['x-vibe-policies'] = '1'
               reply.headers['x-vibe-mcp'] = '1'
-              const model = ctx.get?.('agentDefaultModel')?.currentSelection?.()
-              if (model?.model) reply.headers['x-vibe-trial-model'] = encodeURIComponent(model.provider + ' / ' + model.model)
             }
             if (bind && desktop && req.url === '/vibe/api/me') reply.headers['x-vibe-development'] = '1'
+            if (local && req.url === '/vibe/api/me') reply.headers['x-vibe-local-paths'] = '1'
             res.writeHead(reply.statusCode, reply.headers)
             reply.on('error', () => res.destroy())
             reply.pipe(res)

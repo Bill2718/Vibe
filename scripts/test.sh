@@ -3,10 +3,13 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 node tests/connection.mjs
 node tests/desktop-setup.mjs
+node tests/desktop-runtime.mjs
 bash tests/local-socket.sh
 mkdir -p .local
 VIBE_HOME=$(mktemp -d "$PWD/.local/run.XXXXXX")
 export VIBE_HOME VIBE_PORT=${VIBE_TEST_PORT:-4681} VIBE_WEB_PORT=${VIBE_TEST_WEB_PORT:-4680}
+export VIBE_TEST_PICK_DIRECTORY="$VIBE_HOME/我的项目 EAM"
+mkdir "$VIBE_TEST_PICK_DIRECTORY"
 export VIBE_LOCAL_GIT=1 VIBE_GIT_HOME="$VIBE_HOME/client" VIBE_GIT_FIXTURES="$VIBE_HOME/sources"
 unset VIBE_DATABASE_URL VIBE_ANALYSIS VIBE_BIND VIBE_SERVER_URL VIBE_PUBLIC_ORIGIN
 cleanup(){
