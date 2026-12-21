@@ -1,10 +1,10 @@
 # Windows 打包工具 1.0.0 验证记录
 
-2026-12-21，基线为 Vibe v0.5.0-rc.2-offline.14（abaa345）。内网交接文件为 Vibe-Windows-Toolkit-v0.5.0-rc.2-offline.14.zip，大小 70,365,291 字节，SHA-256 为 `e70f42c664a4c1e48dec2b845489a3a90abc59707565dbdd19917b67b48db09d`。
+2026-12-21，基线为 Vibe v0.5.0-rc.2-offline.14（abaa345）。内网交接文件为 Vibe-Windows-Toolkit-v0.5.0-rc.2-offline.14.zip，大小 70,365,358 字节，SHA-256 为 `3d6ea994ac638e4cb56cb39df738baf726c118cba509441cc080a6bd01c8456b`。
 
 ## 实际执行范围
 
-打包程序运行在 macOS ARM64，Node.js 24.14.1、npm 11.11.0、bsdtar 3.5.3。通过 Node 入口运行安装器与打包器。目标验证使用 Docker Desktop 上的 Linux AMD64 容器、内网隔离网络和临时 PostgreSQL。Docker 仅用于维护方验收。
+本地打包程序运行在 macOS ARM64，Node.js 24.14.1、npm 11.11.0、bsdtar 3.5.3。通过 Node 入口运行安装器与打包器。目标验证使用 Docker Desktop 上的 Linux AMD64 容器、内网隔离网络和临时 PostgreSQL。Docker 仅用于维护方验收。
 
 | 检查 | 实际结果 |
 |---|---|
@@ -20,8 +20,14 @@
 
 在项目中执行了 npm run check、tests/windows-pack.mjs、tests/skill-pack.mjs、tests/source-package.mjs 和 tests/release-plan.mjs。工作区并行增加业务迁移后，迁移单测改为从基线核对历史并按实际最大编号构造新测试，复测通过。隔离样本的 032-local.sql 与工作区业务迁移无关。
 
+## Windows Server 2022 复测
+
+[GitHub Actions 50753230023](https://github.com/Bill2718/Vibe/actions/runs/50753230023) 使用提交 ec51aff，在 Windows Server 2022 x64 和 Node.js 24.14.1 上通过全部步骤，耗时 2 分 16 秒。已解决临时目录迁移文件复制问题和 tar.exe 在中文绝对路径下打不开 ZIP 的问题。
+
+工作流在中文带空格路径解压源码并安装工具，新增 is-odd 3.0.1 后实际执行 CMD 预检、成套打包、Skills 和兼容服务端入口。检查了 Linux esbuild、软链接、权限、业务变更、配套清单和插件异常时的成套交付保护。工作流从该提交生成工具包，本页首段摘要对应本地重新生成的交接包。该交接包另在原始 offline.14 源码 ZIP 上完成安装及成套复测。Linux 启动证据来自前述本地构建样包。
+
 ## 尚未验证
 
-- Windows 10/11 实机、CMD 双击、Windows tar.exe、资源管理器自动打开、企业 npm 源与终端管控策略尚未验证。已更新 Windows Server 2022 手动工作流，未触发远程运行。
+- Windows 10/11 用户实机双击、资源管理器自动打开、企业 npm 源与终端管控策略尚未验证。
 - 未连接真实 DSH 桌面会话、生产数据库或 Harbor/Kubernetes。未执行真实数据恢复演练。临时库的重启检查只验证本批次迁移未重复登记。
 - 未穷举原生模块、磁盘耗尽、强制断电和并发写入。打包通过不能替代内网定制版的实际部署验收。
