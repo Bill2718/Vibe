@@ -35,11 +35,13 @@ This release uses a single [WeKnora connection per system](docs/guide/enterprise
 
 ## Windows packaging for the server and DSH plugin
 
-Use Windows x64, Node.js 24.12 through 24.x, npm 11, the built-in tar.exe and an accessible npm registry. The developer PC needs no Docker, Jenkins, Helm or WSL.
+**[Download the Windows Toolkit ZIP (67 MB)](https://github.com/Bill2718/Vibe/releases/download/v0.5.0-rc.2-offline.14/Vibe-Windows-Toolkit-v0.5.0-rc.2-offline.14.zip)** · [Toolkit SHA-256](https://github.com/Bill2718/Vibe/releases/download/v0.5.0-rc.2-offline.14/Vibe-Windows-Toolkit-v0.5.0-rc.2-offline.14.zip.sha256) · [Matching offline.14 source ZIP](https://github.com/Bill2718/Vibe/archive/refs/tags/v0.5.0-rc.2-offline.14.zip)
 
-1. For existing offline.14 sources, extract the matching Windows Toolkit separately and run `setup.cmd`. If your checkout already includes the new scripts, place the original offline.14 Dist ZIP under `.local/windows-pack/v0.5.0-rc.2-offline.14/`.
-2. Double-click `build.cmd` and press Enter for both packages. The menu also supports the server, plugin, Skills and a preflight check separately.
-3. Deliver both ZIPs, `SHA256SUMS` and `release.json` from the same `output/releases/<build-id>/` directory. Verify runtime behavior on Linux AMD64 before rollout.
+Use Windows 10/11 x64, Node.js 24.12 through 24.x with npm 11, the built-in `tar.exe`, an accessible npm registry and at least 1 GB of free space. The developer PC needs no Docker, Jenkins, Helm or WSL.
+
+1. **Install once.** If you already have offline.14 sources, download just the toolkit and checksum. Verify the ZIP with PowerShell `Get-FileHash` and extract it outside the source directory. Double-click `setup.cmd`, drag the source folder containing `package.json` into the prompt and press Enter. The toolkit includes the Linux AMD64 base.
+2. **Build.** Save your changes, double-click `build.cmd` in the source root and press Enter for both packages. Choose 2, 3 or 4 for the server, plugin or Skills individually, or 5 for a preflight check.
+3. **Deliver.** Send both ZIPs, `SHA256SUMS` and `release.json` together from the `output/releases/<build-id>/` folder that opens. Verify runtime behavior on Linux AMD64 before rollout.
 
 Keep the npm lockfile in sync. New native dependencies, deployment templates and runtime changes require further validation. See the [Windows guide](docs/windows-dist.md) and [toolkit assembly](docs/build-dist.md#windows-toolkit). The legacy offline.11 toolkit only works with offline.12 sources.
 

@@ -42,11 +42,13 @@ Web 和桌面插件按相同角色权限显示需求、方案、开发和测试�
 
 ## Windows 一键打包服务端和插件
 
-开发电脑使用 Windows x64、Node.js 24.12 至 24.x、npm 11 和系统 tar.exe，可访问 npm 源即可。无需 Docker、Jenkins、Helm 或 WSL。
+**[下载 Windows 打包工具 ZIP（67 MB）](https://github.com/Bill2718/Vibe/releases/download/v0.5.0-rc.2-offline.14/Vibe-Windows-Toolkit-v0.5.0-rc.2-offline.14.zip)** · [工具 SHA-256](https://github.com/Bill2718/Vibe/releases/download/v0.5.0-rc.2-offline.14/Vibe-Windows-Toolkit-v0.5.0-rc.2-offline.14.zip.sha256) · [配套 offline.14 源码](https://github.com/Bill2718/Vibe/archive/refs/tags/v0.5.0-rc.2-offline.14.zip)
 
-1. 已收到 offline.14 源码的团队，将配套的 Windows Toolkit 单独解压，双击 `setup.cmd` 选择源码根目录。已有新版脚本也可按[打包手册](docs/windows-dist.md)放入下方同版 Dist。
-2. 修改并保存代码，双击 `build.cmd`，按回车同时生成服务端和 DSH 插件。菜单也支持独立打包服务端、插件、Skills 和环境预检。
-3. 交付 `output/releases/<构建编号>/` 目录中的两个 ZIP、`release.json` 和 `SHA256SUMS`。目标环境仍按下方 Linux 流程部署。
+适用于 Windows 10/11 x64。安装 Node.js 24.12 至 24.x（含 npm 11），确认系统有 `tar.exe`、可访问 npm 源并预留至少 1 GB 空间。开发电脑无需 Docker、Jenkins、Helm 或 WSL。
+
+1. **首次安装**　已有 offline.14 源码的团队只需下载工具和校验文件。用 PowerShell 的 `Get-FileHash` 核对 ZIP 摘要后，解压到源码目录之外。双击 `setup.cmd`，将包含 `package.json` 的源码根目录拖入窗口并回车。工具已附带 Linux AMD64 基础包。
+2. **日常打包**　保存代码，双击源码根目录的 `build.cmd`，按回车同时生成服务端和 DSH 插件。输入 2、3、4 可分别打包服务端、插件、Skills，输入 5 检查环境。
+3. **交付**　将自动打开的 `output/releases/<构建编号>/` 中的两个 ZIP、`release.json` 和 `SHA256SUMS` 一起交付。服务端按下方 Linux 流程部署。
 
 新增普通 npm 依赖时同步更新锁文件。涉及原生模块、部署模板或运行库的改动需要另行验证。[兼容范围、迁移与排障](docs/windows-dist.md) · [维护方制作工具包](docs/build-dist.md#windows-toolkit)
 
