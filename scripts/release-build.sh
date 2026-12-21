@@ -49,7 +49,7 @@ server_build() (
 )
 
 VIBE_PACKAGE_OUT="$work/skill-packs" node scripts/package-skills.mjs
-cp "$work/skill-packs/Vibe-Skills.zip" "$assets/"
+cp "$work/skill-packs/Vibe-Skills.zip" "$work/skill-packs"/vibe-*.zip "$assets/"
 pids=()
 if [[ $DIST == true ]]; then server_build & pids+=("$!"); fi
 if [[ $PLUGIN == true ]]; then plugin_build & pids+=("$!"); fi

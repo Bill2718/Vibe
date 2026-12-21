@@ -17,15 +17,19 @@ Vibe is a self-hosted web application with an optional plugin for [DeepSeek Harn
 
 ## Downloads
 
-[v0.5.0-rc.2-offline.15](https://github.com/Bill2718/Vibe/releases/tag/v0.5.0-rc.2-offline.15) · **[Lightweight desktop plugin](https://github.com/Bill2718/Vibe/releases/download/v0.5.0-rc.2-offline.15/Vibe-Plugin-0.5.0-rc.2.enterprise.11-universal.zip)** · **[Offline server for Linux AMD64](https://github.com/Bill2718/Vibe/releases/download/v0.5.0-rc.2-offline.15/Vibe-dist-v0.5.0-rc.2-offline.15-dist-amd64.zip)** · [SHA256SUMS](https://github.com/Bill2718/Vibe/releases/download/v0.5.0-rc.2-offline.15/SHA256SUMS)
+[v0.5.0-rc.2-offline.16](https://github.com/Bill2718/Vibe/releases/tag/v0.5.0-rc.2-offline.16) · **[Lightweight desktop plugin](https://github.com/Bill2718/Vibe/releases/download/v0.5.0-rc.2-offline.16/Vibe-Plugin-0.5.0-rc.2.enterprise.12-universal.zip)** · **[Offline server for Linux AMD64](https://github.com/Bill2718/Vibe/releases/download/v0.5.0-rc.2-offline.16/Vibe-dist-v0.5.0-rc.2-offline.16-dist-amd64.zip)** · [SHA256SUMS](https://github.com/Bill2718/Vibe/releases/download/v0.5.0-rc.2-offline.16/SHA256SUMS)
 
-For Linux AMD64 Kubernetes, download the server ZIP and SHA256SUMS above, or extract the [source ZIP](https://github.com/Bill2718/Vibe/archive/refs/tags/v0.5.0-rc.2-offline.15.zip) and run `bash scripts/package-offline.sh` on a connected builder. Take both files from `output/releases/<tag>/`. See [build requirements](docs/build-dist.md).
+For Linux AMD64 Kubernetes, download the server ZIP and SHA256SUMS above, or extract the [source ZIP](https://github.com/Bill2718/Vibe/archive/refs/tags/v0.5.0-rc.2-offline.16.zip) and run `bash scripts/package-offline.sh` on a connected builder. Take both files from `output/releases/<tag>/`. See [build requirements](docs/build-dist.md).
 
 PostgreSQL defaults to `sslmode=disable` for trusted networks that permit unencrypted connections. Use `sslmode=verify-full` when TLS is required. Existing settings and external Secrets remain unchanged.
 
 For either path, [verify and extract the package](docs/one-click.md), edit `vibe.env`, run `bash deploy.sh --check`, then `bash deploy.sh`. Upgrade the shared service before installing the matching Vibe-Plugin desktop archive. See the [Compose and plugin guide](docs/deployment.md).
 
-Before upgrading from offline.14, save work, stop writes and back up PostgreSQL, attachments, private configuration and binaries. Retain `vibe.env` and compare it with the new template. The server applies [migration 032](docs/migrations.md) on startup. Update the plugin to `0.5.0-rc.2.enterprise.11`, reopen sessions and reconfirm knowledge bindings. Verify sign-in, prior records and attachments. To roll back, stop writes and restore the matching database, files, configuration and binaries.
+**Default skills in offline.16**　Fresh installations use the updated requirements, solution design, detailed design, development and testing skills. The desktop plugin includes the updated built-in rules. [Download all five skills](https://github.com/Bill2718/Vibe/releases/download/v0.5.0-rc.2-offline.16/Vibe-Skills.zip) · [Individual stage ZIPs](https://github.com/Bill2718/Vibe/releases/tag/v0.5.0-rc.2-offline.16)
+
+**Upgrading from offline.15**　No new database migration. Back up the database, attachments and configuration, upgrade the service and plugin, then reopen sessions. Existing platform selections, system overrides and pilot switches are preserved. To update managed defaults, download the current versions under Skills Management → Platform Defaults, then upload each stage ZIP separately. Restore the previous packages and selections to roll back.
+
+Before upgrading from offline.14, save work, stop writes and back up PostgreSQL, attachments, private configuration and binaries. Retain `vibe.env` and compare it with the new template. The server applies [migration 032](docs/migrations.md) on startup. Update the plugin to `0.5.0-rc.2.enterprise.12`, reopen sessions and reconfirm knowledge bindings. Verify sign-in, prior records and attachments. To roll back, stop writes and restore the matching database, files, configuration and binaries.
 
 **Multiple Skills per stage** are opt-in in this release. Use the matching plugin and service. Enable `VIBE_COMPOSITIONS=1` or Helm `skillPilots.compositions=true` alongside the managed stage pilot. See the [configuration guide](docs/guide/skills.md).
 
