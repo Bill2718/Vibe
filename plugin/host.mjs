@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import { handleDelivery } from './delivery.mjs'
 import { handleGit } from './local-git.mjs'
 import { installKnowledgeSessions } from './knowledge-session.mjs'
@@ -7,6 +8,7 @@ import { request as http } from 'node:http'
 import { request as https } from 'node:https'
 import { join } from 'node:path'
 import { connection } from './connection.mjs'
+import { createSessionBridge } from './session-bridge.mjs'
 
 export const name = 'vibe-workbench'
 const launch = desktopLaunch()
@@ -28,17 +30,19 @@ export async function apply(ctx) {
     installSkills(ctx)
   }
   if (analysis && desktop) {
-    const { installDevelopment } = await import('./development.mjs')
     const { installAnalysisBridge } = await import('./requirement.mjs')
-    installDevelopment(ctx)
     installAnalysisBridge(ctx, home)
   }
   // Desktop forwards its own session cookie. Keep the corresponding Vibe
   // session in memory and forward it only to the administrator-configured origin.
   const sessions = new Map()
   const config = connection(home, desktop, () => {
+    bind?.revoke?.()
     sessions.clear()
+    bridge?.clear()
   })
+  const bridge = desktop && native ? createSessionBridge(sessions, () => config.target?.origin) : null
+  if (bridge) ctx.effect(() => () => bridge.clear())
   const bind =
     native &&
     (await import('./session.mjs')).installSessions(
@@ -46,7 +50,9 @@ export async function apply(ctx) {
       () => config.target?.origin,
       home,
       desktop ? sessions : null,
+      bridge,
     )
+  const desktopDocuments = desktop && bind && readFileSync(new URL('./workbench-repositories.mjs', import.meta.url))
   const ask = native && installKnowledgeSessions(ctx, () => config.target?.origin, home, desktop ? sessions : null)
   ctx.effect(() =>
     ctx.webServer.register({
@@ -81,8 +87,20 @@ export async function apply(ctx) {
           res.writeHead(403, { 'content-type': 'application/json' }).end(JSON.stringify({ error: '请求来源无效，请从 DSH 工作台重新打开。' }))
           return
         }
+        if (req.url === '/vibe/_session-bridge' && bridge) return bridge.handle(req, res, key)
         if (req.url === '/vibe/_desktop') return config.handle(req, res, key)
         if (!target) return res.writeHead(503).end('请先配置 Vibe 服务地址')
+        // Serve the original module under a sibling URL so its relative imports
+        // still resolve, without decoding or rewriting the server's JavaScript.
+        const modulePath = desktopDocuments && read && req.url.split('?')[0]
+        if (modulePath === '/vibe/documents.js') {
+          res.writeHead(200, {
+            'content-type': 'text/javascript; charset=utf-8',
+            'content-length': desktopDocuments.length,
+            'cache-control': 'no-store',
+          })
+          return res.end(req.method === 'HEAD' ? undefined : desktopDocuments)
+        }
         const connect = target.protocol === 'https:' ? https : http
         const headers = {}
         for (const name of ['content-type', 'content-length', 'accept', 'x-vibe-user', 'x-vibe']) {
@@ -135,7 +153,7 @@ export async function apply(ctx) {
             hostname: target.hostname.replace(/^\[|\]$/g, ''),
             port: target.port,
             method: req.method,
-            path: req.url,
+            path: modulePath === '/vibe/_documents.js' ? '/vibe/documents.js' : req.url,
             headers,
           },
           (reply) => {
@@ -147,9 +165,18 @@ export async function apply(ctx) {
             if (key && reply.headers['set-cookie']) {
               const session = reply.headers['set-cookie'].find(isVibeCookie)?.split(';')[0]
               if (session) {
+                if (sessions.get(key) !== session) {
+                  if (sessions.has(key)) bind?.revoke?.(sessions.get(key))
+                  bridge?.revoke(key)
+                }
                 sessions.delete(key)
                 if (!session.endsWith('=')) {
-                  if (sessions.size >= 32) sessions.delete(sessions.keys().next().value)
+                  if (sessions.size >= 32) {
+                    const evicted = sessions.keys().next().value
+                    bind?.revoke?.(sessions.get(evicted))
+                    bridge?.revoke(evicted)
+                    sessions.delete(evicted)
+                  }
                   sessions.set(key, session)
                 }
               }

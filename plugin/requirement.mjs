@@ -13,48 +13,30 @@ const object = (properties) => ({
   required: Object.keys(properties),
   additionalProperties: false,
 })
-const facts = object({ facts: array(object({ id: text, summary: text })) })
-
-const tools = [
-  {
-    name: 'search_git',
-    description: '在已授权的 Git 提交中搜索一组字面量（任意匹配），返回片段与行号。',
-    parameters: object({ terms: { ...array(text), minItems: 1, maxItems: 8 } }),
-  },
-  {
-    name: 'read_git',
-    description: '读取上轮发现或目录中的某个文件，从指定行起最多 60 行。',
-    parameters: object({ path: text, from: { type: 'integer', minimum: 1 } }),
-  },
-]
 async function designResponse(ctx, skill, stage, payload, signal) {
-  const inspect = stage === 'design-facts'
   const verify = stage === 'design-verify'
-  const reference = inspect ? 'code-evidence' : verify ? 'verify' : 'composition'
+  const reference = verify ? 'verify' : 'composition'
   const targets =
-    inspect || verify || payload.mode === 'review'
+    verify || payload.mode === 'review'
       ? []
       : payload.targets.filter((target) => payload.scope.includes(target.id)).map((target) => target.id)
-  const schema = inspect
-    ? facts
-    : verify
-      ? object({ corrections: array(text), advisories: array(text) })
-      : object({
-          questions: { ...array(text), maxItems: 1 },
-          warnings: array(text),
-          coverage: array(text),
-          suggestions: {
-            ...array(
-              object({
-                target: targets.length ? { ...text, enum: targets } : text,
-                value: text,
-              }),
-            ),
-            maxItems: targets.length,
-          },
-        })
+  const schema = verify
+    ? object({ corrections: array(text), advisories: array(text) })
+    : object({
+        questions: { ...array(text), maxItems: 1 },
+        warnings: array(text),
+        coverage: array(text),
+        suggestions: {
+          ...array(
+            object({
+              target: targets.length ? { ...text, enum: targets } : text,
+              value: text,
+            }),
+          ),
+          maxItems: targets.length,
+        },
+      })
   const selection = hostModel(ctx)
-  if (selection.provider !== 'deepseek-official') throw Error('代码授权仅适用于官方 DeepSeek，请切换模型后重试')
   return deepseek(
     ctx.llm,
     [
@@ -66,7 +48,7 @@ async function designResponse(ctx, skill, stage, payload, signal) {
     ],
     schema,
     AbortSignal.any([signal, AbortSignal.timeout(verify ? 45000 : 120000)]),
-    inspect && !payload.final ? tools : [],
+    [],
     selection,
   )
 }
@@ -88,8 +70,10 @@ export function installAnalysisBridge(ctx, desktopDir) {
         if (body.length > 600000) throw Error()
       }
       const { stage, payload } = JSON.parse(body)
-      if (['design-facts', 'design-draft', 'design-verify'].includes(stage)) {
-        if (stage !== 'design-facts' && ('evidence' in payload || 'results' in payload)) throw Error()
+      if (['design-draft', 'design-verify'].includes(stage)) {
+        if ('evidence' in payload || 'results' in payload ||
+          ['excerpts', 'references'].some(key => key in payload && (!Array.isArray(payload[key]) || payload[key].length)))
+          return res.writeHead(400).end()
         const skill = await ctx.skills.get(designName)
         if (skill?.provider !== provider || skill.content !== design.content) throw Error()
         const { model, parsed } = await designResponse(ctx, skill, stage, payload, cancel.signal)

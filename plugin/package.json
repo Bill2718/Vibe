@@ -1,6 +1,6 @@
 {
   "name": "@vibe/workbench",
-  "version":"0.5.0-rc.2.enterprise.12",
+  "version":"0.5.0-rc.2.enterprise.27",
   "type":"module",
   "exports":{".":"./host.mjs","./client":"./client.js","./package.json":"./package.json"},
   "dsh":{"bundle":{"patch":"./cordis.patch.yml"},"client":{

@@ -1,9 +1,12 @@
+import { replaceText, locations } from './document-edit.mjs'
+import { presentSkill } from './skill-runtime.mjs'
+import { fullInstruction, fullDraft } from './full-document.mjs'
+import { recommendations } from './enterprise-skills.mjs'
 import { knowledgePrompt } from './weknora.mjs'
 import { randomUUID } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { template } from '../editor/templates.js'
-import { inspectSnapshot } from '../server/snapshot.mjs'
-import { operate } from './local-git.mjs'
+import { repositoryGuidance, repositoryContext } from './repository-context.mjs'
 
 const skill = ['SKILL.md', 'session.md']
   .map((file) => readFileSync(new URL('./skills/vibe-design/' + file, import.meta.url), 'utf8'))
@@ -16,14 +19,64 @@ const fields = ['business', 'technical', 'ui', 'tasks', 'verify']
 const string = { type: 'string' }
 export const designFields = {
   ...Object.fromEntries(fields.map((name) => [name, string])),
-  terms: { type: 'array', items: string },
-  path: string,
-  from: { type: 'integer' },
 }
-export function designDraft(t, args, patch) {
+const headings = template('design').filter(b => b.type === 'heading')
+export const designChanges = {
+  type: 'array',
+  description: '兼容旧请求。重复文字用 section 限定章节，空章直接用对应顶层字段填写。',
+  items: {
+    type: 'object', required: ['from', 'to'], additionalProperties: false,
+    properties: { from: string, to: string, section: { type: 'string', enum: fields } },
+  },
+}
+
+function sections(blocks) {
+  const result = new Map()
+  let current
+  for (const [index, block] of blocks.entries()) {
+    if (block.type === 'heading') {
+      const title = block.content?.map(run => run.text).join('').trim()
+      const key = fields[headings.findIndex(h => h.content[0].text === title)]
+      current = { index, body: [], empty: !block.children?.length }
+      if (key) result.set(key, result.has(key) ? null : current)
+    } else if (current) {
+      current.body.push(block)
+      if (block.type !== 'paragraph' || block.children?.length ||
+          block.content?.some(run => run.type !== 'text' || run.text.trim())) current.empty = false
+    }
+  }
+  return result
+}
+
+export function designDraft(t, args, runs) {
+  if (args.doc !== undefined) return fullDraft({...t, design:true}, args)
   if (t.content) {
-    ensure(args.action === 'edit' && args.changes?.length, '请通过 changes 修改指定的原文')
-    return patch(t.content, { action: 'edit', changes: args.changes })
+    const fill = fields.filter(key => args[key] !== undefined)
+    const changes = args.changes ?? []
+    ensure(Array.isArray(changes) && (args.action === 'edit' ||
+      (args.action === 'draft' && fill.length === fields.length && !changes.length)) &&
+      (fill.length || changes.length), '请用 edit 填写 emptySections 中的空章，或用 changes 修改已有正文')
+    const copy = structuredClone(t.content)
+    const blocks = copy.doc.blocks
+    const byKey = sections(blocks)
+    const section = key => {
+      const item = byKey.get(key)
+      ensure(item, '方案章节缺失或标题重复，请核对 context 或在工作台编辑')
+      return item
+    }
+    for (const { from, to, section: key } of changes) {
+      replaceText(key === undefined ? blocks : section(key).body, from, to)
+    }
+    // Insert from the end so earlier heading positions stay valid.
+    for (const key of fill.sort((a, b) => section(b).index - section(a).index)) {
+      const item = section(key)
+      ensure(item.empty && typeof args[key] === 'string' && args[key].trim(),
+        key + ' 只能补写空章，请保留已有内容并用 changes 局部修改')
+      const paragraph = template('design', { [key]: args[key] })[1]
+      if (item.body.length) item.body[0].content = paragraph.content
+      else blocks.splice(item.index + 1, 0, paragraph)
+    }
+    return copy
   }
   ensure(
     args.action === 'draft' && fields.every((key) => typeof args[key] === 'string' && args[key].trim()),
@@ -38,96 +91,6 @@ export function designDraft(t, args, patch) {
   }
 }
 
-export async function localCopy(t, home, repo = t.system.repo) {
-  const copy = await operate({
-    target: new URL(t.origin),
-    session: t.cookie,
-    user: String(t.uid),
-    home,
-    sid: t.sid,
-    action: 'status',
-    body: { bindingId: repo.bindingId },
-  })
-  if (!copy.path) return null
-  ensure(copy.branch === repo.branch, '本地 Git 分支不符，请先检查本机副本')
-  return copy
-}
-// Keep an immutable baseline per authorized binding. Never silently omit a missing checkout.
-export async function analysisCopies(t, scope, home) {
-  const repos = t.system.repos ?? [t.system.repo].filter(Boolean)
-  const ranges = scope.repositories ?? [scope]
-  ensure(repos.map(r => r.bindingId).join() === ranges.map(r => r.bindingId).join(), '仓库集合已变化，请重新进入')
-  const copies = []
-  for (const [i, range] of ranges.entries()) {
-    if (!range.directories.length) continue
-    const repo = repos[i]
-    const key = 'R' + (i + 1)
-    const copy = await localCopy(t, home, repo)
-    ensure(copy, '请先在系统管理 → 代码仓库中为 ' + (repo.name || repo.source) + ' 选择本机目录')
-    if (t.copies) ensure(t.copies[copies.length]?.copy.sha === copy.sha && t.copies[copies.length]?.copy.path === copy.path, key + ' 本机目录或提交已变化，请重新进入核对')
-    copies.push({ key, name: repo.name || new URL(repo.source).pathname.split('/').filter(Boolean).at(-1), ...range, copy })
-  }
-  return copies
-}
-export function commitTrace(t) {
-  return t.scope.repositories?.length > 1 && t.copies?.length
-    ? t.copies.map(({bindingId, copy}) => ({bindingId, sha: copy.sha})) : undefined
-}
-export function jointBasis(t) {
-  return t.copies.map(({key, name, directories, copy}) => ({key, name, directories, branch:copy.branch, sha:copy.sha}))
-}
-export async function jointSnapshot(t, action, signal, budget = 32000) {
-  const results = []
-  for (const item of t.copies) {
-    const { key, copy, directories } = item
-    if (action.path && !action.path.startsWith(key + '/')) continue
-    const query = action.path ? { ...action, path: action.path.slice(key.length + 1) } : action
-    const snapshot = await inspectSnapshot(copy.path, copy, query, directories, signal)
-    results.push({item, snapshot})
-  }
-  ensure(results.length, '请用 R编号/仓内路径 指定已授权的文件')
-  // Follow literal routes and event keys across boundaries, including repositories without UI vocabulary.
-  if (!action.path) {
-    const keys = new Set()
-    for (let round = 0; round < 2; round++) {
-      const next = new Set()
-      for (const {snapshot} of results) for (const row of snapshot.evidence) {
-        for (const [,key] of row.content.matchAll(/['"`](\/[\w/-]{3,90}|[a-zA-Z][\w-]+(?:[.:][\w-]+){1,4})['"`]/g)) {
-          if (!keys.has(key) && next.size < 16) next.add(key)
-        }
-      }
-      if (!next.size) break
-      for (const key of next) keys.add(key)
-      for (const {item, snapshot} of results) {
-        const extra = await inspectSnapshot(item.copy.path, item.copy, {terms:[...next]}, item.directories, signal)
-        for (const e of extra.evidence)
-          if (!snapshot.evidence.some(x => x.path === e.path && x.from === e.from)) snapshot.evidence.push(e)
-      }
-    }
-  }
-  const files = [], evidence = []
-  const matched = results.filter(x => x.snapshot.evidence.length).length
-  for (const {item, snapshot} of results) {
-    const {key, bindingId} = item
-    files.push(...snapshot.files.slice(0, Math.ceil(300/results.length)).map(path => key + '/' + path))
-    let remaining = Math.floor(budget / Math.max(1, matched))
-    for (const e of snapshot.evidence.slice(0, Math.max(1, Math.floor(60 / matched)))) {
-      if (evidence.length >= 80) break
-      if (!remaining) break
-      const content = e.content.slice(0, remaining)
-      remaining -= content.length
-      evidence.push({ ...e, id:'E' + (evidence.length + 1), bindingId, repository:key,
-        path:key + '/' + e.path, content, to:e.from + content.split('\n').length - 1 })
-    }
-  }
-  return { repositories:jointBasis(t), files, evidence,
-    omittedRepositories: results.filter(({item, snapshot}) =>
-      snapshot.evidence.length && !evidence.some(e => e.repository === item.key)).map(({item}) => item.key),
-    instruction:'按仓库编号和路径引用，追踪界面、接口、事件和模块之间的调用。未核实的关联标为待查，禁止仅凭同名推断。' }
-}
-export function sourceReference({ bindingId, path, from, to }) {
-  return bindingId ? {bindingId, path:path.slice(path.indexOf('/') + 1), from, to} : {path, from, to}
-}
 async function checkScope(t, call) {
   const scope = await call(t, prefix(t) + 'design-session' + (t.withoutGit ? '' : '?useRepositories=1'))
   ensure(
@@ -152,15 +115,8 @@ export async function authorizeDesign(t, call, home) {
   t.latestVersion = current.version
   t.oldParent = latest?.parent !== t.parent ? latest?.parent : undefined
   const scope = await checkScope(t, call)
-  if (!t.scope) {
-    if (scope.directories.length && !t.withoutGit) t.copies = await analysisCopies(t, scope, home)
-    t.scope = scope
-    t.references = []
-    t.budget = 48000
-    t.copy = t.copies?.[0]?.copy
-  } else if (t.copy && !t.pending) {
-    await analysisCopies(t, scope, home)
-  }
+  t.scope = scope
+  if (!t.started) t.repositories = await repositoryContext(t, home)
 }
 export async function loadDesign(t, call, preview) {
   async function load(id, kind) {
@@ -168,86 +124,25 @@ export async function loadDesign(t, call, preview) {
     return { title: content.title, doc: { type: 'blocknote', version: 1, blocks: template(kind, content) } }
   }
   const req = await load(t.parent, 'req')
+  t.requirementDoc = req.doc
   t.requirement = preview(req)
   t.requirementTitle = req.title
   if (t.record) t.content = { doc: (await load(t.record, 'design')).doc }
   if (t.oldParent) t.previous = preview(await load(t.oldParent, 'req'))
 }
 
-function keywords(text) {
-  const tokens = text.match(/[a-zA-Z][a-zA-Z0-9_.-]{2,60}|[\u4e00-\u9fff]{2,}/g) ?? []
-  return [
-    ...new Set(
-      tokens.flatMap((word) =>
-        /^[a-z]/i.test(word)
-          ? [word]
-          : Array.from({ length: Math.min(word.length - 1, 8) }, (_, i) => word.slice(i, i + 2)),
-      ),
-    ),
-  ].slice(0, 16)
-}
-async function investigate(t, action, call, signal) {
-  ensure(t.copy && t.budget > 0 && t.references.length < 65, '本次未关联代码或已达本轮检索上限')
-  if (commitTrace(t)) {
-    const result = await jointSnapshot(t, action, signal, Math.min(t.budget, 32000))
-    await checkScope(t, call)
-    result.evidence = result.evidence.slice(0, 80 - t.references.length)
-    for (const e of result.evidence) {
-      t.budget -= e.content.length
-      const ref = sourceReference(e)
-      if (!t.references.some(r => r.bindingId === ref.bindingId && r.path === ref.path && r.from === ref.from && r.to === ref.to))
-        t.references.push(ref)
-    }
-    return result
-  }
-  const snapshot = await inspectSnapshot(t.copy.path, t.copy, action, t.scope.directories, signal)
-  await checkScope(t, call)
-  const evidence = []
-  for (const { path, from, content, kind } of snapshot.evidence) {
-    if (!t.budget) break
-    const text = content.slice(0, t.budget)
-    t.budget -= text.length
-    const to = from + text.split('\n').length - 1
-    if (!t.references.some((r) => r.path === path && r.from === from && r.to === to))
-      t.references.push({ path, from, to })
-    evidence.push({ path, from, to, kind, content: text })
-  }
-  return { branch: t.copy.branch, sha: t.copy.sha, files: snapshot.files, evidence }
-}
-export function checkDesignProvider(t, exec) {
-  if (!t.copy) return
-  const provider = exec.agent.session.requestHeader?.()?.config?.provider ?? exec.agent.options?.provider
-  ensure(provider === 'deepseek-official', '代码授权仅适用于官方 DeepSeek，请切换模型后重试')
-}
-export async function designContext(t, args, exec, call, preview, label) {
-  let git = {
-    reason: t.withoutGit
-      ? '本人选择仅按需求'
-      : !t.scope.directories.length
-        ? '未绑定仓库或代码分析未启用'
-        : '此设备尚未下载个人副本',
-  }
-  if (t.copy) {
-    if (args.action === 'investigate') {
-      const { terms, path, from = 1 } = args
-      if (path)
-        ensure(typeof path === 'string' && Number.isSafeInteger(from) && from > 0, '请提供有效文件位置')
-      else
-        ensure(
-          Array.isArray(terms) &&
-            terms.length > 0 &&
-            terms.length <= 16 &&
-            terms.every((x) => typeof x === 'string' && x.trim() && x.length < 100 && !/[\0\r\n]/.test(x)),
-          '请给出有效搜索词',
-        )
-      return JSON.stringify(await investigate(t, path ? { path, from } : { terms }, call, exec.signal))
-    }
-    if (!t.snapshot) t.snapshot = await investigate(t, { terms: keywords(t.requirement) }, call, exec.signal)
-    git = t.snapshot
+export async function designContext(t, args, exec, call, preview, label, home) {
+  t.repositories = await repositoryContext(t, home)
+  const git = {
+    repositories: t.repositories ?? [],
+    instruction: repositoryGuidance,
+    ...(t.withoutGit ? {reason:'本人选择仅按需求'} :
+      !t.repositories?.length ? {reason:'未绑定仓库或代码分析未启用'} : {}),
   }
   t.loaded = true
   return JSON.stringify({
-    ...(t.stageContext ?? {skill}),
+    ...presentSkill(t,exec.agent,args,t.stageContext ?? {skill}),
+    ...recommendations(t),
     system: t.system.name,
     description: t.system.description,
     number: label(t),
@@ -258,7 +153,12 @@ export async function designContext(t, args, exec, call, preview, label) {
     previousRequirement: t.previous,
     designVersion: t.base,
     design: t.content && preview(t.content),
+    doc: t.content?.doc, locations: t.content && locations(t.content.doc), revision: t.editRevision ?? 0,
+    incomplete: !!t.editFailed, requirementDoc: t.requirementDoc,
+    emptySections: t.content && [...sections(t.content.doc.blocks)].filter(([, s]) => s?.empty).map(([key]) => key),
+    editHint: fullInstruction,
     draft: !!t.draft,
+    repositories: git.repositories,
     git,
   })
 }

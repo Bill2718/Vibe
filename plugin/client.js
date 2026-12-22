@@ -240,6 +240,39 @@ window.__ModuleLoader__.load({
           ),
         )
       }
+      async function openSession(task, beforeSend = async () => {}) {
+        const workspace = await ctx.workspaces.create({ path: task.root })
+        const id = await ctx.sessions.create({ workspaceId: workspace.workspaceId, sessionId: task.id })
+        if (id !== task.id) throw Error('DSH 会话不匹配')
+        await ctx.sessions.refresh()
+        const summary = ctx.sessions.list.getSnapshot().byId[id]
+        // DSH reports its actual cwd in the Host-authoritative catalog.
+        if (summary?.cwd !== task.root) throw Error('DSH 工作目录不匹配，请选择正确的工作区')
+        const navigation = ctx.get('uiWorkspace')
+        if (!navigation?.openSession && !ctx.sessions.open) throw Error('DSH 无法打开会话')
+        if (ctx.sessions.open) ctx.sessions.open(id)
+        else navigation.openSession(id)
+        // Opening a view is asynchronous. Explicitly retain the target before prompting.
+        const send = async (binding) => {
+          if (binding?.session?.sessionId !== id) throw Error('DSH 会话不匹配')
+          await beforeSend()
+          const result = await binding.session.prompt([{ type: 'text', text: task.prompt }], 'queue')
+          if (!result.ok) throw Error('DSH 无法发送任务，请核对模型设置')
+        }
+        if (ctx.sessions.using)
+          await ctx.sessions.using(id, { source: 'vibeWorkbench' }, async reference => send(await reference.ready))
+        else await send(ctx.sessions.binding(id))
+      }
+      async function bridgeRequest(body) {
+        const response = await fetch('/vibe/_session-bridge', {
+          method: 'POST',
+          credentials: 'same-origin',
+          headers: { 'content-type': 'application/json', 'x-vibe-bridge': '1' },
+          body: JSON.stringify(body),
+        })
+        if (!response.ok) throw Error('Vibe 会话请求失效')
+        return response.json()
+      }
       function Overlay() {
         const [show, set] = useState(false)
         const [setup, configure] = useState(null)
@@ -292,18 +325,7 @@ window.__ModuleLoader__.load({
             if (e.data?.type === 'vibe-requirement' && e.ports[0]) {
               const reply = (data) => e.ports[0].postMessage(data)
               try {
-                const workspace = await ctx.workspaces.create({ path: e.data.root })
-                const id = await ctx.sessions.create({
-                  workspaceId: workspace.workspaceId,
-                  sessionId: e.data.id,
-                })
-                if (id !== e.data.id) throw Error('DSH 会话不匹配')
-                if (ctx.sessions.open) ctx.sessions.open(id)
-                else ctx.get('uiWorkspace').openSession(id)
-                const result = await ctx.sessions
-                  .binding(id)
-                  .session.prompt([{ type: 'text', text: e.data.prompt }], 'queue')
-                if (!result.ok) throw Error('DSH 无法发送任务，请核对模型设置')
+                await openSession(e.data)
                 reply({ ok: true })
                 set(false)
               } catch (error) {
@@ -318,10 +340,45 @@ window.__ModuleLoader__.load({
             )
               set(false)
           }
+          let disposed = false
+          let polling = false
+          const processed = new Set()
+          const poll = async () => {
+            if (disposed || polling || !ctx.sessions.retainInfo) return
+            const sourceId = ctx.sessions.list.getSnapshot().ids.find(id =>
+              ctx.sessions.retainInfo(id).getSnapshot().retainedBy.mainView > 0
+            )
+            if (!sourceId) return
+            polling = true
+            try {
+              const request = await bridgeRequest({ action: 'poll', sourceId })
+              if (!request.handle || disposed || processed.has(request.handle)) return
+              processed.add(request.handle)
+              if (processed.size > 100) processed.delete(processed.values().next().value)
+              const identity = { sourceId, handle: request.handle, claim: crypto.randomUUID() }
+              try {
+                const task = await bridgeRequest({ ...identity, action: 'claim' })
+                if (disposed || !(ctx.sessions.retainInfo(sourceId).getSnapshot().retainedBy.mainView > 0))
+                  throw Error('原对话已切换')
+                await openSession(task, () => bridgeRequest({ ...identity, action: 'claim' }))
+                await bridgeRequest({ ...identity, action: 'finish', ok: true })
+                set(false)
+              } catch {
+                await bridgeRequest({ ...identity, action: 'finish', ok: false })
+              }
+            } catch {
+              // Logged-out or unsupported clients cannot claim a business session.
+            } finally {
+              polling = false
+            }
+          }
+          const timer = setInterval(poll, 1000)
           addEventListener('vibe-open', start)
           addEventListener('message', receive)
           return () => {
             seq++
+            disposed = true
+            clearInterval(timer)
             removeEventListener('vibe-settings', change)
             removeEventListener('vibe-open', start)
             removeEventListener('message', receive)

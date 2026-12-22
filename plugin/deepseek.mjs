@@ -29,6 +29,6 @@ export async function deepseek(llm, conversation, schema, signal, tools = [], se
   }
   if (!signal.aborted && tools.length && finish === 'tool-calls' && calls.length)
     return { model, parsed: { calls } }
-  if (finish !== 'stop' || signal.aborted) throw Error('Incomplete DeepSeek response')
+  if (finish !== 'stop' || signal.aborted) throw Error('模型响应不完整，请重试')
   return { model, parsed: JSON.parse(answer.trim().replace(/^```(?:json)?\s*|\s*```$/gi, '')) }
 }

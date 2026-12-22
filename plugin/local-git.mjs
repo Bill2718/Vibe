@@ -46,17 +46,25 @@ function requireLocal(condition, message, status = 409) {
 // or local request payloads go there. Never follow redirects with session headers.
 async function access(target, session, user, sid, bindingId, action) {
   requireLocal(session, '请登录 Vibe', 401)
-  const response = await fetch(new URL('/vibe/api/me', target), {
-    headers: { cookie: session, 'x-vibe-user': user || '' },
-    redirect: 'error',
-    signal: AbortSignal.timeout(15000),
-  })
+  let response, data
+  const failure = error => {
+    const code = error.cause?.code || error.name
+    const reason = /^[A-Z0-9_]+$/.test(code) || code === 'TimeoutError' ? code : '网络或响应异常'
+    return Object.assign(new LocalError(502, '仓库授权校验失败（' + reason + '）'), {step:'仓库授权校验', code:'network'})
+  }
+  try {
+    response = await fetch(new URL('/vibe/api/me', target), {
+      headers: { cookie: session, 'x-vibe-user': user || '' },
+      redirect: 'error',
+      signal: AbortSignal.timeout(15000),
+    })
+  } catch(error) { throw failure(error) }
   requireLocal(
     response.ok,
     response.status === 409 ? '账号已切换，请刷新工作台' : '请重新登录或检查管理服务',
     response.status,
   )
-  const data = await response.json()
+  try { data = await response.json() } catch(error) { throw failure(error) }
   const system = data.systems.find((item) => item.id === sid)
   requireLocal(system?.enabled && Number.isSafeInteger(data.user.id), '系统不可用或已撤销权限', 403)
   requireLocal(action !== 'commits' || system.roles.includes('dev'), '需要开发角色才能查询提交', 403)
@@ -138,13 +146,16 @@ export async function operate({ target, home, fixtures, session, user, sid, acti
     '请检查绑定和查询条件',
     400,
   )
-  const verify = () => access(target, session, user, sid, bindingId, action)
+  const verify = () => access(target, session, user, sid, bindingId, action).catch(error => {
+    error.authorization = true
+    throw error
+  })
   const { uid, repo, ids } = await verify()
   const recheck = async () => {
     const current = await verify()
     requireLocal(
       uid === current.uid && current.repo.source === repo.source && current.repo.branch === repo.branch,
-      '账号或配置已变更，请刷新',
+      '账号或配置已变更，请刷新', 403,
     )
   }
   const instance = createHash('sha256').update(target.origin).digest('hex').slice(0, 24)

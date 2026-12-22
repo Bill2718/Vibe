@@ -1,11 +1,9 @@
-import { ancestorPackageBoundary, desktopNode } from './desktop-node.mjs'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
-import { join, dirname } from 'node:path'
-import { mkdir, mkdtemp, readFile, realpath, lstat, writeFile, rename } from 'node:fs/promises'
-import { randomUUID, createHash } from 'node:crypto'
+import { join, dirname, isAbsolute, normalize } from 'node:path'
+import { mkdir, readFile, readlink, realpath, lstat, writeFile, rename } from 'node:fs/promises'
+import { createHash, randomUUID } from 'node:crypto'
 import { readablePath, unsafeLine } from '../server/snapshot.mjs'
-import { snapshot, packet, delivery } from './skills/vibe-development/scripts/execution.mjs'
 const run = promisify(execFile)
 const env = {
   ...(process.platform === 'win32'
@@ -25,7 +23,7 @@ async function git(cwd, ...args) {
     ['-c', 'core.quotePath=false', '-c', 'core.hooksPath=/dev/null', '-c', 'core.fsmonitor=false', ...args],
     { env, cwd, timeout: 90000, maxBuffer: 2000000 },
   )
-  return stdout.trim()
+  return args.includes('-z') ? stdout : stdout.trim()
 }
 export function allowed(t, path) {
   return (
@@ -36,27 +34,24 @@ export function allowed(t, path) {
     t.scope.directories.some((d) => d === '.' || path.startsWith(d + '/'))
   )
 }
-export async function workspace(t, home) {
-  const parent = join(home, 'development', String(t.uid), String(t.sid))
-  await mkdir(parent, { recursive: true, mode: 0o700 })
-  const cwd = await realpath(await mkdtemp(join(parent, t.number + '-')))
-  await git(
-    cwd,
-    'clone',
-    '--no-hardlinks',
-    '--single-branch',
-    '--branch',
-    t.copy.branch,
-    '--',
-    t.copy.path,
-    '.',
-  )
-  check((await git(cwd, 'rev-parse', 'HEAD')) === t.copy.sha, '克隆期间基线变化')
-  await git(cwd, 'remote', 'remove', 'origin')
+export async function developmentWorkspace(t) {
+  const cwd = await realpath(t.copy.path)
+  check(isAbsolute(cwd) && cwd === t.copy.path && normalize(await git(cwd, 'rev-parse', '--show-toplevel')) === cwd, '本机仓库目录已变化')
+  if (t.workspaceStart) {
+    check(t.cwd === cwd, '本机仓库目录已变化')
+    return cwd
+  }
+  const sha = await git(cwd, 'rev-parse', 'HEAD')
+  const branch = await git(cwd, 'branch', '--show-current')
+  check(sha === t.copy.sha && branch === t.copy.branch, '当前目录基线变化，请重新进入')
+  const status = await git(cwd, 'status', '--porcelain=v1', '-z', '--untracked-files=all')
+  t.workspaceStart = { sha:t.trace?.sha ?? sha, branch, status }
+  t.cwd = cwd
   return cwd
 }
+export const workspace = developmentWorkspace
 async function safeFile(t, path) {
-  check(allowed(t, path) && t.plan.scope.files.includes(path), '文件不在授权计划内')
+  check(allowed(t, path) && (!t.plan.scope.files.length || t.plan.scope.files.includes(path)), '文件不在授权计划内')
   const file = join(t.cwd, path)
   let current = t.cwd
   for (const part of path.split('/')) {
@@ -100,97 +95,72 @@ export async function edit(t, { path, from, to }) {
   const temp = file + '.' + randomUUID()
   await writeFile(temp, result, { flag: 'wx', mode: (await lstat(file).catch(() => null))?.mode ?? 0o644 })
   await rename(temp, file)
-  t.tested = null
+  t.report = null
+  t.reportFingerprint = undefined
+  t.changeSummary = undefined
   return '已修改 ' + path
 }
-export async function test(t, signal) {
-  const before = snapshot(t.cwd, t.plan)
-  const files = t.plan.scope.files.filter((f) => /\.(test|spec)\.[cm]?js$/.test(f))
-  check(files.length, '需在计划中包含 Node 测试文件')
-  for (const path of t.plan.scope.files) await safeFile(t, path)
-  check(process.platform === 'darwin', '此平台尚无受支持的开发自测沙箱，请在已配置隔离环境的 macOS 上执行自测')
-  const node = await realpath(desktopNode())
-  const allowedFiles = t.plan.scope.files.map((path) => join(t.cwd, path))
-  const literals = new Set([t.cwd, ...allowedFiles])
-  for (const file of allowedFiles)
-    for (let parent = dirname(file); parent !== t.cwd; parent = dirname(parent)) literals.add(parent)
-  const root = [...literals].map((f) => '(literal ' + JSON.stringify(f) + ')').join(' ')
-  const profile =
-    '(version 1)(allow default)(deny network* file-write* process-fork)(deny process-exec (require-not (literal ' +
-    JSON.stringify(node) +
-    ')))(deny file-read-data (subpath "/Users")(subpath "/Volumes")(subpath "/private/var")(subpath "/private/tmp"))(allow file-read-data ' +
-    root +
-    ')(deny file-read-data (subpath ' +
-    JSON.stringify(join(t.cwd, '.git')) +
-    '))' +
-    ancestorPackageBoundary(t.cwd)
-  const args = [
-    '--permission',
-    '--allow-fs-read=' + t.cwd,
-    '--test',
-    '--test-isolation=none',
-    '--test-reporter=tap',
-    '--',
-    ...files,
-  ]
-  const command = 'node --test --test-isolation=none ' + files.join(' ')
-  const output = await run('/usr/bin/sandbox-exec', ['-p', profile, node, ...args], {
-    env: { PATH: env.PATH },
-    cwd: t.cwd,
-    timeout: 45000,
-    signal,
-    maxBuffer: 128000,
-  }).catch((e) => {
-    throw Error(('自测失败 ' + e.code + ' ' + e.stdout + ' ' + e.stderr).slice(-3000).replaceAll(t.cwd, '.'))
-  })
-  const observed = output.stdout.replaceAll(t.cwd, '.').slice(-4000)
-  check(/^# pass [1-9]\d*$/m.test(observed) && /^# fail 0$/m.test(observed), '没有有效通过用例')
-  check(snapshot(t.cwd, t.plan).fingerprint === before.fingerprint, '自测期间文件变化')
-  const results = t.plan.steps.map((step) => ({
-    step: step.id,
-    command,
-    observed,
-    exit: 0,
-    fingerprint: before.fingerprint,
-  }))
-  const artifact = packet(t.cwd, t.plan, results)
-  return { results, artifact, command, observed, changed: before.changed }
+// DSH performs the work. Inspect planned working changes or the selected commit.
+export async function changes(t, sha) {
+  if (sha) return (await git(t.cwd, 'diff', '--name-only', '--no-renames', '-z', t.workspaceStart.sha, sha)).split('\0').filter(Boolean)
+  const files = t.plan.scope.files
+  const names = async (...args) => (await git(t.cwd, ...args, '--', ...files)).split('\0').filter(Boolean)
+  return [...new Set([
+    ...await names('diff', '--name-only', '--no-renames', '-z', t.workspaceStart.sha),
+    ...await names('ls-files', '--others', '--exclude-standard', '-z'),
+  ])].filter(path => allowed(t, path)).sort()
 }
-export async function seal(t) {
-  const { results, review } = t.tested
-  delivery(t.cwd, { plan: t.plan, results, review })
-  // Record exactly the blobs covered by the test fingerprint before staging.
-  const blobs = new Map()
-  for (const file of t.plan.scope.files) {
-    const { text } = await safeFile(t, file)
-    blobs.set(
-      file,
-      createHash(t.copy.sha.length === 40 ? 'sha1' : 'sha256')
-        .update('blob ' + Buffer.byteLength(text) + '\0')
-        .update(text)
-        .digest('hex'),
-    )
+
+// Compare the actual Git-visible content, independent of staging or committing.
+export async function changeFingerprint(t, sha) {
+  const base = t.workspaceStart.sha
+  const names = async (...args) => (await git(t.cwd, ...args)).split('\0').filter(Boolean)
+  const paths = sha
+    ? await names('diff','--name-only','--no-renames','-z',base,sha)
+    : [...new Set([...await names('diff','--name-only','--no-renames','-z',base), ...await names('ls-files','--others','--exclude-standard','-z')])]
+  const hash = createHash('sha256')
+  const fileMode = sha ? true : (await git(t.cwd, 'config', '--get', 'core.filemode').catch(()=>'true')) === 'true'
+  const objectFormat = sha ? undefined : await git(t.cwd,'rev-parse','--show-object-format')
+  for (const file of paths.sort()) {
+    let entry
+    if (sha) {
+      entry = await git(t.cwd,'ls-tree',sha,'--',file)
+      entry = entry.split('\t')[0] || 'deleted'
+    } else {
+      const stat = await lstat(join(t.cwd,file)).catch(error => {
+        if (error.code === 'ENOENT') return null
+        throw error
+      })
+      if (!stat) entry='deleted'
+      else if(stat.isFile()) {
+        const staged = fileMode ? '' : await git(t.cwd,'ls-files','--stage','--',file)
+        const mode = fileMode ? (stat.mode & 0o111 ? '100755' : '100644') : (staged.match(/^100(?:644|755)/)?.[0] ?? '100644')
+        entry = mode + ' blob ' + await git(t.cwd,'hash-object','--',file)
+      } else if (stat.isSymbolicLink()) {
+        // The symlink itself is part of the change, not its target data.
+        const value=await readlink(join(t.cwd,file), {encoding:'buffer'})
+        entry='120000 blob '+createHash(objectFormat).update('blob '+value.length+'\0').update(value).digest('hex')
+      } else entry='unsupported'
+    }
+    hash.update(JSON.stringify([file,entry]))
   }
-  delivery(t.cwd, { plan: t.plan, results, review })
-  const message = t.number + ' ' + t.title.slice(0, 150)
-  await git(t.cwd, 'add', '--', ...t.plan.scope.files)
-  const tree = await git(t.cwd, 'write-tree')
-  // Verify staged bytes against the reviewed working files before moving HEAD.
-  for (const f of t.plan.scope.files) {
-    const hash = blobs.get(f)
-    check(hash === (await git(t.cwd, 'rev-parse', tree + ':' + f)), '暂存内容变化')
-  }
-  check(
-    (await git(t.cwd, 'diff', '--name-only', '--no-renames', t.copy.sha, tree)).split('\n').sort().join() ===
-      [...t.plan.scope.files].sort().join(),
-    '待提交文件已变化',
-  )
-  await git(t.cwd, '-c', 'user.name=Vibe', '-c', 'user.email=vibe@localhost', 'commit', '-qm', message)
-  const sha = await git(t.cwd, 'rev-parse', 'HEAD')
-  check(
-    (await git(t.cwd, 'rev-parse', 'HEAD^')) === t.copy.sha &&
-      (await git(t.cwd, 'rev-parse', 'HEAD^{tree}')) === tree,
-    '提交核对失败',
-  )
+  return hash.digest('hex')
+}
+
+// Register only a selected, existing commit. Never alter the index or worktree.
+export async function seal(t, sha) {
+  await developmentWorkspace(t)
+  sha ??= await git(t.cwd, 'rev-parse', '--verify', 'HEAD^{commit}')
+  check(t.workspaceStart && /^[0-9a-f]{40}(?:[0-9a-f]{24})?$/.test(sha ?? ''), '请选择完整的 Git 提交 SHA')
+  check(await git(t.cwd, 'rev-parse', '--verify', sha + '^{commit}') === sha, '提交不属于目标仓库')
+  check(sha !== t.workspaceStart.sha, '请选择本轮实际提交')
+  await git(t.cwd, 'merge-base', '--is-ancestor', t.workspaceStart.sha, sha)
+    .catch(() => { throw Error('当前提交不属于该开发设计的代码基线，请核对仓库和版本') })
+  const files = await changes(t, sha)
+  // Registration reads file names only. A DSH plan and the source reader's
+  // extension list do not constrain which authorized files can be delivered.
+  check(files.length && files.every(file => t.scope.directories.some(dir => dir === '.' || file.startsWith(dir + '/'))),
+    '提交超出业务授权目录或没有实际变更')
+  const message = (await git(t.cwd, 'show', '-s', '--format=%s', sha)).slice(0, 500)
   return { sha, message }
 }
