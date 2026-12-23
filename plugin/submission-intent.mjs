@@ -1,3 +1,4 @@
+import { digest } from './session-store.mjs'
 // DSH decides what the user meant. Only host events establish provenance.
 // The desktop sends the launch template as a user message, including on handoff.
 export function utterance(message) {
@@ -12,7 +13,9 @@ export function userMessages(session, task) {
     const event = session.events ? session.events[i] : session.eventAt(i)
     if (event?.type !== 'user/message' || event.data?.source?.kind !== 'user') continue
     const data = event.data
-    if (task?.opening && utterance(data).replaceAll('\r\n','\n') === task.opening.trim().replaceAll('\r\n','\n')) {
+    const text = utterance(data).replaceAll('\r\n','\n')
+    if ((task?.opening && text === task.opening.trim().replaceAll('\r\n','\n')) ||
+        (task?.openingHash && digest(text) === task.openingHash)) {
       messages.push({...data, content:[{type:'text',text:messages.length ? '' : task.originalTask ?? ''}]})
     } else messages.push(data)
   }

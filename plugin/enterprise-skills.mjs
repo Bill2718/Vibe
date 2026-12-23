@@ -13,8 +13,7 @@ const validItem = item => /^[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$/.test(item?.ke
   Number.isSafeInteger(item.version) && item.version > 0 && /^[a-f0-9]{64}$/.test(item.digest) &&
   typeof item.description === 'string' && item.description.trim() && ['system', 'platform'].includes(item.source)
 const active = s => states.get(s.task) === s && !s.task.cancelled && s.task.uid === s.uid &&
-  s.task.sid === s.sid && s.task.origin === s.origin && s.task.cookie === s.cookie &&
-  (!s.task.started || Date.now() - s.task.started < 12 * 3600_000)
+  s.task.sid === s.sid && s.task.origin === s.origin && s.task.cookie === s.cookie
 const pathFor = (s, part) => 'systems/' + s.sid + '/' + part
 
 // Only the legacy composition runner understood these two callbacks. Match its

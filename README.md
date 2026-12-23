@@ -22,7 +22,9 @@ Web 和桌面插件按相同角色权限显示需求、方案、开发和测试�
 
 ## 桌面插件下载安装
 
-**[下载精简版桌面插件 ZIP](https://github.com/Bill2718/Vibe/releases/download/v0.5.0-rc.2-offline.16/Vibe-Plugin-0.5.0-rc.2.enterprise.12-universal.zip)** · [SHA256SUMS](https://github.com/Bill2718/Vibe/releases/download/v0.5.0-rc.2-offline.16/SHA256SUMS) · [详细安装与升级说明](docs/plugin-install.md)
+**[下载桌面插件 28.9 ZIP](https://github.com/Bill2718/Vibe/releases/download/v0.5.0-rc.2-plugin.28.9/Vibe-Plugin-0.5.0-rc.2.enterprise.28.9-universal.zip)** · [插件 SHA-256](https://github.com/Bill2718/Vibe/releases/download/v0.5.0-rc.2-plugin.28.9/Vibe-Plugin-0.5.0-rc.2.enterprise.28.9-universal.zip.sha256) · [详细安装与升级说明](docs/plugin-install.md)
+
+28.9 支持在同一台电脑上恢复业务会话和已保存的草稿。升级插件无需改动服务端。登录和受管运行仍受服务端有效期限制。
 
 适用于已部署 [v0.5.0-rc.2-offline.16](https://github.com/Bill2718/Vibe/releases/tag/v0.5.0-rc.2-offline.16) 服务的团队。请先安装 DeepSeek Harness（DSH）桌面版，并向管理员获取服务地址。插件已包含五个技能入口。GIE Harness 和原版 DSH 使用同一个 ZIP，无需修改快捷方式起始位置。
 
@@ -92,7 +94,7 @@ bash deploy.sh
 | --- | --- | --- |
 | 内网 Kubernetes 服务 | [服务端离线包](https://github.com/Bill2718/Vibe/releases/download/v0.5.0-rc.2-offline.16/Vibe-dist-v0.5.0-rc.2-offline.16-dist-amd64.zip) | [内网离线部署](#内网离线部署) |
 | Docker Compose、二次开发 | [同版源码 ZIP](https://github.com/Bill2718/Vibe/archive/refs/tags/v0.5.0-rc.2-offline.16.zip) | [部署应用和 PostgreSQL](docs/deployment.md#服务器部署) |
-| 员工电脑接入已有服务 | [精简版桌面插件](https://github.com/Bill2718/Vibe/releases/download/v0.5.0-rc.2-offline.16/Vibe-Plugin-0.5.0-rc.2.enterprise.12-universal.zip)，已包含五个技能入口 | [下载插件并登录](#桌面插件下载安装) |
+| 员工电脑接入已有服务 | [桌面插件 28.9](https://github.com/Bill2718/Vibe/releases/download/v0.5.0-rc.2-plugin.28.9/Vibe-Plugin-0.5.0-rc.2.enterprise.28.9-universal.zip)，已包含五个技能入口 | [下载插件并登录](#桌面插件下载安装) |
 | 阅读或复用技能 | [源码](skills/) | [查看、下载与上传](docs/guide/skills.md) |
 
 升级时请先备份并更新共享服务，再按[升级说明](docs/plugin-install.md)更新桌面插件。

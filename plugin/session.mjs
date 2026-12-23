@@ -1,3 +1,4 @@
+import { sessionStore, basis } from './session-store.mjs'
 import { selectBaseSkill, attachBaseSkill } from './base-skill.mjs'
 import { isDeepStrictEqual } from 'node:util'
 import { editsField, editBlocks, locations, replaceText } from './document-edit.mjs'
@@ -160,27 +161,28 @@ export function installSessions(ctx, endpoint, home, desktopSessions, bridge) {
   const transferred = '转交已完成。当前会话只需告知用户已转交，不能代办或宣称已登记。请勿继续调查这项任务、轮询、读取其他会话日志或插件内部文件。如无其他独立任务，结束本轮。'
   const messagesOf = session => userMessages(session, tasks.get(session.id))
   const tasks = new Map()
+  const store = desktopSessions && sessionStore(home)
+  const restoring = new Map()
+  let disposed = false
   const closed = new Set()
   function release(t) {
     t.cancelled = true
     disposeSkills(t)
-    tasks.delete(t.sessionId)
-    closed.add(t.sessionId)
+    if (tasks.get(t.sessionId) === t) tasks.delete(t.sessionId)
+    if (!t.persist) closed.add(t.sessionId)
   }
   function revoke(cookie) {
     for (const t of tasks.values()) if (!cookie || t.cookie === cookie) release(t)
   }
-  ctx.effect?.(() => () => revoke())
+  ctx.effect?.(() => () => { disposed = true; revoke() })
   async function cancel(t) {
     if (t.cancelled) return
     release(t)
+    store?.remove(t.sessionId)
+    closed.add(t.sessionId)
     if (t.stageRun) await stageCall(t, call, 'stop')
     if (t.skillRun?.managed) await managedCall(t, 'stop')
     if (t.trial && t.skillRun) await call(t, 'systems/'+t.sid+'/skill-runs/'+t.skillRun.runId+'/stop', {})
-  }
-  function prune() {
-    const expiry = Date.now() - 12 * 3600_000
-    for (const t of tasks.values()) if (!t.busy && t.started < expiry) release(t)
   }
   const testingRoot = join(home, 'testing')
   mkdirSync(testingRoot, { recursive: true, mode: 0o700 })
@@ -192,11 +194,23 @@ export function installSessions(ctx, endpoint, home, desktopSessions, bridge) {
   const designRoot = join(home, 'designs')
   mkdirSync(designRoot, { recursive: true, mode: 0o700 })
   mkdirSync(root, { recursive: true, mode: 0o700 })
-  const call = (t, path, body) => requestVibe(t.origin, t.cookie, t.uid, path, body)
+  async function call(t, path, body) {
+    try {
+      return await requestVibe(t.origin, t.cookie, t.uid, path, body)
+    } catch (error) {
+      if (store && error.status === 401) error.message = '请在 Vibe 工作台重新登录原账号后继续'
+      if (store && [404,409].includes(error.status) &&
+          /\/(stage-runs|requirement-runs)\/[^/]+\/(check|read|requirement|loaded)$/.test(path)) {
+        error.message += '。原受管运行不可用，请核对工作台运行状态，未自动创建新运行'
+      }
+      throw error
+    }
+  }
   const managedCall = (t,action,extra={}) => call(t,'systems/'+t.sid+'/requirement-runs/'+t.skillRun.runId+'/'+action,
     {sessionId:t.skillRun.sessionId,...extra})
   async function authorize(t) {
     check(!t.cancelled, '会话已结束')
+    if (t.trial && t.started) check(Date.now() - t.started < 12 * 3600_000, '技能试用已过期')
     if (t.conflict) throw Error(t.conflict)
     if (desktopSessions)
       check(
@@ -206,6 +220,7 @@ export function installSessions(ctx, endpoint, home, desktopSessions, bridge) {
     const { user, systems, analysisEnabled } = await call(t, 'me')
     check(!t.cancelled, '会话已结束')
     const system = systems.find((s) => s.id === t.sid)
+    if (!t.started && store) check(user.id === t.uid, '该会话属于其他账号，请登录原账号')
     const role = t.testing ? 'test' : t.development ? 'dev' : t.design ? 'design' : 'req'
     if (t.started && (user.id !== t.uid || !system?.enabled || !system.roles.includes(role))) {
       release(t)
@@ -213,12 +228,10 @@ export function installSessions(ctx, endpoint, home, desktopSessions, bridge) {
     }
     if (t.started && (t.testing || t.development || t.design)) {
       const mode = stageMode(t,system)
-      check(!t.cancelled && t.started + 12 * 3600_000 > Date.now(), '会话已过期，请重新打开')
       check(mode.enabled === !!t.stageRun && mode.split === t.split, '阶段接入方式已变化，请重新打开')
     }
     if (t.started) check((system?.knowledgeRevision ?? null) === (t.system?.knowledgeRevision ?? null), '知识库配置已变化，请重新打开会话')
     if (t.testing) {
-      check(!t.started || t.started + 12 * 3600_000 > Date.now(), '测试会话已过期，请重新打开')
       check(user.id === t.uid && system?.enabled && system.roles.includes('test'), '需要测试角色')
       check((system.knowledgeRevision ?? null) === (t.knowledgeRevision ?? null), '企业知识库已变化，请重新开始测试')
       t.system = system
@@ -245,7 +258,6 @@ export function installSessions(ctx, endpoint, home, desktopSessions, bridge) {
     check(user.id === t.uid && system?.enabled && system.roles.includes('req'), '当前账号无需求权限')
     if (t.trial) check(system.roles.includes('admin'), '试用需要系统管理权限')
     if (t.started) {
-      check(t.started + 12 * 3600_000 > Date.now() && !t.cancelled, '需求会话已过期，请重新打开')
       check((system.requirementSkillProtocol ?? null) === (t.system.requirementSkillProtocol ?? null),
         '需求技能接入方式已变化，请重新打开')
     }
@@ -293,13 +305,14 @@ export function installSessions(ctx, endpoint, home, desktopSessions, bridge) {
       check(!t.cancelled, '会话已取消')
       if (desktopSessions) check(currentOrigin() === t.origin && [...desktopSessions.values()].includes(t.cookie), '登录已切换')
       t.opening = [initialPrompt(t), !t.trial && skillPrompt()].filter(Boolean).join('\n')
+      t.persist?.()
       return { id, root: t.sessionRoot, prompt: t.opening }
     } catch (error) {
       await cancel(t).catch(() => {})
       throw error
     }
   }
-  async function bind(t, id) {
+  async function bind(t, id, saved) {
     check(!tasks.has(id), '会话已有绑定，请另开一个会话')
     await authorize(t)
     if (t.testing) {
@@ -315,6 +328,10 @@ export function installSessions(ctx, endpoint, home, desktopSessions, bridge) {
         title: content.title,
         doc: { type: 'blocknote', version: 1, blocks: template('req', content) },
       }
+    }
+    if (saved) {
+      check(isDeepStrictEqual(saved.basis, basis(t)),
+        '业务版本、仓库或知识配置已变化，原草稿已保留，请核对后重新进入')
     }
     if (t.content) t.official = t.content
     if (t.form && !t.testing) {
@@ -338,21 +355,35 @@ export function installSessions(ctx, endpoint, home, desktopSessions, bridge) {
       t.enterpriseAuthorize = () => authorize(t)
       const stage = knowledgeStage(t)
       const managed = stage === 'req' ? t.system.requirementSkillProtocol != null : !!t.system.skillStages?.[stage]
+      if (saved) check(managed === !!(saved.stageRun || saved.skillRun), '技能接入方式已变化，请重新进入')
       if (!managed) {
         t.baseSkill = await selectBaseSkill(t, stage, call)
+        if (saved) check(t.baseSkill.version === saved.skill, '基础技能版本已变化，原稿已保留，请重新进入')
         const { content, ...skillSource } = t.baseSkill
         if (content) t.stageContext = { skill:content, skillSource }
         else t.bundledSource = skillSource
       }
       await prepareSkills(t, stage, home, call)
     }
-    if (!t.design && !t.development && !t.testing)
+    if (saved) {
+      // Reuse only the original run. Its read/loaded checks remain mandatory.
+      const {latest, incomplete, ...draft} = saved.draft
+      Object.assign(t, draft, {stageRun:saved.stageRun, skillRun:saved.skillRun, split:saved.split,
+        openingHash:saved.openingHash})
+      if (t.testing) t.testingDraft = t[latest]
+      if (t.draft?.content) t.content = t.draft.content
+      if (t.proposal) t.ready = false
+      if (incomplete && !t.development) t.editFailed = true
+      check(!disposed && store.has(id) && currentOrigin() === t.origin &&
+        desktopSessions.size === 1 && desktopSessions.values().next().value === t.cookie, '登录已切换，请重新进入')
+    } else if (!t.design && !t.development && !t.testing)
       t.skillRun = await resolveRequirement(t, id, call)
     else await bindStage(t,id,call)
     if (!t.trial && (t.skillRun || t.stageRun)) t.baseSkill = managedBaseSkill(ctx, t, call)
     check(!tasks.has(id), '会话已绑定')
-    prune()
     t.started = Date.now()
+    if (store && !t.trial) t.persist = () => store.save(t)
+    closed.delete(id)
     tasks.set(id, t)
   }
   const lookup = (t, { keyword, num, before } = {}) => {
@@ -413,8 +444,66 @@ export function installSessions(ctx, endpoint, home, desktopSessions, bridge) {
   // Stage endpoints require a bound task. Do not advertise unusable Vibe
   // endpoints in ordinary chats. Never filter native or third-party tools.
   const ordinaryScopes = new WeakMap()
+  // Coalesce agent creation, inbox and the first tool call. Never infer
+  // a binding from a title, a directory, or a model-supplied argument.
+  async function restore(id, saved) {
+    const b = saved.binding
+    check(!disposed && currentOrigin() === b.origin, 'Vibe 服务地址已变化，请切回原服务')
+    check(desktopSessions.size === 1, '请在 Vibe 工作台登录原账号后继续当前对话')
+    const t = {...b, cookie:desktopSessions.values().next().value, base:0, form:saved.draft?.form}
+    if (saved.receipt || saved.pending) {
+      const {user,systems} = await call(t, 'me')
+      check(user.id === b.uid, '该会话属于其他账号，请登录原账号')
+      const role = b.testing ? 'test' : b.development ? 'dev' : b.design ? 'design' : 'req'
+      check(systems.some(s => s.id === b.sid && s.enabled && s.roles.includes(role)), '当前账号已无该业务权限')
+      // Never use the normal submit retry path on startup: it can write.
+      let readOnly = saved.receipt
+      if (saved.pending) {
+        const request = saved.pending
+        const {record} = await call(t, 'systems/'+b.sid+'/receipts/'+request.requestId)
+        check(record?.id && record.version === request.base + 1 && (!b.num || record.num === b.num),
+          '此前提交结果待核实，已保留原请求，请核对工作台，勿重复提交')
+        readOnly = '原提交已有回执，记录 '+record.id+' V'+record.version+'，请在工作台核对正文'
+      }
+      check(!disposed && currentOrigin() === b.origin && desktopSessions.size === 1 &&
+        desktopSessions.values().next().value === t.cookie, '登录已切换')
+      return {readOnly, ...b}
+    }
+    try {
+      await bind(t,id,saved)
+      return t
+    } catch (error) {
+      disposeSkills(t)
+      throw error
+    }
+  }
+  function recover(id, saved) {
+    if (!restoring.has(id)) restoring.set(id, restore(id,saved).finally(() => restoring.delete(id)))
+    return restoring.get(id)
+  }
+  async function resume(agent) {
+    const id = agent?.session?.id
+    const saved = store?.read(id)
+    if (!saved) return
+    const b = saved.binding
+    const rootForTask = b.testing ? join(testingRoot,id) : b.development ? devRoot : b.design ? designRoot : root
+    check(!agent.session.header?.cwd || agent.session.header.cwd === rootForTask, 'Vibe 工作区已变化，请重新进入')
+    const t = await recover(id,saved)
+    if (!t.readOnly) {
+      check(tasks.get(id) === t && !t.cancelled, '会话已结束')
+      if (!t.boundAgent) syncTools({agent})
+      check(t.boundAgent?.deref() === agent, '当前会话已恢复，请使用最新会话')
+    }
+    return t
+  }
   const syncTools = ({ agent }) => {
     const task = tasks.get(agent.session?.id)
+    if (!task && store?.has(agent.session?.id)) {
+      // Keep stage tools visible even while logged out. The guard restricts
+      // them to the original stage; execution waits for authorization.
+      resume(agent).catch(() => {}) // Surface failures on the next explicit operation.
+      return
+    }
     if (desktopSessions && agent.session?.id && !task && !ordinaryScopes.has(agent)) {
       const tools = agent.ctx?.get ? agent.ctx.get('tools') : agent.ctx?.tools
       const release = tools?.restrict?.({deny:Object.keys(entryActions)})
@@ -443,6 +532,11 @@ export function installSessions(ctx, endpoint, home, desktopSessions, bridge) {
       maskedTrials.add(agent)
     }
   }
+  ctx.on?.('session/disposed', session => {
+    // DSH also emits disposed on unload, so keep the file.
+    const task = tasks.get(session.id)
+    if (task?.persist && !task.busy && task.boundAgent?.deref()?.session === session) release(task)
+  })
   ctx.on?.('agent/created', syncTools)
   ctx.on?.('agent/inbox/claimed', syncTools)
   ctx.tools.guard((exec) => {
@@ -451,6 +545,12 @@ export function installSessions(ctx, endpoint, home, desktopSessions, bridge) {
     const trial = task?.trial || session?.header?.cwd === trialRoot
     const knowledge = knowledgeTools.includes(exec.name)
     if (!trial && !knowledge && !exec.name?.startsWith('vibe_')) return
+    if (!task && !trial && store?.has(session?.id)) {
+      try {
+        const tool = boundTool(store.read(session.id).binding)
+        return exec.name === tool ? undefined : '请先调用原会话的 '+tool+' context 恢复业务'
+      } catch (error) { return error.message }
+    }
     if (closed.has(session?.id)) return 'Vibe 会话已结束，请重新进入'
     if (task?.boundAgent && task.boundAgent.deref() !== exec.agent) return '当前会话已恢复，请使用最新会话'
     if (task && session.header?.cwd && session.header.cwd !== task.sessionRoot) return 'Vibe 工作区已变化，请重新进入'
@@ -471,8 +571,8 @@ export function installSessions(ctx, endpoint, home, desktopSessions, bridge) {
     }
     return next()
   })
-  registerTesting(ctx, { tasks, authorize, refreshDocument, commit, call, messagesOf, home })
-  if (desktopSessions) registerDev(ctx, { tasks, authorize, refreshDocument, call, commit, home, messagesOf })
+  registerTesting(ctx, { tasks, resume, authorize, refreshDocument, commit, call, messagesOf, home })
+  if (desktopSessions) registerDev(ctx, { tasks, resume, authorize, refreshDocument, call, commit, home, messagesOf })
   function initialPrompt(t) {
     const { testing, development, coding, design, num } = t
     if (t.trial) {
@@ -501,6 +601,7 @@ export function installSessions(ctx, endpoint, home, desktopSessions, bridge) {
         '\n转交状态：本会话已接手。原话中的连接和转交步骤已完成，不再调用 vibe_connect。直接使用 ' + boundTool(t) +
         ' 处理实际业务。仅从绑定上下文、授权项目或用户获取依据，不读取其他会话日志、插件内部文件或登录资料。' +
         delegationNotice(session, rpcId)
+      t.persist?.()
       await bridge.open({ ...target, cookie: t.cookie, origin: t.origin, uid: t.uid, sourceId: session.id,
         prompt: t.opening }, () => cancel(t))
       return '已打开独立 Vibe 业务会话。' + transferred
@@ -664,10 +765,12 @@ export function installSessions(ctx, endpoint, home, desktopSessions, bridge) {
       output: { schema: str, render: (_, text) => [{ type: 'text', text }] },
       async execute(args, exec) {
         const session = exec.agent?.session
-        const t = tasks.get(session?.id)
+        const t = tasks.get(session?.id) ?? await resume(exec.agent)
+        if (t?.readOnly) return t.readOnly
+        check(!t?.busy, '上一次业务操作尚未完成，请稍后重试')
         check(
-          t && !t.development && !t.testing && !!t.design === design && t.cookie && !t.busy,
-          '请从 Vibe 重新进入，或等待本次请求完成',
+          t && !t.development && !t.testing && !!t.design === design && t.cookie,
+          '请从 Vibe 对应业务入口打开会话',
         )
         t.busy = true
         try {
@@ -790,6 +893,7 @@ export function installSessions(ctx, endpoint, home, desktopSessions, bridge) {
           verify()
           t.recovering = !!t.pending
           t.pending = true
+          t.persist?.()
           const result = await commit(t)
           if (result.error) {
             if (result.submissionState === 'rejected' || (result.status >= 400 && result.status < 500 && result.submissionState !== 'unknown')) t.pending = false
@@ -819,6 +923,7 @@ export function installSessions(ctx, endpoint, home, desktopSessions, bridge) {
           return await refreshDocument(t,error)
         } finally {
           t.busy = false
+          if (!t.cancelled && !['context','mcp','lookup'].includes(args.action)) t.persist?.()
         }
       },
     })
@@ -850,8 +955,16 @@ export function installSessions(ctx, endpoint, home, desktopSessions, bridge) {
         return
       }
       if (req.url === '/vibe/api/testing-session/report') {
-        const task = tasks.get(input.id)
-        check(task?.testing && task.sid === input.sid && task.record === input.record &&
+        let task = tasks.get(input.id)
+        if (!task && store?.has(input.id)) {
+          const saved = store.read(input.id)
+          const b = saved.binding
+          check(b.testing && b.sid === input.sid && b.record === input.record && b.origin === origin &&
+            b.uid === Number(req.headers['x-vibe-user']) && desktopSessions.values().next().value === cookie,
+            '测试会话不匹配')
+          task = await recover(input.id,saved)
+        }
+        check(!task?.readOnly && task?.testing && task.sid === input.sid && task.record === input.record &&
           task.cookie === cookie && task.origin === origin && task.uid === Number(req.headers['x-vibe-user']),
           '测试会话已结束，请重新打开')
         await authorize(task)

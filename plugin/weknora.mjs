@@ -20,7 +20,7 @@ export function knowledgePrompt(system, stage) {
 export function installKnowledgeAccess(ctx, tasks, stageOf, authorize) {
   const states = new WeakMap()
   const guard = (task, exec) => {
-    if (!ctx.on || Date.now() - task.started >= 12 * 3600_000 || task.trial || task.cancelled || !allowed(task.system, stageOf(task)))
+    if (!ctx.on || task.trial || task.cancelled || !allowed(task.system, stageOf(task)))
       return '当前会话未启用知识查询'
     const args = exec.arguments ?? {}
     const state = states.get(task)

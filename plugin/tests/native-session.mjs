@@ -1,8 +1,10 @@
 import {delegationNotice} from '../session-policy.mjs'
 import assert from 'node:assert/strict'
-import {mkdtempSync,rmSync} from 'node:fs'
+import {mkdtempSync,rmSync,readFileSync,writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
+import {execFile} from 'node:child_process'
+import {promisify} from 'node:util'
 import {createServer} from 'node:http'
 import {once} from 'node:events'
 import {installSessions} from '../session.mjs'
@@ -17,10 +19,12 @@ const content={title:'工单',doc:{type:'blocknote',version:1,blocks:[
   {type:'paragraph',content:[{type:'text',text:'工单查询',styles:{}}]},
 ]}}
 const writes=[]
+let uid=1, pendingFile, pendingBytes, receipt
+const file = entry => join(home,'sessions',entry.id+'.json')
 const server=createServer(async (req,res)=>{
   const path=req.url.split('?')[0].replace(/^\/vibe\/api\/(systems\/1\/)?/,'')
   let data
-  if(path==='me') data={user:{id:1},systems:[system],analysisEnabled:true}
+  if(path==='me') data={user:{id:uid},systems:[system],analysisEnabled:true}
   else if(path==='skills') data={items:['req','design','devDesign','dev','test'].map((stage,i)=>({
     stage,name:['vibe-requirement','vibe-design','vibe-detailed-design','vibe-development','vibe-testing'][i],
     custom:false,version:null,defaultVersion:null,
@@ -31,10 +35,15 @@ const server=createServer(async (req,res)=>{
   else if(path==='board/requirement-context') data={items:[],systemTotal:1}
   else if(path.startsWith('board/records/')) data={content}
   else if(['design-session','development-session'].includes(path)) data={scope:'test',repositories:[]}
+  else if(path.startsWith('receipts/')) {
+    assert.equal(path,'receipts/'+writes.at(-1).requestId)
+    data={record:receipt}
+  }
   else if(path==='records' && req.method==='POST'){
     let raw=''
     for await(const chunk of req) raw+=chunk
     const body=JSON.parse(raw)
+    if(pendingFile) pendingBytes=readFileSync(pendingFile)
     writes.push(body)
     data={id:10,num:body.num??2,version:body.base+1}
   } else throw Error('Unexpected mock request '+path)
@@ -66,6 +75,20 @@ async function workbench(kind,params){
     {setHeader(){},writeHead(){return this},end(body){data=JSON.parse(body)}},'cookie')
   assert.ok(data.id,data.error)
   return data
+}
+// A fresh plugin instance, including new task maps and agent objects.
+function restart(entry,name,login=new Map([['desktop','new-cookie']]),origin='http://127.0.0.1:'+server.address().port){
+  const actions=new Map(), listeners=new Map()
+  let check
+  const agent={session:{id:entry.id,header:{cwd:entry.root},events:[event(entry.prompt)]},
+    ctx:{tools:{restrict(){assert.fail('business tools hidden during restore')}}}}
+  const host=installSessions({
+    tools:{register(t){actions.set(t.name,t.execute)},guard(fn){check=fn}},
+    on(key,fn){listeners.set(key,fn)}
+  },origin,home,login)
+  const open=()=>listeners.get('agent/created')({agent})
+  const act=(action='context',opts={})=>actions.get(name)({action,...opts},{agent})
+  return {act,open,agent,host,dispose:()=>listeners.get('session/disposed')(agent.session),guard:tool=>check({agent,name:tool})}
 }
 try {
   let provider
@@ -99,6 +122,71 @@ try {
   await assert.rejects(edit('submit'),/本人消息/)
   assert.equal(writes.length,0)
 
+  const report=await workbench('testing',{record:4,retest:5})
+  const test=bind(report,'vibe_test')
+  const cases=[['工单','查询','显示','显示','通过','界面记录']]
+  await test('plan',{cases:[cases[0].slice(0,3)]})
+  await test('report',{environment:'模拟环境',issues:'无',cases})
+  // New Node process with only the profile, original session id and fresh login.
+  const cold=await promisify(execFile)(process.execPath,['--input-type=module','-e',`
+    import {installSessions} from '${new URL('../session.mjs',import.meta.url)}'
+    const [home,id,origin]=process.argv.slice(1)
+    let execute
+    const tools={guard(){},register(t){if(t.name==='vibe_test') execute=t.execute}}
+    installSessions({tools},origin,home,new Map([['desktop','new-cookie']]))
+    const result=await execute({action:'context'},{agent:{session:{id,events:[]}}})
+    process.stdout.write(JSON.stringify(JSON.parse(result).current.cases))
+  `,home,report.id,'http://127.0.0.1:'+server.address().port])
+  assert.deepEqual(JSON.parse(cold.stdout),cases)
+  const originalFile=readFileSync(file(report))
+  assert.doesNotMatch(originalFile.toString(),/模拟环境|cookie|界面记录/)
+  const loggedOut=new Map()
+  const restored=restart(report,'vibe_test',loggedOut)
+  restored.open()
+  assert.equal(restored.guard('vibe_test'),undefined)
+  assert.match(restored.guard('vibe_connect'),/原会话/)
+  await assert.rejects(restored.act(),/登录原账号/)
+  loggedOut.set('desktop','second')
+  uid=2
+  await assert.rejects(restored.act(),/其他账号/)
+  uid=1
+  await assert.rejects(restart(report,'vibe_test',loggedOut,'https://example.invalid').act(),/服务地址/)
+  const roles=system.roles
+  system.roles=['req']
+  await assert.rejects(restored.act(),/测试角色/)
+  system.roles=roles
+  records[0].version++
+  await assert.rejects(restored.act(),/原草稿已保留/)
+  records[0].version--
+  assert.deepEqual(readFileSync(file(report)),originalFile)
+  const now=Date.now
+  try {
+    Date.now=()=>now()+31*86400000
+    assert.deepEqual(JSON.parse(await test('context')).current.cases,cases)
+    restored.open()
+    const data=JSON.parse(await restored.act())
+    assert.deepEqual(data.current.cases,cases)
+    assert.equal(data.history.id,5)
+    assert.equal(data.plan.cases.length,1)
+    await assert.rejects(restored.act('submit',{result:'通过'}),/本人消息/)
+    const both=await Promise.allSettled([restored.act(),restored.act()])
+    assert.equal(both.filter(r=>r.status==='fulfilled').length,1)
+    assert.match(both.find(r=>r.status==='rejected').reason.message,/尚未完成/)
+  } finally { Date.now=now }
+  restored.dispose()
+  restored.open()
+  assert.deepEqual(JSON.parse(await restored.act()).current.cases,cases)
+  const invalid=restart(report,'vibe_test')
+  invalid.agent.session.header.cwd=home
+  await assert.rejects(invalid.act(),/工作区/)
+  writeFileSync(file(report),'{}')
+  await assert.rejects(restart(report,'vibe_test').act(),/损坏/)
+  writeFileSync(file(report),originalFile)
+  const same=restart(report,'vibe_test')
+  same.open()
+  assert.equal(JSON.parse(await same.act()).current.environment,'模拟环境')
+  console.log('PASS 31 days, cold agent, login, account, origin, role, workspace, busy, conflict, corrupt file and report recovery')
+
   for (const [action,name,options] of [
     ['edit','vibe_requirement',{}],['design','vibe_design',{version:1,withoutGit:true}],
     ['develop','vibe_dev',{developmentStage:'design'}],
@@ -125,22 +213,35 @@ try {
     if(action==='test') {
       assert.equal(context.history.id,5)
       await act('report',{environment:'模拟环境',issues:'无',cases:[['工单','查询','显示','显示','通过','界面记录']]})
+      pendingFile=file(entry)
       assert.match(await act('submit',{result:'通过'}),/已提交/)
+      assert.match(await restart(entry,name).act('submit'),/已提交/)
+      writeFileSync(pendingFile,pendingBytes)
+      const lost=restart(entry,name)
+      await assert.rejects(lost.act(),/提交结果待核实/)
+      receipt={num:1,id:10,version:2}
+      assert.match(await lost.act('submit'),/已有回执/)
+      pendingFile=null
     }
     if(action==='design') {
       await act('edit',{doc:{...content.doc,blocks:[{type:'paragraph',content:[{type:'text',text:'完善方案',styles:{}}]}]}})
+      assert.match(JSON.parse(await restart(entry,name).act()).design,/完善方案/)
       assert.match(await act('submit'),/已提交/)
     }
     if(options.developmentStage==='design') {
       await act('design',{design:'更新查询入口'})
+      assert.match(JSON.parse(await restart(entry,name).act()).开发设计,/更新查询入口/)
       assert.match(await act('save'),/已提交/)
     }
     if(options.developmentStage==='coding') {
       assert.equal(context.上次登记.id,4)
+      await act('test',{self:'验证通过'})
+      assert.equal(JSON.parse(await restart(entry,name).act()).自测草稿.self,'验证通过')
       assert.match(await act('submit',{changes:'工单查询',repositories:[{name:'demo',commits:[{sha:'a'.repeat(40)}]}]}),/已登记/)
     }
     if(action==='edit'){
       await act('edit',{title:'改好工单'})
+      assert.equal(JSON.parse(await restart(entry,name).act()).title,'改好工单')
       assert.match(await act('submit'),/已提交/)
       assert.equal(writes.length,1)
       assert.equal(writes[0].num,1)

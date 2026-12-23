@@ -190,7 +190,7 @@ export function prepareDevelopmentDocument(args) {
   visit(args.doc.blocks)
   return {document:{doc:structuredClone(args.doc)}, text:lines.join('\n')}
 }
-export function registerDev(ctx, { tasks, authorize, refreshDocument, call, commit, home, messagesOf }) {
+export function registerDev(ctx, { tasks, resume, authorize, refreshDocument, call, commit, home, messagesOf }) {
   const str = { type: 'string' }
   ctx.tools.register({
     name: 'vibe_dev',
@@ -234,8 +234,10 @@ export function registerDev(ctx, { tasks, authorize, refreshDocument, call, comm
     output: { schema: str, render: (_, text) => [{ type: 'text', text }] },
     async execute(args, exec) {
       const session = exec.agent.session,
-        t = tasks.get(session.id)
-      check(t?.development && !t.busy, '请先进入 Vibe 开发会话或等待当前任务')
+        t = tasks.get(session.id) ?? await resume?.(exec.agent)
+      if (t?.readOnly) return t.readOnly
+      check(t?.development, '请先进入 Vibe 开发会话')
+      check(!t.busy, '上一次开发操作尚未完成，请稍后重试')
       t.busy = true
       try {
         const { action } = args
@@ -269,6 +271,7 @@ export function registerDev(ctx, { tasks, authorize, refreshDocument, call, comm
           const shown = presentSkill(t,exec.agent,args,t.stageContext ?? {skill:t.coding ? skill : detailSkill, skillSource:t.bundledSource})
           return JSON.stringify({
             ...t.info,
+            ...(t.report && {自测草稿:t.report, 修改内容:t.changeSummary}),
             ...(t.coding && t.designBaseline && !t.withoutGit && {
               设计基线: {sha:t.designBaseline.sha, commits:t.designBaseline.commits, 说明:'仅用于对比，不计入本次新增提交。'},
             }),
@@ -320,6 +323,7 @@ export function registerDev(ctx, { tasks, authorize, refreshDocument, call, comm
           }
           t.recovering = !!t.pending
           t.pending = true
+          t.persist?.()
           const result = await commit(t)
           if (result?.error) {
             if (result.submissionState === 'rejected' || (result.status >= 400 && result.status < 500 && result.submissionState !== 'unknown')) {
@@ -428,6 +432,7 @@ export function registerDev(ctx, { tasks, authorize, refreshDocument, call, comm
         throw error
       } finally {
         t.busy = false
+        if (!t.cancelled && !['context','mcp','verify_delivery'].includes(args.action)) t.persist?.()
       }
     },
   })

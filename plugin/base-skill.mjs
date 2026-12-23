@@ -49,7 +49,7 @@ export async function scopedContent(name, agent) {
   const task = bound.get(agent)
   if (!task || validating.getStore() === agent || task.baseSkill.name !== name) return
   const active = () => !task.cancelled && task.sessionId === agent.session?.id &&
-    task.boundAgent?.deref() === agent && Date.now() - task.started < 12 * 3600_000
+    task.boundAgent?.deref() === agent
   check(active(), '基础 Skill 会话已失效')
   await task.enterpriseAuthorize()
   check(active(), '基础 Skill 会话已失效')

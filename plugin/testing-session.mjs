@@ -246,7 +246,7 @@ async function reportReceipt(t,call) {
 }
 
 const str = { type: 'string' }
-export function registerTesting(ctx, { tasks, authorize, refreshDocument, call, home, messagesOf, commit }) {
+export function registerTesting(ctx, { tasks, resume, authorize, refreshDocument, call, home, messagesOf, commit }) {
   ctx.tools.register({
     name: 'vibe_test',
     description: '仅限已绑定的测试会话。普通对话用 vibe_connect 的 action=test 转交。context 读取系统测试依据，按需使用 DSH 原生工具核对相关仓库与提交，plan 和 report 回填用例和报告，submit 按测试人员明确要求正式提交整份报告及其最终结论。直接使用 DSH 原生工具执行测试与判断结果。',
@@ -271,15 +271,13 @@ export function registerTesting(ctx, { tasks, authorize, refreshDocument, call, 
     },
     output: { schema: str, render: (_, output) => [{ type: 'text', text: output }] },
     async execute(args, exec) {
-      const t = tasks.get(exec.agent?.session?.id)
-      ensure(t?.testing && !t.busy, '请从 Vibe 系统测试工作台打开会话')
+      const t = tasks.get(exec.agent?.session?.id) ?? await resume?.(exec.agent)
+      if (t?.readOnly) return t.readOnly
+      ensure(t?.testing, '请从 Vibe 系统测试工作台打开会话')
+      ensure(!t.busy, '上一次测试操作尚未完成，请稍后重试')
       t.busy = true
       try {
         const verify = args.action === 'submit' ? submissionGuard(exec.agent.session, messagesOf) : null
-        if (!t.pending && ['plan','report'].includes(args.action)) {
-          t.invalidTestingDraft=true
-          if (args.action==='report') t.invalidReport=true
-        }
         await authorize(t)
         ensure(!t.planOnly || testingActions(true).includes(args.action),'Web 只支持用例设计，请从原生桌面执行')
         if (t.stageSaved) return reportReceipt(t,call)
@@ -289,6 +287,10 @@ export function registerTesting(ctx, { tasks, authorize, refreshDocument, call, 
           ensure((records.find(r=>r.kind==='test')?.version ?? 0) === t.base,'此记录已有新版本')
         }
         if (!t.pending) await enterStage(ctx,exec,t,call,args.action==='context')
+        if (!t.pending && ['plan','report'].includes(args.action)) {
+          t.invalidTestingDraft=true
+          if (args.action==='report') t.invalidReport=true
+        }
         if (args.action === 'submit') {
           ensure(['通过','未通过','未完成'].includes(args.result),'请按实测证据提供有效报告结论')
           ensure(commit && !t.invalidReport && !t.reportParts?.multipart && t.report?.draft.environment && t.report.base===t.base, '请先生成完整测试报告')
@@ -303,6 +305,7 @@ export function registerTesting(ctx, { tasks, authorize, refreshDocument, call, 
           verify()
           const recovering=!!t.pending
           t.pending=true
+          t.persist?.()
           const result=await commit({...t,draft:t.reportRequest,recovering})
           if(result.error) {
             if(result.submissionState==='rejected' || (result.status>=400 && result.status<500 && result.submissionState!=='unknown')) {
@@ -391,6 +394,7 @@ export function registerTesting(ctx, { tasks, authorize, refreshDocument, call, 
         throw error
       } finally {
         t.busy = false
+        if (!t.cancelled && !['context','mcp','verify_delivery'].includes(args.action)) t.persist?.()
       }
     },
   })
