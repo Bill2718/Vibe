@@ -1,3 +1,4 @@
+import { scopedContent } from './base-skill.mjs'
 import { executionRules } from './development.mjs'
 import { readFileSync } from 'node:fs'
 
@@ -43,9 +44,11 @@ export function installSkills(ctx, native = !!ctx.tools) {
   return ctx.skills.registerProvider(() => ({
     name: provider,
     list: async () => catalog.map((entry) => entry.definition),
-    get: async ({ locator: key }) => {
+    get: async ({ locator: key }, options) => {
       const entry = catalog.find((skill) => skill.definition.locator === key)
-      return entry ? { ...entry.definition, content: entry.content } : undefined
+      if (!entry) return
+      const selected = native ? await scopedContent(key, options?.scope) : undefined
+      return { ...entry.definition, content: selected ?? entry.content }
     },
   }))
 }

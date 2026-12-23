@@ -1,3 +1,4 @@
+import { selectBaseSkill, attachBaseSkill } from './base-skill.mjs'
 import { isDeepStrictEqual } from 'node:util'
 import { editsField, editBlocks, locations, replaceText } from './document-edit.mjs'
 import { assembleDraft, partField, docField, fullDraft, fullInstruction, previewDocument as preview, revisionSummary } from './full-document.mjs'
@@ -24,7 +25,7 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { requestVibe } from './vibe-record.mjs'
 import { template } from '../editor/templates.js'
-import { resolveRequirement, readRequirement, stageMode, bindStage, enterStage, stageCall, prepareStage } from './skill-runtime.mjs'
+import { managedBaseSkill, resolveRequirement, readRequirement, stageMode, bindStage, enterStage, stageCall, prepareStage } from './skill-runtime.mjs'
 
 const legacySkill = () => readFileSync(new URL('./skills/vibe-requirement/session.md', import.meta.url), 'utf8')
 const check = (ok, message) => {
@@ -335,11 +336,20 @@ export function installSessions(ctx, endpoint, home, desktopSessions, bridge) {
     }
     if (!t.trial) {
       t.enterpriseAuthorize = () => authorize(t)
-      await prepareSkills(t, knowledgeStage(t), home, call)
+      const stage = knowledgeStage(t)
+      const managed = stage === 'req' ? t.system.requirementSkillProtocol != null : !!t.system.skillStages?.[stage]
+      if (!managed) {
+        t.baseSkill = await selectBaseSkill(t, stage, call)
+        const { content, ...skillSource } = t.baseSkill
+        if (content) t.stageContext = { skill:content, skillSource }
+        else t.bundledSource = skillSource
+      }
+      await prepareSkills(t, stage, home, call)
     }
     if (!t.design && !t.development && !t.testing)
       t.skillRun = await resolveRequirement(t, id, call)
     else await bindStage(t,id,call)
+    if (!t.trial && (t.skillRun || t.stageRun)) t.baseSkill = managedBaseSkill(ctx, t, call)
     check(!tasks.has(id), '会话已绑定')
     prune()
     t.started = Date.now()
@@ -359,7 +369,7 @@ export function installSessions(ctx, endpoint, home, desktopSessions, bridge) {
     t.skillAgent = undefined
     if (reuse) await managedCall(t,'check')
     const definition = reuse ? t.definition :
-      t.skillRun ? await readRequirement(ctx, agent, t, call) : { skill: legacySkill() }
+      t.skillRun ? await readRequirement(ctx, agent, t, call) : t.stageContext ?? { skill: legacySkill(), skillSource:t.bundledSource }
     if (t.skillRun?.managed) t.definition = definition
     if (t.trial) {
       check(!t.cancelled && t.skillRun, '试用已停止')
@@ -416,6 +426,7 @@ export function installSessions(ctx, endpoint, home, desktopSessions, bridge) {
     if (task && !task.trial) {
       const restored = task.boundAgent && task.boundAgent.deref() !== agent
       task.boundAgent = new WeakRef(agent)
+      attachBaseSkill(task, agent)
       if (restored) {
         disposeSkills(task)
         task.refresh = authorize(task)

@@ -52,8 +52,10 @@ function checkedFiles(files, digest) {
 
 async function directory(s) {
   const result = await s.call(s.task, pathFor(s, 'methods'))
-  check(result?.executionEnabled === false && Array.isArray(result.items),
-    '企业 Skills 组合执行未关闭或目录协议不可核验，请联系管理员')
+  // Listing methods does not start a composition. Managed runs still enforce
+  // the server's protocol when they bind, independently of this directory.
+  check(typeof result?.executionEnabled === 'boolean' && Array.isArray(result.items),
+    '企业 Skills 目录协议不可核验，请联系管理员')
   check(result.items.every(validItem) && new Set(result.items.map(item => item.key)).size === result.items.length,
     '企业 Skill 目录无效，请联系管理员')
   return result.items

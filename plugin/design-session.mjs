@@ -141,7 +141,7 @@ export async function designContext(t, args, exec, call, preview, label, home) {
   }
   t.loaded = true
   return JSON.stringify({
-    ...presentSkill(t,exec.agent,args,t.stageContext ?? {skill}),
+    ...presentSkill(t,exec.agent,args,t.stageContext ?? {skill, skillSource:t.bundledSource}),
     ...recommendations(t),
     system: t.system.name,
     description: t.system.description,

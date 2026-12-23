@@ -12,6 +12,7 @@ import { template } from '../editor/templates.js'
 import { repositoryContext, repositoryGuidance, sessionEvidence } from './repository-context.mjs'
 const check = (ok, message) => { if (!ok) throw Error(message) }
 const skill = readFileSync(new URL('./skills/vibe-development/SKILL.md', import.meta.url), 'utf8')
+const detailSkill = readFileSync(new URL('./skills/vibe-detailed-design/SKILL.md', import.meta.url), 'utf8')
 const path = (t) => 'systems/' + t.sid + '/'
 const codingPrompt =
   '自主选择开发和测试工具。Git 提交、推送和 Vibe 登记分别按用户授权执行。仅登记时，直接使用本人提供的仓库和完整 SHA 整理多仓提交清单。只在明确要求登记时调用 submit。绑定仓库请提供实际 bindingId。多仓多笔按仓库分组一次登记，清单须含已绑定仓库的真实提交，受管模式须含首个绑定仓库。不要拆分、遗漏或虚构提交。可在授权范围核对实际提交，缺少必要信息时再询问。无需先回填自测。'
@@ -265,7 +266,7 @@ export function registerDev(ctx, { tasks, authorize, refreshDocument, call, comm
         if (action === 'context') {
           if (t.coding && !t.withoutGit) t.scope = await call(t, path(t) + 'development-session?useRepositories=1')
           t.repositories = await repositoryContext(t,home)
-          const shown = presentSkill(t,exec.agent,args,t.stageContext ?? {skill})
+          const shown = presentSkill(t,exec.agent,args,t.stageContext ?? {skill:t.coding ? skill : detailSkill, skillSource:t.bundledSource})
           return JSON.stringify({
             ...t.info,
             ...(t.coding && t.designBaseline && !t.withoutGit && {
@@ -280,7 +281,7 @@ export function registerDev(ctx, { tasks, authorize, refreshDocument, call, comm
             技能: shown.skill, skillReused:shown.skillReused,
             ...recommendations(t),
             mcp:t.stageContext?.mcp,
-            skillSource:t.stageContext?.skillSource,
+            skillSource:shown.skillSource,
             说明: (t.coding && t.ready
                 ? '按需参考已提交的开发设计和本轮知识依据。' + codingPrompt
                 : '依据用户要求和项目约定组织完整设计，调用 design 传入完整 BlockNote doc（兼容 design 文本）。可按需调查授权源码和评审。本人明确要求提交时调用 save。'),

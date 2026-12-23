@@ -21,6 +21,10 @@ const server=createServer(async (req,res)=>{
   const path=req.url.split('?')[0].replace(/^\/vibe\/api\/(systems\/1\/)?/,'')
   let data
   if(path==='me') data={user:{id:1},systems:[system],analysisEnabled:true}
+  else if(path==='skills') data={items:['req','design','devDesign','dev','test'].map((stage,i)=>({
+    stage,name:['vibe-requirement','vibe-design','vibe-detailed-design','vibe-development','vibe-testing'][i],
+    custom:false,version:null,defaultVersion:null,
+  }))}
   else if(path==='methods') data={executionEnabled:false,items:[]}
   else if(path.startsWith('compositions/')) data={items:[]}
   else if(path==='board/requirements/1') data={records}
@@ -117,6 +121,7 @@ try {
     assert.doesNotMatch(entry.prompt,/直接开展编码与自测/)
     const act=bind(entry,name)
     const context=JSON.parse(await act('context'))
+    assert.equal(context.skillSource.source,'bundled')
     if(action==='test') {
       assert.equal(context.history.id,5)
       await act('report',{environment:'模拟环境',issues:'无',cases:[['工单','查询','显示','显示','通过','界面记录']]})

@@ -1,3 +1,4 @@
+import { verifyInstalled } from './base-skill.mjs'
 import { createHash, randomUUID } from 'node:crypto'
 import { provider, requirement, skills } from './skill-provider.mjs'
 
@@ -65,7 +66,7 @@ async function readInstalled(ctx,agent,task,call,run,installed) {
     '无法验证业务会话，请检查 DSH 与插件版本',
   )
   const cwd = agent.session.header?.cwd
-  const base = await ctx.skills.get(skill, { cwd, scope: agent })
+  const base = await verifyInstalled(agent, () => ctx.skills.get(skill, { cwd, scope: agent }))
   check(
     base?.provider === provider && base.name === skill && base.content === installed.content,
     run.stage?'阶段技能入口缺失或来源不符':'需求技能入口缺失或来源不符',
@@ -123,6 +124,16 @@ async function readInstalled(ctx,agent,task,call,run,installed) {
 }
 
 const names={design:'vibe-design',devDesign:'vibe-detailed-design',dev:'vibe-development',test:'vibe-testing'}
+export function managedBaseSkill(ctx, task, call) {
+  const run = task.skillRun ?? task.stageRun
+  const name = run.skill ?? names[run.stage]
+  const installed = skills.find(item => item.definition.name === name)
+  return { name, async load(agent) {
+    const current = task.definition ?? task.stageContext
+    if (current?.skillSource.runId === run.runId) return current.skill
+    return (await readInstalled(ctx, agent, task, call, run, installed)).skill
+  } }
+}
 export function stageMode(t,system){
  const config=system?.skillStages
  const key=t.testing?'test':t.design?'design':t.coding?'dev':'devDesign'

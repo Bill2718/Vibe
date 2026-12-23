@@ -40,8 +40,9 @@ if(managed){
 }
 let global
 const providers=new Map(), tools=new Map()
-let guard
+let guard, created
 const ctx={
+  on(event,fn){if(event==='agent/created')created=fn},
   tools:{guard(fn){guard=fn},register:t=>tools.set(t.name,t.execute)},
   skills:{registerProvider(factory){global=factory()},async get(name,options){
     const provider=providers.get(options.scope)??global
@@ -85,7 +86,9 @@ async function open(stage,params,fromChat){
   const tool=kind==='development'?'vibe_dev':kind==='testing'?'vibe_test':'vibe_design'
   const act=(action,args={})=>tools.get(tool)({action,...args},{agent,signal:new AbortController().signal})
   say(entry.prompt)
-  return {say,act,id:entry.id,blocked:name=>guard({agent,name})}
+  created({agent})
+  const skill=async name=>(await ctx.skills.get(name,{scope:agent})).content
+  return {say,act,skill,id:entry.id,blocked:name=>guard({agent,name})}
 }
 const latest=async kind=>{
   const row=(await admin(root+'/board/requirements/1')).records.find(r=>r.kind===kind)
@@ -147,7 +150,10 @@ try{
   assert.match((await admin(root+'/board/records/'+scheme.id)).content.doc.blocks[0].content[0].text,/车间工单/)
   console.log('PASS design V1 to V2 unchanged, stale location, partial failure, restore, no accidental submit')
   const b=await open('devDesign' ,{parent:scheme.id,record:null})
+  const firstRead=await b.skill('vibe-detailed-design')
   const designContext=JSON.parse(await b.act('context'))
+  assert.equal(firstRead,designContext.技能)
+  assert.equal(await b.skill('vibe-detailed-design'),firstRead)
   assert.equal(designContext.repositories.length,useRepositories.length)
   assert.equal(designContext.workspace,undefined)
   assert.equal(designContext.编码目标,undefined)
