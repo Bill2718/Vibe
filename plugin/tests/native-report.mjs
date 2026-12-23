@@ -5,7 +5,7 @@ let tool, writes=0, turn=1, user='生成测试报告', commitMode='success', rec
 const t={testing:true,sid:1,num:2,record:3,base:0,sha:'a'.repeat(40),system:{name:'test'},verified:true,checkout:'/tmp/project'}
 const ctx={tools:{register(value){tool=value}}}
 registerTesting(ctx,{tasks:new Map([['session',t]]),authorize:async()=>{},
-  call:async(t,path)=>path.includes('/records/')?{content:savedContent}:{records:[]},messagesOf:()=>[...Array(turn-1).fill('此前消息'),user],utterance:m=>m,
+  call:async(t,path)=>path.includes('/records/')?{content:savedContent}:{records:[]},messagesOf:()=>[{source:{kind:'user',rpcId:String(turn)},content:[{type:'text',text:user}]}],
   recheckDelivery:async()=>{rechecks++},commit:async task=>{
     writes++
     if (writes===2) assert.equal(task.draft.requestId, request.requestId)
@@ -54,17 +54,18 @@ user='修订测试报告并提交测试报告，结论为通过'
 await assert.rejects(run({action:'submit',result:'通过'}))
 await run({action:'report',environment:'本地测试环境',issues:'无',cases:[['TC-01','访问','正常','正常','通过','日志']]})
 assert.equal(t.invalidReport,false)
-assert.equal(t.reportTurn,turn)
+
 assert.equal(t.testingDraft,t.report)
 assert.equal(writes,0)
-user='生成测试报告'
-await assert.rejects(run({action:'submit',result:'通过'}))
-user='修订测试报告并提交测试报告，结论为通过'
-await assert.rejects(run({action:'submit',result:'未通过'}))
+user=''
+await assert.rejects(run({action:'submit',result:'通过'}),/本人消息/)
+user='就按这版发上去'
+await assert.rejects(run({action:'submit',result:'待定'}),/有效报告结论/)
 commitMode='unknown'
 await assert.rejects(run({action:'submit',result:'通过'}),/网络异常/)
 assert.equal(t.pending,true)
 const request=t.reportRequest
+await assert.rejects(run({action:'submit',result:'未通过'}),/不能变更/)
 await assert.rejects(run({action:'report'}))
 commitMode='success'
 assert.match(await run({action:'submit',result:'通过'}),/已提交系统测试报告 V1/ )
@@ -78,4 +79,4 @@ assert.equal(request.content.result,'通过')
 await run({action:'submit',result:'通过'})
 assert.equal(writes,2)
 
-console.log('PASS separate plan and report, failed revisions, same-turn submission, user verdict, unknown receipt and idempotent recovery')
+console.log('PASS separate plan and report, failed revisions, same-turn submission, DSH verdict, unknown receipt and idempotent recovery')

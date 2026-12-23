@@ -17,6 +17,16 @@ const active = s => states.get(s.task) === s && !s.task.cancelled && s.task.uid 
   (!s.task.started || Date.now() - s.task.started < 12 * 3600_000)
 const pathFor = (s, part) => 'systems/' + s.sid + '/' + part
 
+// Only the legacy composition runner understood these two callbacks. Match its
+// entire final paragraph, never examples, attachments or custom instructions.
+const legacyFooter = '仅使用本阶段已授权的 Vibe 上下文和工具。缺关键输入时先澄清，区分已知、假设与未验证项。将本步具体结论和对应交付字段、事实来源回填 method_result，按进度继续。工具或权限不足导致无法完成时用 method_fail。遵守内置阶段的交付格式、执行及确认要求。'
+function nativeContent(body) {
+  const text = body.trimEnd()
+  if (!text.endsWith('\n' + legacyFooter)) return body
+  return text.slice(0, -legacyFooter.length) +
+    '遵守业务授权和交付格式，区分已知、假设与未验证项。按需采用上述方法，可与其他技能组合。结论和依据写入当前答复或成果，遇到权限或工具限制时如实说明。正式提交以用户授权为准。'
+}
+
 function checkedFiles(files, digest) {
   check(files && typeof files === 'object' && !Array.isArray(files) &&
     Object.values(files).every(value => typeof value === 'string'), '企业 Skill 文件结构无效')
@@ -31,7 +41,7 @@ function checkedFiles(files, digest) {
   check(header && typeof header.name === 'string', '企业 Skill 名称无效')
   return {
     files: ordered,
-    content: front[2] + Object.entries(texts).filter(([key]) => key !== 'SKILL.md')
+    content: nativeContent(front[2]) + Object.entries(texts).filter(([key]) => key !== 'SKILL.md')
       .map(([key, text]) => '\n\n## ' + key + '\n' + text).join(''),
     invocation: {
       modelInvocable: !Object.hasOwn(header, 'disable-model-invocation') || header['disable-model-invocation'] === false,
@@ -306,10 +316,8 @@ export function recommendations(t) {
   const names = [...s.keys].map(key => s.entries.get(key)).filter(file => file?.invocation.modelInvocable).map(file => file.name)
   const pending = s.items.some(item => !s.entries.has(item.key) && !s.issues.has(item.key))
   const notes = [...s.issues.values(), ...(pending ? ['部分企业 Skill 正在同步'] : [])]
-  const guidance = '业务工具负责读写数据。阶段模板不等于专业技能正文。开始分析前，主动对照原生目录，根据任务匹配度用 skill 加载适用方法；推荐仅供参考，无匹配可跳过。'
   return {
     ...(names.length && { recommendedSkills: names }),
-    ...(guidance && { skillGuidance: guidance }),
     ...(notes.length && { enterpriseSkillsNotice: notes }),
   }
 }

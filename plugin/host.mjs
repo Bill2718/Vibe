@@ -27,7 +27,7 @@ export async function apply(ctx) {
   const home = join(desktop ? desktopProfile(launch, ctx) : process.env.VIBE_HOME || process.cwd(), '.vibe')
   if (native || analysis) {
     const { installSkills } = await import('./skill-provider.mjs')
-    installSkills(ctx)
+    installSkills(ctx, native)
   }
   if (analysis && desktop) {
     const { installAnalysisBridge } = await import('./requirement.mjs')

@@ -42,9 +42,18 @@ function normalize(repositories, bindings) {
   })
 }
 
-export function registrationFields(system, repositories, changes, managed) {
+export function registrationFields(system, repositories, changes, managed, baseline) {
   const bindings = system.repos ?? [system.repo].filter(Boolean)
   const list = normalize(repositories, bindings)
+  // A design snapshot is comparison metadata, not an extra delivered change.
+  // Keep single-commit backfills and unrelated repositories independent.
+  for (const repo of list) {
+    if (!repo.bindingId || repo.commits.length < 2 || !baseline) continue
+    const base = baseline.commits?.find(b => b.bindingId === repo.bindingId)?.sha ??
+      (!baseline.commits && bindings.length === 1 && repo.bindingId === bindings[0].bindingId ? baseline.sha : undefined)
+    check(!base || !repo.commits.some(c => c.sha === base.toLowerCase()),
+      '本仓库清单混入了开发设计基线 ' + base + '。请核对基线之后的实际交付提交，基线已单独保存，无需重新执行 Git 操作。')
+  }
   const count = list.reduce((n,r)=>n+r.commits.length,0)
   const anchor = list.find(r => r.bindingId && bindings.some((b,i) =>
     (!managed || i === 0) && r.bindingId === b.bindingId))

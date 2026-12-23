@@ -1,3 +1,4 @@
+import { testingActions } from './testing-execution.mjs'
 import { readList } from './commit-list.mjs'
 import { repositoryContext, testRepositoryGuidance } from './repository-context.mjs'
 import { assembleDraft, partField, normalizeDocument } from './full-document.mjs'
@@ -8,7 +9,7 @@ import { enterStage,prepareStage } from './skill-runtime.mjs'
 import { readFileSync } from 'node:fs'
 import { randomUUID } from 'node:crypto'
 import { isDeepStrictEqual } from 'node:util'
-import { requireIntent } from './submission-intent.mjs'
+import { submissionGuard } from './submission-intent.mjs'
 import { template } from '../editor/templates.js'
 
 const skill = readFileSync(new URL('./skills/vibe-testing/session.md', import.meta.url), 'utf8')
@@ -227,13 +228,6 @@ function reportDocument(draft) {
   return {type:'blocknote',version:1,blocks}
 }
 
-function explicitResult(user,result) {
-  const text=user.replace(/“[^”]*”|「[^」]*」|『[^』]*』|‘[^’]*’|"[^"]*"|`[^`]*`/gs,' ')
-  const explicit = [...text.matchAll(/(?:(?:结论|测试结果)(?:为|是|选择|选|设为|定为|写为)?[：:\s]*|按|以|测试)(未通过|未完成|通过)/g)].map(match=>match[1])
-  ensure(['通过','未通过','未完成'].includes(result) && explicit.length && explicit.every(value=>value===result),
-    '请测试人员明确本次整份报告的最终结论（通过、未通过、未完成）')
-}
-
 function checkEvidence(t,draft) {
   ensure(draft.devId===t.record && (!draft.sha || draft.sha===t.sha), '测试报告关联开发记录不符')
   ensure(draft.cases.every(row=>['阻塞','未执行'].includes(row[4]) || (row[3].trim() && row[5].trim())), '已执行的测试项必须有实际观测和证据')
@@ -252,10 +246,10 @@ async function reportReceipt(t,call) {
 }
 
 const str = { type: 'string' }
-export function registerTesting(ctx, { tasks, authorize, refreshDocument, call, home, messagesOf, utterance, commit }) {
+export function registerTesting(ctx, { tasks, authorize, refreshDocument, call, home, messagesOf, commit }) {
   ctx.tools.register({
     name: 'vibe_test',
-    description: 'context 读取系统测试依据，按需使用 DSH 原生工具核对相关仓库与提交，plan 和 report 回填用例和报告，submit 按测试人员明确要求正式提交整份报告及其最终结论。直接使用 DSH 原生工具执行测试与判断结果。',
+    description: '仅限已绑定的测试会话。普通对话用 vibe_connect 的 action=test 转交。context 读取系统测试依据，按需使用 DSH 原生工具核对相关仓库与提交，plan 和 report 回填用例和报告，submit 按测试人员明确要求正式提交整份报告及其最终结论。直接使用 DSH 原生工具执行测试与判断结果。',
     parameters: {
       type: 'object',
       additionalProperties: false,
@@ -265,11 +259,11 @@ export function registerTesting(ctx, { tasks, authorize, refreshDocument, call, 
           part:partField,
         action: {
           type: 'string',
-          enum: ['context', 'mcp', 'plan', 'report', 'submit'],
+          enum: testingActions(false),
         },
         cases: { type: 'array', description:'plan 每行三项，report 每行六项 [用例名,步骤,预期,实际,结论,证据或原因]。每项均为字符串。', items: { type: 'array', items: str } },
         doc: {type:'object',description:'完整 BlockNote 报告正文，可自由组织。测试表格各行必须完整对应 cases；正文须包含 environment 和 issues。'},
-        result: {type:'string',enum:['通过','未通过','未完成'],description:'仅 submit 使用，测试人员明确指定的整份报告最终结论'},
+        result: {type:'string',enum:['通过','未通过','未完成'],description:'仅 submit 使用，由 DSH 根据实测证据判断的整份报告结论，用户无需复述'},
         environment: str,
         issues: {type:'string',description:'仅记录发现、覆盖范围和未测事项。草稿或提交状态由工具回执展示，勿写入报告。'},
         citations: { type: 'array', items: { type: 'object', required: ['title'], properties: { title: str, document: str, location: str, usage: str } } },
@@ -281,12 +275,13 @@ export function registerTesting(ctx, { tasks, authorize, refreshDocument, call, 
       ensure(t?.testing && !t.busy, '请从 Vibe 系统测试工作台打开会话')
       t.busy = true
       try {
+        const verify = args.action === 'submit' ? submissionGuard(exec.agent.session, messagesOf) : null
         if (!t.pending && ['plan','report'].includes(args.action)) {
           t.invalidTestingDraft=true
           if (args.action==='report') t.invalidReport=true
         }
         await authorize(t)
-        ensure(!t.planOnly || ['context','plan','mcp'].includes(args.action),'Web 只支持用例设计，请从原生桌面执行')
+        ensure(!t.planOnly || testingActions(true).includes(args.action),'Web 只支持用例设计，请从原生桌面执行')
         if (t.stageSaved) return reportReceipt(t,call)
         if (t.pending) ensure(args.action === 'submit','此前提交结果待核实，请重试原提交')
         if (!t.pending && !t.stageRun && ['context','plan','report','submit'].includes(args.action)) {
@@ -295,9 +290,7 @@ export function registerTesting(ctx, { tasks, authorize, refreshDocument, call, 
         }
         if (!t.pending) await enterStage(ctx,exec,t,call,args.action==='context')
         if (args.action === 'submit') {
-          const user=utterance?.(messagesOf?.(exec.agent.session)?.at(-1)) ?? ''
-          requireIntent(user,'test',t.reportTurn === messagesOf(exec.agent.session).length,t)
-          explicitResult(user,args.result)
+          ensure(['通过','未通过','未完成'].includes(args.result),'请按实测证据提供有效报告结论')
           ensure(commit && !t.invalidReport && !t.reportParts?.multipart && t.report?.draft.environment && t.report.base===t.base, '请先生成完整测试报告')
           if (!t.pending) {
             const {draft,doc,knowledge}=t.report
@@ -307,6 +300,7 @@ export function registerTesting(ctx, { tasks, authorize, refreshDocument, call, 
             t.reportRequest={kind:'test',requestId:randomUUID(),num:t.num,parent:t.record,base:t.base,content,
               ...(knowledge && {knowledge}),...(stageProof && {stageProof})}
           } else ensure(t.reportRequest?.content.result===args.result,'待核实提交的最终结论不能变更')
+          verify()
           const recovering=!!t.pending
           t.pending=true
           const result=await commit({...t,draft:t.reportRequest,recovering})
@@ -383,14 +377,13 @@ export function registerTesting(ctx, { tasks, authorize, refreshDocument, call, 
         const saved = {draft,doc,base:t.base,...(knowledge && {knowledge}),revision:randomUUID(),...(proof && {stageProof:proof})}
         if (isReport) {
           t.invalidReport=false
-          t.reportTurn=messagesOf?.(exec.agent.session)?.length
           t.report=saved
         } else t.plan=saved
         t.testingDraft=saved
         t.invalidTestingDraft=false
         return JSON.stringify({
           draft, doc,
-          status: isReport ? '测试报告草稿已保存。用户明确要求正式提交且指定最终结论时，可在本轮调用 submit。' :
+          status: isReport ? '测试报告草稿已保存。用户授权提交时，可在本轮调用 submit。' :
             '测试计划已保存，可在原工作台回填。完整测试报告单独保存，测试计划不能作为正式测试报告提交。',
         })
       } catch(error) {

@@ -1,8 +1,8 @@
 import { isDeepStrictEqual } from 'node:util'
 import { editsField, editBlocks, locations, replaceText } from './document-edit.mjs'
 import { assembleDraft, partField, docField, fullDraft, fullInstruction, previewDocument as preview, revisionSummary } from './full-document.mjs'
-import { createHandoffGuard, skillPrompt } from './session-policy.mjs'
-import { requireIntent } from './submission-intent.mjs'
+import { createHandoffGuard, delegationNotice, skillPrompt } from './session-policy.mjs'
+import { submissionGuard, userMessages, utterance } from './submission-intent.mjs'
 import { knowledgePrompt, installKnowledgeAccess, knowledgeTools } from './weknora.mjs'
 import { prepareSkills, attachSkills, disposeSkills, recommendations } from './enterprise-skills.mjs'
 import { mcpFields, queryMcp, presentSkill } from './skill-runtime.mjs'
@@ -153,35 +153,11 @@ const pairs = (a, b) => ({
   type: 'array',
   items: { type: 'object', required: [a, b], properties: { [a]: str, [b]: str } },
 })
-// Desktop v0.2 exposes a sequence reader. Web v0.1 exposes the event array.
-function rawMessages(session) {
-  const messages = []
-  for (let i = (session.events?.length ?? session.seq) - 1; i >= 0; i--) {
-    const event = session.events ? session.events[i] : session.eventAt(i)
-    if (event?.type === 'user/message' && event.data.source.kind === 'user') messages.unshift(event.data)
-  }
-  return messages
-}
-const utterance = (message) =>
-  message?.source.rpcId && message.content.every((b) => b.type === 'text')
-    ? message.content
-        .map((b) => b.text)
-        .join('')
-        .trim()
-    : ''
-
 export function installSessions(ctx, endpoint, home, desktopSessions, bridge) {
   const currentOrigin = typeof endpoint === 'function' ? endpoint : () => endpoint
   const handoff = createHandoffGuard()
-  // The host posts the launch prompt as a user event. Only the original
-  // user-supplied task, never template or record text, can authorize a write.
-  function messagesOf(session) {
-    const messages = rawMessages(session)
-    const task = tasks.get(session.id)
-    if (task?.opening && messages.length && utterance(messages[0]) === task.opening.trim())
-      messages[0] = {...messages[0], content:[{type:'text',text:task.originalTask ?? ''}]}
-    return messages
-  }
+  const transferred = '转交已完成。当前会话只需告知用户已转交，不能代办或宣称已登记。请勿继续调查这项任务、轮询、读取其他会话日志或插件内部文件。如无其他独立任务，结束本轮。'
+  const messagesOf = session => userMessages(session, tasks.get(session.id))
   const tasks = new Map()
   const closed = new Set()
   function release(t) {
@@ -315,7 +291,7 @@ export function installSessions(ctx, endpoint, home, desktopSessions, bridge) {
       await bind(t, id)
       check(!t.cancelled, '会话已取消')
       if (desktopSessions) check(currentOrigin() === t.origin && [...desktopSessions.values()].includes(t.cookie), '登录已切换')
-      t.opening = [initialPrompt(t), !t.trial && skillPrompt(knowledgeStage(t))].filter(Boolean).join('\n')
+      t.opening = [initialPrompt(t), !t.trial && skillPrompt()].filter(Boolean).join('\n')
       return { id, root: t.sessionRoot, prompt: t.opening }
     } catch (error) {
       await cancel(t).catch(() => {})
@@ -413,13 +389,30 @@ export function installSessions(ctx, endpoint, home, desktopSessions, bridge) {
     if (t.skillRun) t.skillAgent = new WeakRef(agent)
     return result
   }
+  const entryActions = {
+    vibe_requirement: 'action=new 或 edit',
+    vibe_design: 'action=design（code 为系统代码，num 为需求序号）',
+    vibe_dev: 'action=develop（developmentStage 为 design 或 coding）',
+    vibe_test: 'action=test',
+  }
   const boundTool = task => task.testing ? 'vibe_test' : task.development ? 'vibe_dev' : task.design ? 'vibe_design' : 'vibe_requirement'
   const knowledgeStage = t => t.testing || t.design || t.development ? stageMode(t, t.system).key : 'req'
   const guardKnowledge = installKnowledgeAccess(ctx, tasks, knowledgeStage, authorize)
   // Keep the isolated administrator trial separate from business sessions.
   const maskedTrials = new WeakSet()
+  // Stage endpoints require a bound task. Do not advertise unusable Vibe
+  // endpoints in ordinary chats. Never filter native or third-party tools.
+  const ordinaryScopes = new WeakMap()
   const syncTools = ({ agent }) => {
     const task = tasks.get(agent.session?.id)
+    if (desktopSessions && agent.session?.id && !task && !ordinaryScopes.has(agent)) {
+      const tools = agent.ctx?.get ? agent.ctx.get('tools') : agent.ctx?.tools
+      const release = tools?.restrict?.({deny:Object.keys(entryActions)})
+      if (typeof release === 'function') ordinaryScopes.set(agent, release)
+    } else if (task && ordinaryScopes.has(agent)) {
+      ordinaryScopes.get(agent)()
+      ordinaryScopes.delete(agent)
+    }
     if (task && !task.trial) {
       const restored = task.boundAgent && task.boundAgent.deref() !== agent
       task.boundAgent = new WeakRef(agent)
@@ -446,14 +439,17 @@ export function installSessions(ctx, endpoint, home, desktopSessions, bridge) {
     const task = tasks.get(session?.id)
     const trial = task?.trial || session?.header?.cwd === trialRoot
     const knowledge = knowledgeTools.includes(exec.name)
-    if (handoff.blocked(session)) return '任务已转交，请在新会话继续。'
     if (!trial && !knowledge && !exec.name?.startsWith('vibe_')) return
     if (closed.has(session?.id)) return 'Vibe 会话已结束，请重新进入'
     if (task?.boundAgent && task.boundAgent.deref() !== exec.agent) return '当前会话已恢复，请使用最新会话'
     if (task && session.header?.cwd && session.header.cwd !== task.sessionRoot) return 'Vibe 工作区已变化，请重新进入'
     if (trial) return task?.trial && exec.name === boundTool(task) ? undefined : '试用仅允许模拟需求访谈'
     if (task && knowledge) return guardKnowledge(task, exec)
-    if (task && exec.name !== boundTool(task)) return '请使用当前阶段绑定的 Vibe 工具'
+    if (task && exec.name !== boundTool(task)) return '本会话已绑定，请直接使用 ' + boundTool(task) + ' 的 context，无需再次连接或转交。'
+    if (!task && exec.name?.startsWith('vibe_') && exec.name !== 'vibe_connect' && handoff.blocked(session)) return transferred
+    if (!task && desktopSessions && Object.hasOwn(entryActions, exec.name))
+      return '这里是普通对话。用 vibe_connect 的 ' + entryActions[exec.name] +
+        ' 转交当前目标，connect 只列系统，不会绑定会话。转交后由新会话调用 ' + exec.name + '，无需操作桌面。'
     if (!task && [root, designRoot, devRoot, testingRoot].includes(session?.header?.cwd) && exec.name !== 'vibe_connect')
       return '请先连接 Vibe'
   })
@@ -464,8 +460,8 @@ export function installSessions(ctx, endpoint, home, desktopSessions, bridge) {
     }
     return next()
   })
-  registerTesting(ctx, { tasks, authorize, refreshDocument, commit, call, messagesOf, utterance, home })
-  if (desktopSessions) registerDev(ctx, { tasks, authorize, refreshDocument, call, commit, home, messagesOf, utterance })
+  registerTesting(ctx, { tasks, authorize, refreshDocument, commit, call, messagesOf, home })
+  if (desktopSessions) registerDev(ctx, { tasks, authorize, refreshDocument, call, commit, home, messagesOf })
   function initialPrompt(t) {
     const { testing, development, coding, design, num } = t
     if (t.trial) {
@@ -475,9 +471,9 @@ export function installSessions(ctx, endpoint, home, desktopSessions, bridge) {
     const stage = testing ? '系统测试' : coding ? '编码与自测' : development ? '开发设计' : design ? '方案' : '需求'
     const goal = t.direct ? '执行下方用户本次任务。' :
       t.planOnly ? '仅编写测试用例并回填，不能执行或提交。' :
-      coding ? '本轮仅调用一次 vibe_dev context，简述所选开发设计后立即结束，等待本人说明任务。不要查找仓库、读取其他文件、执行命令或开始开发。' :
-      testing ? '根据开发记录准备测试。自主选择测试环境并如实记录结果，正式提交需用户明确指定结论。' :
-      t.record || t.form ? '仅打开编辑器。简述当前版本，等待用户说明修改目标，不提前调查或成稿。' :
+      coding ? '按所选已提交开发设计直接开展编码与自测，自主调查、规划、修改代码并执行测试。Git 提交、推送及 Vibe 登记分别需要用户授权。' :
+      testing ? '根据开发记录准备测试。自主选择测试环境并如实记录结果，按证据判断总体结论，获用户提交授权后登记。' :
+      t.record || t.form ? '根据当前稿和用户目标按需调查或修订，目标不明时再询问。' :
       design || development ? '根据上游资料生成草稿，不自动提交。' : '询问用户的需求。'
     return 'Vibe · ' + label(t) + ' · ' + stage + '。使用 ' + boundTool(t) +
       ' 的 context 获取当前完整业务资料，保留所选上游版本和未提交稿。' + goal +
@@ -490,10 +486,13 @@ export function installSessions(ctx, endpoint, home, desktopSessions, bridge) {
     try {
       const target = await prepare(t, 'session-' + randomUUID())
       t.originalTask = prompt
-      t.opening = target.prompt + '\n用户本次任务：' + prompt
+      t.opening = target.prompt + '\n以下是原对话中用户本人的任务：\n' + prompt +
+        '\n转交状态：本会话已接手。原话中的连接和转交步骤已完成，不再调用 vibe_connect。直接使用 ' + boundTool(t) +
+        ' 处理实际业务。仅从绑定上下文、授权项目或用户获取依据，不读取其他会话日志、插件内部文件或登录资料。' +
+        delegationNotice(session, rpcId)
       await bridge.open({ ...target, cookie: t.cookie, origin: t.origin, uid: t.uid, sourceId: session.id,
         prompt: t.opening }, () => cancel(t))
-      return '已打开独立 Vibe 业务会话，任务已交由新会话执行。仅告知用户已转交，立即结束本轮。禁止继续调用工具、轮询任务或读取其他会话日志。'
+      return '已打开独立 Vibe 业务会话。' + transferred
     } catch (error) {
       rollback()
       throw error
@@ -504,7 +503,7 @@ export function installSessions(ctx, endpoint, home, desktopSessions, bridge) {
     ctx.tools.register({
       name: 'vibe_connect',
       description:
-        '在普通对话里连接 Vibe、查询我的需求或进入需求会话。用户明确提到 Vibe 或明确指定需求编号并要求开发成果登记时可调用。新建或修改需求使用 new/edit。做方案或编辑方案使用 design，按编号读取实际父需求，按需使用授权仓库，尊重仅按需求的指令；查询我提交的方案用 designs。开发设计、编码自测或开发成果登记用 develop，测试用 test，创建类操作均打开独立业务会话，查询我的开发记录用 developments。成功转交后立即结束原对话本轮，不再调用工具。',
+        '普通对话的 Vibe 业务入口。需要转交的任务由接手会话统一处理，包括可选的子智能体协作。已知目标时可直接用对应 action 转交，code 填系统代码，num 填需求序号。connect 只列系统，不绑定会话。mine/designs/developments 查询本人记录，new/edit 新建或编辑需求，design 方案，develop 开发设计或编码，test 测试或复测。目标不明时先澄清。转交成功后由新会话独立执行，原对话只报告转交状态，不再调查或办理该任务。仅查看或仅登记时保留用户限定。',
       parameters: {
         type: 'object',
         required: ['action'],
@@ -513,7 +512,8 @@ export function installSessions(ctx, endpoint, home, desktopSessions, bridge) {
             type: 'string',
             enum: ['connect', 'mine', 'new', 'edit', 'design', 'designs', 'develop', 'developments', 'test'],
           },
-          developmentStage: {type:'string',enum:['design','coding'],description:'develop 时选择。编写或修订开发设计用 design；依据已有设计实施、编码、自测或登记实际提交用 coding。'},
+          developmentStage: {type:'string',enum:['design','coding'],description:'develop 必填。编写或修订开发设计用 design；依据已有设计实施、编码、自测或登记实际提交用 coding。'},
+          retest: {type:'boolean',description:'复测最近报告时设为 true。'},
           withoutGit: {type:'boolean',description:'用户只要业务资料、无需代码时设为 true，不加载本机仓库。'},
           before: { type: 'integer', minimum: 1, description: 'mine 每页最多5条，用户要求继续时传 nextBefore' },
           code: { type: 'string', description: '系统代码，如 EAM' },
@@ -522,13 +522,14 @@ export function installSessions(ctx, endpoint, home, desktopSessions, bridge) {
         },
       },
       output: { schema: str, render: (_, text) => [{ type: 'text', text }] },
-      async execute({ action, code, num, version, before, developmentStage, withoutGit }, exec) {
+      async execute({ action, code, num, version, before, developmentStage, withoutGit, retest = false }, exec) {
         const session = exec.agent?.session
         const message = session && messagesOf(session).at(-1)
         const rpcId = message?.source.rpcId
         const prompt = utterance(message)
-        const registration = action === 'develop' && /登记/.test(prompt) && /[A-Z0-9_-]+-\d{4,}/i.test(prompt)
-        check(prompt && (/vibe/i.test(prompt) || registration), '请本人明确说明 Vibe 操作')
+        check(prompt, '需要本人消息才能连接 Vibe')
+        const opening = ['new','edit','design','develop','test'].includes(action)
+        if (opening) check(!handoff.blocked(session), '本轮任务已转交，请在新会话继续')
         const origin = currentOrigin()
         check(origin, '请先在 Vibe 工作台配置服务地址')
         check(desktopSessions.size === 1, '请先在 Vibe 工作台登录唯一账号')
@@ -537,24 +538,22 @@ export function installSessions(ctx, endpoint, home, desktopSessions, bridge) {
         const available = systems.filter((s) => s.enabled && (!code || s.code === code))
         if (action === 'connect' || available.length !== 1)
           return JSON.stringify({
+            提示:'已登录。当前仅列出可见系统，未打开业务会话。需要办理业务时直接调用 vibe_connect，选用下列 action，原始任务自动转交。无需查找本机配置、登录凭据、其他会话或操作桌面。',
+            入口:{需求:'new 或 edit',方案:'design',开发:'develop 并注明 developmentStage 为 design 或 coding',测试:'test'},
+            编号:'例如 ABC-0012 对应 code=ABC、num=12。仅核对已提交方案可选 action=design、withoutGit=true，无需重新登录。',
             systems: systems.filter((s) => s.enabled).map(({ name, code, roles, knowledgeName }) => ({ name, code, roles, knowledgeName })),
           })
         const system = available[0]
-        check(
-          systems.length === 1 || prompt.includes(system.code) || prompt.includes(system.name),
-          '请指定系统名称或代码',
-        )
-        const t = { origin, cookie, uid: user.id, sid: system.id, base: 0, direct: true }
-        t.withoutGit = withoutGit === true || /仅按需求|不查(?:代码|源码|仓库| Git)|不使用(?:代码|源码|仓库)|仅整理记录/i.test(prompt)
+        const t = { origin, cookie, uid: user.id, sid: system.id, base: 0, direct: true, withoutGit: withoutGit === true }
+        if (opening && action !== 'new') check(Number.isSafeInteger(num) && num > 0, '请指定有效需求编号')
         if (action === 'test') {
-          const number = system.code + '-' + String(num).padStart(4, '0')
-          check(system.roles.includes('test') && Number.isSafeInteger(num) && num > 0 && /测试|复测/.test(prompt) &&
-            prompt.toUpperCase().match(/[A-Z0-9_-]+-\d+/g)?.includes(number), '请明确指定 Vibe 测试及需求编号')
+          check(system.roles.includes('test'), '需要测试权限')
+          check(typeof retest === 'boolean', '无效的复测选项')
           const { records } = await call(t, 'systems/' + t.sid + '/board/requirements/' + num)
           const dev = records.find(row => row.kind === 'dev')
           check(dev, '没有可用的开发记录')
-          const last = /复测/.test(prompt) && records.find(row => row.kind === 'test')
-          if (/复测/.test(prompt)) check(last, '没有可用的复测报告')
+          const last = retest && records.find(row => row.kind === 'test')
+          if (retest) check(last, '没有可用的复测报告')
           Object.assign(t, { testing: true, num, record: dev.id, retest: last?.id, knowledgeRevision: system.knowledgeRevision })
           return openBusiness(t, session, prompt, rpcId)
         }
@@ -573,17 +572,8 @@ export function installSessions(ctx, endpoint, home, desktopSessions, bridge) {
           if (!t.withoutGit) t.useRepositories = (system.repos ?? [system.repo].filter(Boolean)).map(r => r.bindingId)
         }
         if (action === 'develop') {
-          check(
-            Number.isSafeInteger(num) &&
-              num > 0 &&
-              /开发|详细设计|编码|自测|登记/.test(prompt) &&
-              prompt
-                .toUpperCase()
-                .match(/[A-Z0-9_-]+-\d+/g)
-                ?.includes(system.code + '-' + String(num).padStart(4, '0')),
-            '请明确指定 Vibe 开发和需求编号',
-          )
-          Object.assign(t, { development: true, num, coding: developmentStage ? developmentStage === 'coding' : /编码|自测|登记|开发成果/.test(prompt) })
+          check(['design','coding'].includes(developmentStage), '请通过 developmentStage 指定开发设计或编码自测')
+          Object.assign(t, { development: true, num, coding: developmentStage === 'coding' })
           return openBusiness(t, session, prompt, rpcId)
         }
         if (action === 'designs') {
@@ -591,24 +581,7 @@ export function installSessions(ctx, endpoint, home, desktopSessions, bridge) {
           return JSON.stringify({ system: system.code, 我的方案: records })
         }
         if (action === 'design') {
-          check(
-            Number.isSafeInteger(num) &&
-              num > 0 &&
-              /方案/.test(prompt) &&
-              prompt
-                .toUpperCase()
-                .match(/[A-Z0-9_-]+-\d+/g)
-                ?.includes(system.code + '-' + String(num).padStart(4, '0')),
-            '请指定 Vibe 方案的需求编号',
-          )
-          const selected = [...prompt.matchAll(/需求\s*V\s*(\d+)/gi)]
-          if (selected.length === 1 && /(?:按|依据|采用|基于)\s*需求\s*V/i.test(prompt))
-            version ??= Number(selected[0][1])
-          if (version !== undefined)
-            check(
-              version > 0 && new RegExp('需求\\s*V\\s*' + version + '(?![0-9])', 'i').test(prompt),
-              '请明确指定需求版本',
-            )
+          if (version !== undefined) check(Number.isSafeInteger(version) && version > 0, '无效的需求版本')
           Object.assign(t, {
             design: true,
             num,
@@ -623,20 +596,10 @@ export function installSessions(ctx, endpoint, home, desktopSessions, bridge) {
           return JSON.stringify({ system: system.code, 我提出的需求: items, nextBefore })
         }
         if (action === 'edit') {
-          check(
-            Number.isSafeInteger(num) &&
-              num > 0 &&
-              /编辑|修改|修订/.test(prompt) &&
-              prompt
-                .toUpperCase()
-                .match(/[A-Z0-9_-]+-\d+/g)
-                ?.includes(system.code + '-' + String(num).padStart(4, '0')),
-            '请明确说“Vibe 编辑需求 系统代码-编号”',
-          )
           t.num = num
           const { records } = await call(t, 'systems/' + t.sid + '/board/requirements/' + num)
           t.record = records.find((row) => row.kind === 'req')?.id
-        } else check(action === 'new' && /新建|新增|提一个需求/.test(prompt), '请明确说“Vibe 新建需求”')
+        } else check(action === 'new', '无效的业务操作')
         return openBusiness(t, session, prompt, rpcId)
       },
     })
@@ -644,8 +607,8 @@ export function installSessions(ctx, endpoint, home, desktopSessions, bridge) {
     ctx.tools.register({
       name: design ? 'vibe_design' : 'vibe_requirement',
       description: design
-        ? 'Vibe 方案设计。context 加载需求、知识库、现有方案与仓库路径，使用 DSH 原生工具调查代码，draft 新建草稿，edit 用 edits 定位或 doc 整稿修订，restore 恢复最后有效稿，submit 按用户明确指令提交当前完整方案，可与修改同轮。'
-        : '仅供 Vibe 需求专用会话使用。context 读取系统和需求概览，lookup 查历史版本，draft 新建草稿，edit 用 edits 定位或 doc 整稿修订，restore 恢复最后有效稿，preview 按新依据重新预览已有正文，submit 按用户明确指令提交当前完整稿，可与修改同轮。',
+        ? '仅限已绑定的 Vibe 方案会话。普通对话用 vibe_connect 的 action=design 转交。context 加载需求、知识库、现有方案与仓库路径，使用 DSH 原生工具调查代码，draft 新建草稿，edit 用 edits 定位或 doc 整稿修订，restore 恢复最后有效稿，submit 按用户明确指令提交当前完整方案，可与修改同轮。'
+        : '仅供 Vibe 需求专用会话使用。普通对话用 vibe_connect 的 action=new 或 edit 转交。context 读取系统和需求概览，lookup 查历史版本，draft 新建草稿，edit 用 edits 定位或 doc 整稿修订，restore 恢复最后有效稿，preview 按新依据重新预览已有正文，submit 按用户明确指令提交当前完整稿，可与修改同轮。',
       parameters: {
         type: 'object',
         required: ['action'],
@@ -699,7 +662,7 @@ export function installSessions(ctx, endpoint, home, desktopSessions, bridge) {
         try {
           const messages = messagesOf(session)
           const last = messages.at(-1)
-          const user = utterance(last)
+          const verify = args.action === 'submit' ? submissionGuard(session, messagesOf) : null
           if (args.action === 'submit' && !t.conflict && !t.editFailed && !t.draft && t.alreadyCurrent === messages.length) {
             await authorize(t)
             return '当前稿与正式版本相同，未生成重复版本。'
@@ -708,7 +671,6 @@ export function installSessions(ctx, endpoint, home, desktopSessions, bridge) {
             await authorize(t)
             return JSON.stringify({status:'incomplete',message:'本次修改未完成，未提交。继续修订，或由用户指定恢复上一稿。'})
           }
-          if (args.action === 'submit') requireIntent(user,design ? 'design' : 'req',!t.editFailed && t.draftTurn === messages.length,t)
           if (t.conflict) throw Error(t.conflict)
           await authorize(t)
           if (t.saved && t.savedRpc === last?.source?.rpcId) return savedReceipt(t,call)
@@ -735,14 +697,12 @@ export function installSessions(ctx, endpoint, home, desktopSessions, bridge) {
           if (!design && args.action === 'lookup') return JSON.stringify(await lookup(t, args))
 
           if (args.action !== 'submit') {
-            check(messages.length > 1 || t.direct || (design && !t.record && !t.form),
-              '尚未收到用户修改要求，请询问用户并结束本轮。收到回复前无需再次调用工具。')
             check(!t.pending,
               '请先说明具体需求，或重试提交原稿')
             if (args.action === 'preview' && t.editFailed)
               return JSON.stringify({status:'incomplete',message:'修订未完成，可继续修改或按本人要求恢复上一稿。'})
             if (args.action === 'restore') {
-              check(t.content && t.editFailed && /恢复|上一稿|上一个版本|回到|还原/.test(user || ''),'请明确选择恢复上一稿')
+              check(t.content && t.editFailed && utterance(last),'请根据本人要求恢复上一稿')
             }
             let content
             const retry = t.editFailed
@@ -810,13 +770,13 @@ export function installSessions(ctx, endpoint, home, desktopSessions, bridge) {
             t.lastEditError = undefined
             t.editFailed = false
             t.draft=prepared
-            t.draftTurn = messages.length
             return '草稿 revision=' + t.editRevision + '，未提交，完整预览如下：\n' + display +
               (knowledge ? '\n知识参考\n' + knowledge.citations.map(c => [c.title,c.location,c.usage].filter(Boolean).join(' · ')).join('\n') : '')
           }
           if (!t.draft && t.saved) return savedReceipt(t,call)
           if (!t.draft && t.official && !t.form) return '当前为已保存版本 V'+t.base+'，没有新修改。'
           check(!t.multipart && t.draft, '请先准备完整草稿')
+          verify()
           t.recovering = !!t.pending
           t.pending = true
           const result = await commit(t)

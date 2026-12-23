@@ -3,6 +3,7 @@ import { registerDev } from '../development-session.mjs'
 
 let tool
 let message = '生成详细设计并提交'
+const messagesOf = () => [{source:{kind:'user',rpcId:'u'},content:[{type:'text',text:message}]}]
 let committed
 let reply={id:11,version:1,num:1}
 const task = {development:true, split:true, sid:1, num:1, source:{evidence:[]}, info:{}, system:{}, trace:{sha:'baseline'}, parent:10, base:0, number:'V-1'}
@@ -11,15 +12,14 @@ registerDev({tools:{register(value){tool=value}}}, {
   authorize:async()=>{},
   call:async()=>{},
   commit:async t=>{committed=t.draft;return reply},
-  messagesOf:()=>[message],
-  utterance:value=>value,
+  messagesOf,
 })
 const execute=args=>tool.execute(args,{agent:{session:{id:'s'}},signal:new AbortController().signal})
 const draft=JSON.parse(await execute({action:'design',design:'## 实现方案\n变更字段类型。'}))
-assert.equal(draft.status,'awaiting-design-confirmation')
-message='继续修改文档，不提交'
-await assert.rejects(execute({action:'save'}))
-message='请保存并提交开发设计'
+assert.equal(draft.status,'draft-ready')
+message=''
+await assert.rejects(execute({action:'save'}),/本人消息/)
+message='这版行，就这样发上去吧'
 await assert.rejects(execute({action:'design',doc:{type:'blocknote',version:1,blocks:[{type:'image',props:{url:'/vibe/api/systems/2/files/image'}}]}}))
 await assert.rejects(execute({action:'save'}),/整稿/)
 assert.equal(task.proposal,draft.design)
@@ -76,7 +76,7 @@ try{
   registerDev({tools:{register(v){devTool=v}}},{
     tasks:new Map([['s',coding]]),authorize:async()=>{},call:async()=>{},
     commit:async t=>{sent=structuredClone(t.draft);requestIds.push(sent.requestId);return reply},
-    messagesOf:()=>[message],utterance:v=>v??'',
+    messagesOf,
   })
   const act=(action,args={})=>devTool.execute({action,...args},{agent:{session:{id:'s'}},signal:new AbortController().signal})
   message='请登记本次开发'

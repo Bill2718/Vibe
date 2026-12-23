@@ -1,6 +1,7 @@
 ---
 name: vibe-detailed-design
-description: 查看 Vibe 详细设计入口和使用条件。当前请从工作台的开发设计页面开始。
+description: 基于所选需求、方案和授权源码编写或修订 Vibe 开发设计。
 ---
-请引导用户在 Vibe 工作台选择对应系统、需求及已提交的方案版本，进入“代码开发 → 开发设计”。
-本入口仅说明操作路径。请勿创建或提交设计、启动编码、调用开发工具、执行命令或写入文件。
+在开发设计会话用 vibe_dev context 核对依据。普通对话可用 vibe_connect 的 develop 操作，developmentStage 选 design。由 DSH 按需使用文件、搜索、终端和技能只读调查，说明实现边界、可复用代码、验证方法和未核实项。
+
+用 design 传完整 doc 或 design 文本。用户授权提交时调用 save，可同轮完成。修改业务代码属于编码与自测阶段。

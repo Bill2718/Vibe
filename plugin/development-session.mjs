@@ -7,14 +7,14 @@ import { enterStage,prepareStage } from './skill-runtime.mjs'
 import { readFileSync } from 'node:fs'
 import { isDeepStrictEqual } from 'node:util'
 import { randomUUID } from 'node:crypto'
-import { requireIntent } from './submission-intent.mjs'
+import { submissionGuard } from './submission-intent.mjs'
 import { template } from '../editor/templates.js'
 import { repositoryContext, repositoryGuidance, sessionEvidence } from './repository-context.mjs'
 const check = (ok, message) => { if (!ok) throw Error(message) }
 const skill = readFileSync(new URL('./skills/vibe-development/SKILL.md', import.meta.url), 'utf8')
 const path = (t) => 'systems/' + t.sid + '/'
 const codingPrompt =
-  '开发、测试和 Git 操作按用户指令在 DSH 完成。仅登记时，直接使用本人提供的仓库和完整 SHA 整理多仓提交清单。只在明确要求登记时调用 submit。绑定仓库请提供实际 bindingId。多仓多笔按仓库分组一次登记，清单须含已绑定仓库的真实提交，受管模式须含首个绑定仓库。不要拆分、遗漏或虚构提交。若信息不足，询问相关项目路径或提交信息，不搜索其他目录、插件源码或登录凭据。无需先回填自测。'
+  '自主选择开发和测试工具。Git 提交、推送和 Vibe 登记分别按用户授权执行。仅登记时，直接使用本人提供的仓库和完整 SHA 整理多仓提交清单。只在明确要求登记时调用 submit。绑定仓库请提供实际 bindingId。多仓多笔按仓库分组一次登记，清单须含已绑定仓库的真实提交，受管模式须含首个绑定仓库。不要拆分、遗漏或虚构提交。可在授权范围核对实际提交，缺少必要信息时再询问。无需先回填自测。'
 export async function authorizeDev(t, call, home) {
   const { records } = await call(t, path(t) + 'board/requirements/' + t.num)
   const latest = (k) => records.find((r) => r.kind === k)
@@ -29,6 +29,8 @@ export async function authorizeDev(t, call, home) {
   check(design && req, '请先提交对应方案')
   if (t.coding) {
     check(td, '请先提交开发设计')
+    const previous = latest('dev')
+    t.previousDev = previous?.parent === td.id ? previous : undefined
     Object.assign(t, {
       oldParent: td.parent, designRow: design, reqRow: req,
       number: t.system.code + '-' + String(t.num).padStart(4, '0'),
@@ -72,6 +74,12 @@ export async function loadDev(t, call, preview) {
     t.documentObject = td?.object
     t.ready = !!td
     t.info = { 编号:t.number, 系统:t.system.name, 需求全文:req.object, 方案全文:design.object, 版本:t.base }
+    if (t.previousDev) {
+      const {id,version} = t.previousDev
+      const {content} = await call(t, path(t) + 'board/records/' + id)
+      t.info.上次登记 = {id,version,changes:content.changes,self:content.self,notes:content.notes,
+        git:content.git,repositories:content.repositories,说明:'同一设计下的历史登记，仅供核对，以当前任务及实际 Git 为准。'}
+    }
     return
   }
   t.document = td?.text
@@ -181,13 +189,13 @@ export function prepareDevelopmentDocument(args) {
   visit(args.doc.blocks)
   return {document:{doc:structuredClone(args.doc)}, text:lines.join('\n')}
 }
-export function registerDev(ctx, { tasks, authorize, refreshDocument, call, commit, home, messagesOf, utterance }) {
+export function registerDev(ctx, { tasks, authorize, refreshDocument, call, commit, home, messagesOf }) {
   const str = { type: 'string' }
   ctx.tools.register({
     name: 'vibe_dev',
     timeoutMs: 600000,
     description:
-      'context 读取业务资料、授权仓库及本机路径。DSH 自主选择仓库，使用原生工具搜索、计划、编辑和测试。design 生成开发设计，save 提交设计。test 可选回填自测，submit 登记实际仓库及提交清单。',
+      '仅限已绑定的开发会话。普通对话用 vibe_connect 的 action=develop 转交。context 读取业务资料、授权仓库及本机路径。DSH 自主选择仓库，使用原生工具搜索、计划、编辑和测试。design 生成开发设计，save 提交设计。test 可选回填自测，submit 登记实际仓库及提交清单。',
     parameters: {
       type: 'object',
       required: ['action'],
@@ -218,7 +226,7 @@ export function registerDev(ctx, { tasks, authorize, refreshDocument, call, comm
           name:str, url:str, bindingId:str, commits:{type:'array',items:{type:'object',required:['sha'],properties:{
             sha:str,branch:str,message:str,author:str,time:str,files:{type:'array',items:str}
           }}}
-        }}, description:'实际仓库及提交清单，每仓一组，提供准确的 bindingId、完整 SHA、分支及修改说明。' },
+        }}, description:'实际仓库及提交清单，只列本次交付，不要把对比基线作为额外提交。每仓一组，提供准确的 bindingId、完整 SHA、分支及修改说明。' },
         sha: {type:'string',description:'旧版提交字段，请使用 repositories 提供完整提交清单。'},
       },
     },
@@ -229,12 +237,9 @@ export function registerDev(ctx, { tasks, authorize, refreshDocument, call, comm
       check(t?.development && !t.busy, '请先进入 Vibe 开发会话或等待当前任务')
       t.busy = true
       try {
-        const messages = messagesOf(session),
-          user = utterance(messages.at(-1)),
-          n = messages.length
         const { action } = args
-        if (action === 'save') requireIntent(user, 'devDesign', t.proposedAt === n,t)
-        if (action === 'submit') requireIntent(user, 'dev',false,t)
+        const n = messagesOf(session).length
+        const verify = ['save','submit'].includes(action) ? submissionGuard(session, messagesOf) : null
         if (action === 'design' && !t.coding && !t.pending && !t.stageSaved)
           t.proposedAt = undefined
         try {
@@ -263,6 +268,9 @@ export function registerDev(ctx, { tasks, authorize, refreshDocument, call, comm
           const shown = presentSkill(t,exec.agent,args,t.stageContext ?? {skill})
           return JSON.stringify({
             ...t.info,
+            ...(t.coding && t.designBaseline && !t.withoutGit && {
+              设计基线: {sha:t.designBaseline.sha, commits:t.designBaseline.commits, 说明:'仅用于对比，不计入本次新增提交。'},
+            }),
             代码查询: t.withoutGit ? '本次不调查源码。' : repositoryGuidance,
             开发设计: t.proposal ?? t.document,
             开发设计全文: t.proposalDocument ?? t.documentObject,
@@ -304,6 +312,10 @@ export function registerDev(ctx, { tasks, authorize, refreshDocument, call, comm
               }
               throw error
             }
+          }
+          try { verify() } catch (error) {
+            if (!t.pending) { t.draft = null; t.local = null; t.localReport = null }
+            throw error
           }
           t.recovering = !!t.pending
           t.pending = true
@@ -354,7 +366,7 @@ export function registerDev(ctx, { tasks, authorize, refreshDocument, call, comm
           if (!t.local) {
             check(args.repositories?.length, '请提供实际仓库及提交清单')
             check(args.changes?.trim() || t.changeSummary, '请提供实际修改内容')
-            const fields = registrationFields(t.system,args.repositories,args.changes?.trim() || t.changeSummary,!!t.stageRun)
+            const fields = registrationFields(t.system,args.repositories,args.changes?.trim() || t.changeSummary,!!t.stageRun,t.designBaseline)
             t.local = {...fields, repositories:structuredClone(args.repositories)}
             t.localReport = {
 
@@ -378,13 +390,7 @@ export function registerDev(ctx, { tasks, authorize, refreshDocument, call, comm
         }
         check(!t.pending && !t.local, '请重试原提交或打开新会话')
         if (action === 'design') {
-          check(
-            !t.coding || !t.ready || /修订开发设计|修改开发设计|重新设计/.test(user),
-            '当前为编码会话，直接展示 context 中已提交的开发设计，禁止重新生成。请等待本人确认。',
-          )
-          check(
-            !t.pending, '请先完成待提交操作',
-          )
+          check(!t.coding, '请从开发设计会话修订设计')
           t.proposedAt = undefined
           const knowledge = cited()
           const assembled = assembleDraft(t,args,n)
@@ -403,7 +409,7 @@ export function registerDev(ctx, { tasks, authorize, refreshDocument, call, comm
           t.proposalDocument = prepared.document
           t.proposedAt = n
           t.feedback = null
-          return JSON.stringify({status:'awaiting-design-confirmation',design:t.proposal,doc:t.proposalDocument.doc,changes,...(args.review ? {review:args.review} : {})})
+          return JSON.stringify({status:'draft-ready',design:t.proposal,doc:t.proposalDocument.doc,changes,...(args.review ? {review:args.review} : {})})
         }
         if (t.coding) {
           if (action === 'test') {

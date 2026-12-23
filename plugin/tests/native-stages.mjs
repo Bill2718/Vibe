@@ -190,8 +190,7 @@ try{
   localGit('add',...files)
   localGit('-c','user.name=QA','-c','user.email=qa@example.invalid','commit','-qm',secondary?'Reuse existing export action':'Implement pending')
   const reg=direct?await open('dev',{parent:scheme.id,record:detail.id,coding:true}):c
-  reg.say('把代码提交到 Git')
-  await assert.rejects(reg.act('submit'),/未确认/)
+  await assert.rejects(reg.act('submit'),direct ? /本人消息/ : /提交清单/)
   reg.say(direct ? '确认提交当前开发登记' : '请登记本次开发')
   if (managedSecondary) {
     const other = context.repositories.find(r=>r.path===managedSecondary)
@@ -282,7 +281,7 @@ try{
     const chat=await open(stage,{},entry)
     return JSON.parse(await chat.act('context'))
   }
-  const noCode=await byChat('design','design','Vibe MES-0001 仅按需求编写方案，说明开发影响')
+  const noCode=await byChat('design','design','Vibe MES-0001 仅按需求编写方案，说明开发影响',{withoutGit:true})
   assert.deepEqual(noCode.repositories,[])
   const chatDesign=await byChat('design','design','Vibe MES-0001 完善方案，分析开发影响')
   assert.deepEqual(chatDesign.repositories,review.repositories)
@@ -291,10 +290,10 @@ try{
   const chatCoding=await byChat('dev','develop','Vibe MES-0001 依据开发设计开始编码',{developmentStage:'coding'})
   assert.deepEqual(chatCoding.repositories,review.repositories)
   assert.match(chatCoding.说明,/登记/)
-  const chatReview=await byChat('test','test','Vibe 复测 MES-0001')
+  const chatReview=await byChat('test','test','Vibe 复测 MES-0001',{retest:true})
   assert.deepEqual(chatReview.repositories,review.repositories)
   assert.equal(chatReview.history.id,test.id)
-  const notes=await byChat('test','test','Vibe MES-0001 测试，仅整理记录')
+  const notes=await byChat('test','test','Vibe MES-0001 测试，仅整理记录',{withoutGit:true})
   assert.deepEqual(notes.repositories,[])
   console.log('PASS ordinary chat transfer, independent design/coding, no-code choice and retest')
   console.log('PASS test native formal submission with truthful undelivered status')

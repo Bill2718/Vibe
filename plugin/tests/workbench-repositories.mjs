@@ -101,7 +101,7 @@ try {
       const [endpoint,task] = tasks.pop()
       assert.equal(endpoint,'/vibe/api/'+path+'-session')
       assert.deepEqual(task.useRepositories,[9,5])
-      assert.equal(task.withoutGit,process.env.VIBE_NATIVE_LEGACY !== '1' && id.endsWith(':code'))
+      assert.equal(task.withoutGit,false, '授权仓库在编码首轮即可用')
       assert.equal(!!task.coding,id.endsWith(':code'))
     }
     assert.equal(await click('aiDesign','2:7',{system:{id:4,repo:{bindingId:8}}}),undefined)
